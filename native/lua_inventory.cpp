@@ -1864,6 +1864,8 @@ void LuaInventory::expose(lua_State* l)
         add("getTexture", itemProperty, static_cast<int>(Property::Icon));
     }
     if (eightELayout()) {
+        // eightEInventory.itemWeight is the fork's item_weight, as f95's is.
+        add("getEquippedWeight", itemProperty, static_cast<int>(Property::HotbarWeight));
         add("getAttachedSlot", itemHotbarProperty, static_cast<int>(HotbarProperty::Slot));
         add("getAttachedSlotType", itemHotbarProperty, static_cast<int>(HotbarProperty::SlotType));
         add("getAttachedToModel", itemHotbarProperty, static_cast<int>(HotbarProperty::Model));
@@ -3632,7 +3634,11 @@ int LuaInventory::itemProperty(lua_State* l)
             break;
         }
         case Property::HotbarWeight: {
-            const auto weight = nativeItemWeight(api.image, api.context, item.id);
+            // Outside a live frame (OnCreatePlayer, OnGameStart) there is no game context for the native
+            // weight; the definition's weight is what stock reports for an item with no contents then.
+            auto weight = nativeItemWeight(api.image, api.context, item.id);
+            if (!weight)
+                weight = api.items.get(type);
             if (!weight)
                 return luaL_error(l, "Native item weight is unavailable");
             lua_Number multiplier = 1.0;

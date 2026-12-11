@@ -434,6 +434,11 @@ void LuaGrid::exposeTileObjects(lua_State* l)
     method("getContainer", tileObjectValue, ObjectMethod::Container);
     method("getContainerCount", tileObjectValue, ObjectMethod::ContainerCount);
     method("getContainerByIndex", tileObjectValue, ObjectMethod::IndexedContainer);
+    // Stock ISInventoryPage asks every container object; the fork has no appliance plugs to pull.
+    lua_pushcfunction(l, [](lua_State* current) { lua_pushboolean(current, 0); return 1; });
+    lua_setfield(l, -2, "canUnplug");
+    lua_pushcfunction(l, [](lua_State* current) { lua_pushboolean(current, 0); return 1; });
+    lua_setfield(l, -2, "isUnplugged");
     method("getModData", tileObjectValue, ObjectMethod::ModData);
     method("hasModData", tileObjectValue, ObjectMethod::HasModData);
     method("getX", tileObjectValue, ObjectMethod::X);
@@ -487,6 +492,13 @@ void LuaGrid::exposeTileObjects(lua_State* l)
         exposeWorldFluidValues(l);
     }
 
+    if (eightELayout()) {
+        // Stock ISInventoryPage asks canReachTo while building the player's loot view.
+        luaL_getmetatable(l, luaTileSquareClass);
+        method("isBlockedTo", squareEdge, EdgeQuery::Blocked);
+        method("canReachTo", squareEdge, EdgeQuery::Reachable);
+        lua_pop(l, 1);
+    }
     if (ef4Layout() || bridgeLayout() || f95Layout()) {
         luaL_getmetatable(l, luaTileSquareClass);
         method("isBlockedTo", squareEdge, EdgeQuery::Blocked);

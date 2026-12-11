@@ -361,6 +361,8 @@ constexpr ItemNumberLayout fiveAcItemNumbers[] = {
     {0x42, ItemNumberStorage::Word}, {0x44, ItemNumberStorage::Byte},
     {0x4c, ItemNumberStorage::RunSpeedDelta}, {0x6c, ItemNumberStorage::Byte},
     {0xa8, ItemNumberStorage::Word}, {0x20c, ItemNumberStorage::Float}, {0x210, ItemNumberStorage::Float},
+    // Item_Def.combat_speed (pz_item.odin): CombatSpeedModifier less 1, beside run_speed.
+    {0x50, ItemNumberStorage::RunSpeedDelta},
 };
 
 bool lightNumber(ItemNumberField field) noexcept
@@ -511,6 +513,8 @@ Config readConfig(const fs::path& path)
             config.stockLuaRoot = fs::u8path(value);
         else if (kind == "translations")
             config.translations = fs::u8path(value);
+        else if (kind == "user-lua")
+            config.userLuaRoot = fs::u8path(value);
         else if (kind == "java")
             config.jars.push_back(fs::u8path(value));
         else if (kind == "active")
@@ -1740,7 +1744,8 @@ bool ItemEdits::setScriptNumber(std::string_view id, ItemNumberField field, doub
 {
     if (!std::isfinite(value) || value < 0 || !scriptNumber(id, field))
         return false;
-    if (field == ItemNumberField::RunSpeedModifier || lightNumber(field)) {
+    if (field == ItemNumberField::RunSpeedModifier || field == ItemNumberField::CombatSpeedModifier ||
+            lightNumber(field)) {
         if (value > std::numeric_limits<float>::max())
             return false;
     } else {
@@ -1756,6 +1761,7 @@ bool ItemEdits::setScriptNumber(std::string_view id, ItemNumberField field, doub
             case ItemNumberField::ConditionMax: value = std::min(value, 255.0); break;
             case ItemNumberField::ConditionLowerChanceOneIn: value = std::min(value, 65535.0); break;
             case ItemNumberField::RunSpeedModifier:
+            case ItemNumberField::CombatSpeedModifier:
             case ItemNumberField::LightStrength:
             case ItemNumberField::LightDistance: break;
         }

@@ -953,9 +953,11 @@ std::optional<TownTileSurface> townTileSurface(const unsigned char* image, int x
 
 bool townBlockedBetween(const unsigned char* image, void* context, int x, int y, int toX, int toY, int z) noexcept
 {
-    if ((!ef4Layout() && !bridgeLayout() && !f95Layout()) || !image || !context)
+    if ((!ef4Layout() && !bridgeLayout() && !f95Layout() && !eightELayout()) || !image || !context)
         return true;
-    const uintptr_t blockedBetween = f95Layout() ? 0xe9b60 :
+    // 8e26fe268: pz_collide.odin's collide_step_refused(ax, ay, bx, by, z, doors_open), matched to the source
+    // build by code and an identical prologue.
+    const uintptr_t blockedBetween = eightELayout() ? 0x77f480 : f95Layout() ? 0xe9b60 :
         fiveAcLayout() ? 0x448840 : deb8Layout() ? 0x34d730 : 0x74c3c0;
     // The walking check uses zero so doors participate in collision.
     using Blocked = bool (*)(int64_t, int64_t, int64_t, int64_t, int64_t, uint8_t, void*);

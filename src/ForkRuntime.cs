@@ -216,6 +216,9 @@ namespace PzreWorkshopBridge
                     .FirstOrDefault(path => File.Exists(Path.Combine(path, "shared", "ISBaseObject.lua")));
                 if (stockLua != null)
                     rows.Add("stock-lua\t" + ProfileValue(stockLua));
+                string userLua = ForkInstall.UserLuaFolder();
+                if (userLua.Length > 0)
+                    rows.Add("user-lua\t" + ProfileValue(userLua));
                 string translations = StockTranslations.Prepare(runtimeFolder, catalog, resolved);
                 if (translations != null)
                     rows.Add("translations\t" + ProfileValue(translations));

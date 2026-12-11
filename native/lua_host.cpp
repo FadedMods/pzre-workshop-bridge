@@ -166,6 +166,7 @@ public:
         if (!state)
             throw std::runtime_error("Cannot create Lua state");
         replaceNativeUi = config.replaceNativeUi;
+        userLuaRoot = config.userLuaRoot;
         for (const auto& source : plan)
             sources.emplace(source.module, &source);
 
@@ -184,6 +185,12 @@ public:
         exposeLuaModStorage(l, luaCacheRoot, config);
         exposeStockValues(l);
         exposeCore(l, config.stockVersion);
+        // Kahlua's __classmetatables reach the bridge's shared class metatables through this (UI chunk).
+        lua_pushcfunction(l, [](lua_State* current) {
+            luaL_getmetatable(current, luaL_checkstring(current, 1));
+            return 1;
+        });
+        lua_setglobal(l, "pzreBridgeMetatable");
         installUiSurface(l);
         if (bridgeLayout() || f95Layout())
             installSpeedControls(l);
@@ -264,6 +271,15 @@ public:
             method(l, "getAttachedItem", playerAttachedItem);
             method(l, "hasTrait", playerHasTrait);
         }
+        // Stock ISPlayerDataObject hides the animal designation zones while it builds the player's UI.
+        method(l, "setSeeDesignationZone", [](lua_State* current) {
+            host(current).seeDesignationZone = lua_toboolean(current, 2) != 0;
+            return 0;
+        });
+        method(l, "isSeeDesignationZone", [](lua_State* current) {
+            lua_pushboolean(current, host(current).seeDesignationZone);
+            return 1;
+        });
         method(l, "getMaxWeight", playerCarryLimit);
         method(l, "getSquare", playerSquare);
         method(l, "getCurrentSquare", playerSquare);
@@ -332,13 +348,21 @@ public:
         }
         if (bridgeLayout() || f95Layout() || eightELayout())
             method(l, "getCharacterTraits", playerTraits);
-        if (bridgeLayout()) {
+        if (eightELayout()) {
+            // Single player has no account; mods key per-player data by this name.
+            method(l, "getUsername", [](lua_State* state) { lua_pushliteral(state, "Player"); return 1; });
+        }
+        // 8e26fe268 reads the same actor status and clock. Pages read and the descriptor's profession are
+        // placeholders the bridge does not read from the fork yet.
+        if (bridgeLayout() || eightELayout()) {
             method(l, "isClimbing", playerHasStatus<ActorStatusFlag::Climbing>);
             method(l, "getHoursSurvived", getHoursSurvived);
             method(l, "modifyTraitXPBoost", modifyTraitXPBoost);
             method(l, "getAlreadyReadPages", [](lua_State* state) { lua_pushinteger(state, 0); return 1; });
             method(l, "getTorchStrength", [](lua_State* state) { lua_pushnumber(state, 0); return 1; });
-            method(l, "getDescriptor", [](lua_State* state) {
+            // Its forename, profession and sex are not read from the fork; on 8e26fe268 mods fall back to their own
+            // defaults when the descriptor is absent (ClearView UI shows "Survivor").
+            if (bridgeLayout()) method(l, "getDescriptor", [](lua_State* state) {
                 lua_newtable(state);
                 lua_pushcfunction(state, [](lua_State* current) {
                     lua_newtable(current);
@@ -449,7 +473,9 @@ public:
         lua_pushliteral(l, "List");
         lua_setfield(l, -2, "__metatable");
         lua_pop(l, 1);
-        if (f95Layout())
+        // 8e26fe268 reads the player's native action count the same way; without this stock timed actions
+        // (equipping from the hotbar, reading, crafting) cannot start: ISBaseTimedAction needs LuaTimedActionNew.
+        if (f95Layout() || eightELayout())
             installTimedActions(l);
         if (f95Layout()) {
             lua_pushcfunction(l, [](lua_State* current) {
@@ -589,6 +615,7 @@ public:
             method(l, "getConditionLowerChanceOneIn", getScriptNumber<ItemNumberField::ConditionLowerChanceOneIn>);
             method(l, "getLightStrength", getScriptNumber<ItemNumberField::LightStrength>);
             method(l, "getLightDistance", getScriptNumber<ItemNumberField::LightDistance>);
+            method(l, "getCombatSpeedModifier", getScriptNumber<ItemNumberField::CombatSpeedModifier>);
         }
         if (fiveAcLayout() || eightELayout()) {
             method(l, "setKeepOnDeplete", setKeepOnDeplete);
@@ -665,8 +692,13 @@ public:
         lua_pop(l, 1);
         installMenu(l);
         installEngineStubs(l);
-        if (bridgeLayout())
+        // Pure Lua stand-ins (ServerOptions, IsoObjectType, Capability ...); none reads build memory.
+        if (bridgeLayout() || eightELayout())
             exposeBridgeCatalog(l);
+        if (luaL_dostring(l, classMetatables) != LUA_OK) {
+            log("Cannot install __classmetatables", lua_tostring(l, -1));
+            lua_pop(l, 1);
+        }
         if (townWorldLayout() || fiveAcLayout() || f95Layout() || eightELayout())
             globalObjects.expose(l);
         if (!stockLuaRoot.empty()) {
@@ -703,12 +735,15 @@ public:
         if (!plan.empty()) {
             activePhase = LuaPhase::Shared;
             loadStockAtStartup("defines");
+            // Stock's own helpers (round, strsplit, isTable, math.clamp, math.rangesOverlap ...).
+            loadStockAtStartup("env");
             loadStockAtStartup("luautils");
             if (f95Layout()) {
                 loadStockAtStartup("Logs/ISLogSystem", true);
                 loadStockAtStartup("TimedActions/ISTransferAction", true);
             }
-            if (bridgeLayout())
+            // Stock loads all of its shared definitions before any mod; mods extend this one without a require.
+            if (bridgeLayout() || eightELayout())
                 loadStockAtStartup("Definitions/MakeUpDefinitions");
             loadStockAtStartup("FeedingTrough/Definitions/FeedingTroughDefinitions");
             activePhase = LuaPhase::Client;
@@ -777,7 +812,8 @@ public:
                 if (!exhausted)
                     loadStockAtStartup("TimedActions/ISInventoryTransferUtil");
             }
-            if (fiveAcLayout() && !exhausted && activePhase < LuaPhase::Server && source.phase >= LuaPhase::Server) {
+            if ((fiveAcLayout() || eightELayout()) && !exhausted && activePhase < LuaPhase::Server &&
+                    source.phase >= LuaPhase::Server) {
                 activePhase = LuaPhase::Server;
                 // Stock loads its server crop definitions and map callbacks before selected mod files.
                 constexpr const char* farmingModules[] = {
@@ -3625,7 +3661,9 @@ private:
         }
         if (ef4Layout() || fiveAcLayout())
             addCraftRecipeLookup(l);
-        if (deb8Layout() || fiveAcLayout())
+        // On 8e26fe268 no fluid definitions are mapped, so every lookup answers nil, as stock does for a
+        // name it does not know.
+        if (deb8Layout() || fiveAcLayout() || eightELayout())
             addGameEntityScriptLookup(l);
         return 1;
     }
@@ -4199,6 +4237,7 @@ private:
             {"runspeedmodifier", ItemNumberField::RunSpeedModifier}, {"conditionmax", ItemNumberField::ConditionMax},
             {"conditionlowerchanceonein", ItemNumberField::ConditionLowerChanceOneIn},
             {"lightstrength", ItemNumberField::LightStrength}, {"lightdistance", ItemNumberField::LightDistance},
+            {"combatspeedmodifier", ItemNumberField::CombatSpeedModifier},
         };
         for (const auto& [key, field] : fields) {
             if (!matches(key))
@@ -4586,7 +4625,7 @@ end
         lua_pushcfunction(l, stringContains);
         lua_setfield(l, -2, "contains");
         lua_pop(l, 1);
-        exposeLuaTextFiles(l, luaCacheRoot);
+        exposeLuaTextFiles(l, luaCacheRoot, userLuaRoot);
         exposeGamepad(l);
     }
 
@@ -4776,9 +4815,17 @@ end
             lua_pop(l, 1);
         static const std::string uiSurface = std::string(R"lua(
 if getSoundManager == nil then
-  function getSoundManager()
-    return { playUISound = function() end }
+  -- Builds without the bridge's sound binding: UI sounds are silent and the volumes are only kept.
+  local volumes = { music = 1, sound = 1, ambient = 1 }
+  local function volume(name)
+    return function() return volumes[name] end, function(_, value) volumes[name] = tonumber(value) or volumes[name] end
   end
+  local manager = { playUISound = function() end, stopUISound = function() end,
+    isPlayingUISound = function() return false end }
+  manager.getMusicVolume, manager.setMusicVolume = volume("music")
+  manager.getSoundVolume, manager.setSoundVolume = volume("sound")
+  manager.getAmbientVolume, manager.setAmbientVolume = volume("ambient")
+  function getSoundManager() return manager end
 end
 if isTable == nil then function isTable(object) return type(object) == "table" end end
 if isFunction == nil then function isFunction(object) return type(object) == "function" end end
@@ -4829,6 +4876,83 @@ local function bridgeHook()
     for index = 1, #listeners do listeners[index](...) end
   end
   return hook
+end
+)lua" R"lua(
+-- Builds without the bridge's animal layer have no animals and so no animal designation zones. Stock
+-- ISPlayerDataObject:new lists them while building the player's UI (ISDesignationZonePanel:populateList);
+-- without this the whole player UI (inventory, hotbar, radial menu) is left unregistered.
+if DesignationZoneAnimal == nil then
+  local function none() return ArrayList.new() end
+  DesignationZoneAnimal = {
+    ZONE_TYPE = "AnimalZone",
+    getAllZones = none,
+    getAllDZones = none,
+    getZone = function() return nil end,
+    getZoneByName = function() return nil end,
+    removeZone = function() end,
+    removeItemFromGround = function() end,
+    addNewRoof = function() end,
+  }
+end
+)lua" R"lua(
+-- Stock Java statics with no fork counterpart yet, each defined only when missing and behaving as stock
+-- does in a single-player game where the feature is idle.
+if isIngameState == nil then
+  function isIngameState() return getSpecificPlayer ~= nil and getSpecificPlayer(0) ~= nil end
+end
+if isDemo == nil then function isDemo() return false end end
+if getGameSpeed == nil then function getGameSpeed() return 1 end end
+if Capability == nil then
+  -- A Java enum mods pass around as an opaque value: each constant is its own name.
+  Capability = setmetatable({}, { __index = function(enum, key)
+    if type(key) ~= "string" then return nil end
+    rawset(enum, key, key)
+    return key
+  end })
+end
+if ItemPickerJava == nil then
+  -- Stock reparses the Lua distributions here; the bridge reads them as each Lua file finishes.
+  ItemPickerJava = { Parse = function() end }
+end
+if getSearchMode == nil then
+  -- Foraging's screen overlay. The fork draws no search-mode effect, so its targets are only kept.
+  local function parameter()
+    return { a = 0, b = 0, setTargets = function(self, a, b) self.a, self.b = a, b end,
+      getTargets = function(self) return self.a, self.b end }
+  end
+  local modes, enabled, override = {}, {}, {}
+  local searchMode = {}
+  function searchMode:getSearchModeForPlayer(player)
+    local key = type(player) == "number" and player or (player and player.getPlayerNum and player:getPlayerNum()) or 0
+    if not modes[key] then
+      local mode = { blur = parameter(), darkness = parameter(), desat = parameter(), gradient = parameter(),
+        radius = parameter() }
+      function mode:getBlur() return self.blur end
+      function mode:getDarkness() return self.darkness end
+      function mode:getDesat() return self.desat end
+      function mode:getGradientWidth() return self.gradient end
+      function mode:getRadius() return self.radius end
+      modes[key] = mode
+    end
+    return modes[key]
+  end
+  function searchMode:isEnabled(index) return enabled[index or 0] == true end
+  function searchMode:setEnabled(index, value) enabled[index or 0] = value == true end
+  function searchMode:isOverride(index) return override[index or 0] == true end
+  function searchMode:setOverride(index, value) override[index or 0] = value == true end
+  function getSearchMode() return searchMode end
+end
+if IsoCamera ~= nil and IsoCamera.getOffX == nil then
+  -- Approximation: the fork's camera follows the player, centred in the player's screen at zoom 1.
+  local function offset(index, vertical)
+    local player = getSpecificPlayer(index or 0)
+    if not player then return 0 end
+    local x, y, z = player:getX(), player:getY(), player:getZ()
+    if vertical then return (x + y) * 16 - z * 96 - IsoCamera.getScreenHeight(index or 0) / 2 end
+    return (x - y) * 32 - IsoCamera.getScreenWidth(index or 0) / 2
+  end
+  function IsoCamera.getOffX(index) return offset(index, false) end
+  function IsoCamera.getOffY(index) return offset(index, true) end
 end
 if Hook == nil then
   Hook = setmetatable({}, { __index = function(table, name)
@@ -5579,20 +5703,91 @@ end
         return 1;
     }
 
+    // Leaves a global the UI chunk already defined with a fuller stand-in.
+    static void setGlobalIfMissing(lua_State* l, const char* name)
+    {
+        if (lua_getglobal(l, name) != LUA_TNIL) {
+            lua_pop(l, 2);
+            return;
+        }
+        lua_pop(l, 1);
+        lua_setglobal(l, name);
+    }
+
+    // Kahlua's Java class metatables: __classmetatables[ItemContainer.class].__index.isItemAllowed = ...
+    // Runs after the engine stubs and the catalog, so it adds .class to their globals instead of replacing them.
+    // The bridge's objects of a class share one metatable, so a patched method reaches all of them.
+    static constexpr char classMetatables[] = R"lua(
+local bridgeClasses = {
+  ItemContainer = "pzre.ItemContainer", InventoryItem = "pzre.InventoryItem", Item = "pzre.Item",
+  IsoPlayer = "pzre.Player", IsoGameCharacter = "pzre.Player", IsoLivingCharacter = "pzre.Player",
+  IsoGridSquare = "pzre.IsoGridSquare", IsoObject = "pzre.IsoObject", IsoZombie = "pzre.IsoZombie",
+  BaseVehicle = "pzre.BaseVehicle", VehiclePart = "pzre.VehiclePart",
+}
+local classes = rawget(_G, "__classmetatables")
+if classes == nil then
+  classes = {}
+  rawset(_G, "__classmetatables", classes)
+end
+if type(classes) ~= "table" or getmetatable(classes) ~= nil then return end
+for javaName in pairs(bridgeClasses) do
+  local holder = _G[javaName]
+  if holder == nil then
+    rawset(_G, javaName, { class = javaName })
+  elseif type(holder) == "table" and rawget(holder, "class") == nil then
+    rawset(holder, "class", javaName)
+  end
+end
+-- Kahlua class metatables keep their methods in an __index table. Where a bridge class dispatches through an
+-- __index function instead, mods get a stand-in whose __index table reads the class's methods and takes
+-- replacements, which the class's lookup then answers first.
+local facades = {}
+local function patchable(bridgeName)
+  local metatable = pzreBridgeMetatable(bridgeName)
+  if type(metatable) ~= "table" or type(rawget(metatable, "__index")) ~= "function" then return metatable end
+  if facades[bridgeName] then return facades[bridgeName] end
+  local original, replaced = rawget(metatable, "__index"), {}
+  rawset(metatable, "__index", function(self, key)
+    local method = replaced[key]
+    if method ~= nil then return method end
+    return original(self, key)
+  end)
+  local methods = setmetatable({}, {
+    __index = function(_, key)
+      return function(self, ...)
+        local method = original(self, key)
+        if method == nil then return nil end
+        return method(self, ...)
+      end
+    end,
+    __newindex = function(_, key, value) replaced[key] = value end,
+  })
+  facades[bridgeName] = setmetatable({ __index = methods }, { __index = metatable })
+  return facades[bridgeName]
+end
+setmetatable(classes, { __index = function(_, class)
+  local name = class
+  if type(class) == "table" then name = rawget(class, "javaClassName") or rawget(class, "__bridge_id") end
+  if type(name) ~= "string" then name = tostring(class):match("([%w_]+)$") end
+  local bridgeName = name and bridgeClasses[name]
+  return bridgeName and patchable(bridgeName) or nil
+end })
+)lua";
+
     void exposeBridgeCatalog(lua_State* l)
     {
         lua_newtable(l);
-        lua_setglobal(l, "__classmetatables");
+        setGlobalIfMissing(l, "__classmetatables");
         lua_newtable(l);
         lua_pushliteral(l, "IsoGameCharacter");
         lua_setfield(l, -2, "class");
-        lua_setglobal(l, "IsoGameCharacter");
+        setGlobalIfMissing(l, "IsoGameCharacter");
         lua_pushcfunction(l, [](lua_State* state) {
             const auto& player = host(state).player;
             lua_pushboolean(state, player.has_value());
             return 1;
         });
-        lua_setglobal(l, "isIngameState");
+        setGlobalIfMissing(l, "isIngameState");
         lua_pushcfunction(l, [](lua_State* state) {
             lua_newtable(state);
             lua_pushcfunction(state, [](lua_State* current) {
@@ -5617,7 +5812,7 @@ end
             lua_setfield(state, -2, "setEnabled");
             return 1;
         });
-        lua_setglobal(l, "getSearchMode");
+        setGlobalIfMissing(l, "getSearchMode");
         lua_newtable(l);
         lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
         lua_setfield(l, -2, "GetDefaultSkin");
@@ -5627,7 +5822,7 @@ end
         lua_newtable(l);
         lua_pushcfunction(l, [](lua_State*) { return 0; });
         lua_setfield(l, -2, "Parse");
-        lua_setglobal(l, "ItemPickerJava");
+        setGlobalIfMissing(l, "ItemPickerJava");
         lua_newtable(l);
         constexpr const char* capabilities[] = {
             "None", "LoginOnServer", "PriorityLogin", "CantBeKickedIfTooLaggy", "ToggleGodModHimself",
@@ -5669,7 +5864,7 @@ end
             lua_setfield(l, -2, "id");
             lua_setfield(l, -2, name);
         }
-        lua_setglobal(l, "Capability");
+        setGlobalIfMissing(l, "Capability");
         lua_newtable(l);
         lua_pushcfunction(l, [](lua_State* state) {
             lua_newtable(state);
@@ -6628,12 +6823,14 @@ private:
     bool modNoticeShown = false;
     bool modSurfaceShown = false;
     bool replaceNativeUi = false;
+    fs::path userLuaRoot;
     inline static char clockKey;
     int playerRef = LUA_NOREF;
     lua_Integer playerGeneration = 0;
     lua_Integer worldTicks = 0;
     int budget = 0;
     bool closing = false;
+    bool seeDesignationZone = false;
     bool javaLua = false;
     LuaPhase activePhase = LuaPhase::Registry;
 };

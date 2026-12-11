@@ -24,7 +24,7 @@ using ItemTags = std::map<std::string, std::vector<std::string>, std::less<>>;
 using UnbakedItemNames = std::set<std::string, std::less<>>;
 enum class ItemTextField { DoubleClickRecipe, Tooltip, CanBandage, CanBeActivated };
 enum class ItemNumberField { Capacity, WeightReduction, RunSpeedModifier, ConditionMax, ConditionLowerChanceOneIn,
-    LightStrength, LightDistance };
+    LightStrength, LightDistance, CombatSpeedModifier };
 using ItemTextFields = std::map<ItemTextField, std::string>;
 using ItemTexts = std::map<std::string, ItemTextFields, std::less<>>;
 
@@ -42,6 +42,8 @@ struct Config {
     std::string javaMath;
     fs::path stockLuaRoot;
     fs::path translations;
+    // Project Zomboid's own Zomboid\Lua folder: read-only fallback for GameFile (layout.ini, keys, mod options).
+    fs::path userLuaRoot;
     std::string stockVersion;
     std::vector<std::string> activeMods;
     std::map<fs::path, std::string> modRoots;

@@ -97,6 +97,21 @@ namespace PzreWorkshopBridge
                 .First();
         }
 
+        // Project Zomboid's own Zomboid\Lua folder (layout.ini, keys, mod options), searched in the order
+        // LocalModFolders prefers: a "PZ User Data" cache folder on any fixed drive, then the default locations.
+        internal static string UserLuaFolder()
+        {
+            var candidates = new List<string>();
+            foreach (DriveInfo drive in DriveInfo.GetDrives())
+            {
+                if (drive.DriveType == DriveType.Fixed && DriveReady(drive))
+                    candidates.Add(Path.Combine(drive.RootDirectory.FullName, "PZ User Data", "Zomboid", "Lua"));
+            }
+            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Zomboid", "Lua"));
+            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Zomboid", "Lua"));
+            return candidates.FirstOrDefault(Directory.Exists) ?? "";
+        }
+
         internal static string[] LocalModFolders()
         {
             var userFolders = new List<string>();

@@ -177,9 +177,15 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
     method("getGridSquare", square);
     if (fiveAcLayout())
         method("addTileObject", addCellTileObject);
-    if (bridgeLayout()) {
+    // No room or window index is mapped for these builds yet, so mods that sweep them find none.
+    if (bridgeLayout() || eightELayout()) {
         method("getWindowList", emptyObjectList);
         method("getRoomList", emptyObjectList);
+    }
+    if (eightELayout()) {
+        // No snow cover is read from the fork yet: the cell reports none.
+        lua_pushcfunction(l, [](lua_State* state) { lua_pushnumber(state, 0); return 1; });
+        lua_setfield(l, -2, "getSnowTarget");
     }
     method("getDrag", cellDrag);
     method("setDrag", cellDrag, 1);
@@ -213,7 +219,7 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
             lua_pushcclosure(l, worldSeed, 1);
             lua_setfield(l, -2, "getWorldSeed");
         }
-        if (bridgeLayout()) {
+        if (bridgeLayout() || eightELayout()) {
             method("getRandomizedWorldBase", randomizedWorldBase);
             method("getMetaGrid", metaGrid);
         }
@@ -272,7 +278,8 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
         method("getCell", cell);
     if (ef4Layout() || bridgeLayout() || eightELayout())
         method("getMovingObjects", movingObjects);
-    if (bridgeLayout() || f95Layout())
+    // 8e26fe268 has no mapped corpse reader, so its squares list no corpses; stock ISInventoryPage still asks.
+    if (bridgeLayout() || f95Layout() || eightELayout())
         method("getStaticMovingObjects", staticMovingObjects);
     if (bridgeLayout() || eightELayout()) {
         method("getVehicleContainer", vehicleContainer);

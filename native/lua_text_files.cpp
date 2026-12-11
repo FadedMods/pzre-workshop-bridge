@@ -278,9 +278,27 @@ const GameFileEntry& checkedGameFile(lua_State* l)
     return **static_cast<const GameFileEntry**>(luaL_checkudata(l, 1, gameFileType));
 }
 
+// Project Zomboid's own copy of a GameFile, read only until the bridge writes its own.
+fs::path gameFileFallback;
+
+fs::path fallbackGameFile(const GameFileEntry& file)
+{
+    if (gameFileFallback.empty())
+        return {};
+    auto path = gameFileFallback / fs::u8path(file.fileName);
+    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES ? path : fs::path{};
+}
+
 int gameFileLines(lua_State* l)
 {
-    openTextFilePath<false>(l, checkedGameFile(l).fileName);
+    const auto& file = checkedGameFile(l);
+    openTextFilePath<false>(l, file.fileName);
+    if (lua_isnil(l, -1)) {
+        if (auto fallback = fallbackGameFile(file); !fallback.empty()) {
+            lua_pop(l, 1);
+            openTextFileAt<false>(l, std::move(fallback));
+        }
+    }
     auto* reader = static_cast<TextFile*>(luaL_testudata(l, -1, readerType));
     pushArrayList(l);
     if (reader) {
@@ -307,6 +325,7 @@ int gameFileExists(lua_State* l)
     try {
         const auto path = cachePath(textCache(l), file.fileName, false);
         exists = !path.empty() && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+        exists = exists || !fallbackGameFile(file).empty();
     } catch (const std::exception&) {
     }
     lua_pushboolean(l, exists);
@@ -540,8 +559,9 @@ void exposeFileType(lua_State* l, const char* name, const luaL_Reg* methods)
 }
 }
 
-void exposeLuaTextFiles(lua_State* l, const std::filesystem::path& cacheRoot)
+void exposeLuaTextFiles(lua_State* l, const std::filesystem::path& cacheRoot, const std::filesystem::path& userLuaRoot)
 {
+    gameFileFallback = userLuaRoot;
     const luaL_Reg reader[] = {{"readLine", readLine}, {"close", closeFile<false>}, {nullptr, nullptr}};
     const luaL_Reg writer[] = {{"write", writeText<false>}, {"writeln", writeText<true>},
         {"close", closeFile<true>}, {nullptr, nullptr}};

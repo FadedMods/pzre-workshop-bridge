@@ -10,6 +10,7 @@
 #include "lstate.h"
 
 #include <algorithm>
+#include <cstring>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -100,6 +101,17 @@ void hook(lua_State* l, lua_Debug* ar)
         if (ar->what && ar->what[0] == 'C') {
             key = "C:";
             key += ar->name ? ar->name : "?";
+            // Name what require and getTexture were asked for: repeated loads are invisible otherwise.
+            if (ar->name && (std::strcmp(ar->name, "require") == 0 || std::strcmp(ar->name, "getTexture") == 0)) {
+                if (const char* local = lua_getlocal(l, ar, 1)) {
+                    (void)local;
+                    if (lua_type(l, -1) == LUA_TSTRING) {
+                        key += ' ';
+                        key += lua_tostring(l, -1);
+                    }
+                    lua_pop(l, 1);
+                }
+            }
         } else {
             key = ar->short_src;
             key += ':';

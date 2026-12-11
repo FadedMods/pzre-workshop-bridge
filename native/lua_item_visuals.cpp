@@ -227,6 +227,37 @@ int detachedValue(lua_State* l)
     return method ? callScript(l, method) : 1;
 }
 
+// Calls the script item's method with the script item in place of the instanced item.
+int forwardToScript(lua_State* l)
+{
+    const int args = lua_gettop(l);
+    lua_pushvalue(l, lua_upvalueindex(1));
+    lua_pushvalue(l, lua_upvalueindex(2));
+    for (int index = 2; index <= args; ++index)
+        lua_pushvalue(l, index);
+    lua_call(l, args, LUA_MULTRET);
+    return lua_gettop(l) - args;
+}
+
+// An instanced item answers its own methods first, then any getter its script item has, as stock
+// InventoryItem mirrors its script's fields (getBodyLocation, getAttachmentType, getRunSpeedModifier ...).
+int detachedIndex(lua_State* l)
+{
+    lua_getmetatable(l, 1);
+    lua_pushvalue(l, 2);
+    if (lua_rawget(l, -2) != LUA_TNIL)
+        return 1;
+    lua_pop(l, 2);
+    if (lua_type(l, 2) != LUA_TSTRING || lua_getiuservalue(l, 1, 1) != LUA_TUSERDATA ||
+            lua_getfield(l, -1, lua_tostring(l, 2)) != LUA_TFUNCTION) {
+        lua_pushnil(l);
+        return 1;
+    }
+    lua_insert(l, -2);
+    lua_pushcclosure(l, forwardToScript, 2);
+    return 1;
+}
+
 int instanceItem(lua_State* l)
 {
     size_t length = 0;
@@ -318,8 +349,11 @@ void exposeItemVisuals(lua_State* l, const ItemEdits& items)
     lua_pop(l, 1);
 
     beginClass(l, detachedClass, "InventoryItem");
+    // Mods also take an instanced item's icon (InventoryItem.getTex / getTexture / getIcon) and display name.
     for (const auto& entry : {std::pair{"getType", "getName"}, {"getFullType", "getFullName"},
-        {"getModule", "getModuleName"}, {"getName", "getDisplayName"}, {"getActualWeight", "getActualWeight"}}) {
+        {"getModule", "getModuleName"}, {"getName", "getDisplayName"}, {"getDisplayName", "getDisplayName"},
+        {"getActualWeight", "getActualWeight"}, {"getWeight", "getActualWeight"}, {"getTex", "getNormalTexture"},
+        {"getTexture", "getNormalTexture"}, {"getIcon", "getNormalTexture"}}) {
         lua_pushstring(l, entry.second);
         lua_pushcclosure(l, detachedValue, 1);
         lua_setfield(l, -2, entry.first);
@@ -327,6 +361,8 @@ void exposeItemVisuals(lua_State* l, const ItemEdits& items)
     lua_pushnil(l);
     lua_pushcclosure(l, detachedValue, 1);
     lua_setfield(l, -2, "getVisual");
+    lua_pushcfunction(l, detachedIndex);
+    lua_setfield(l, -2, "__index");
     lua_pop(l, 1);
 
     luaL_getmetatable(l, "pzre.ItemVisuals");

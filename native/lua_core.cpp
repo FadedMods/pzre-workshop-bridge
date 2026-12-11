@@ -20,6 +20,7 @@
 
 namespace pzre {
 namespace {
+bool radialMenuKeyToggle = true;
 char coreKey;
 char timedActionSpeedReset;
 char inventoryContainerSize;
@@ -1005,6 +1006,9 @@ void exposeCore(lua_State* l, const std::string& stockVersion)
         {"getKey", getKey}, {"isKey", isKey}, {"getZoom", zoom},
         // The bridge currently leaves world-container highlighting to the fork renderer.
         {"getOptionDoContainerOutline", alwaysFalse},
+        // Stock's default: the hotbar and emote radial menus toggle on a key press (ISHotbar, ISEmoteRadialMenu).
+        {"getOptionRadialMenuKeyToggle", [](lua_State* state) { lua_pushboolean(state, radialMenuKeyToggle); return 1; }},
+        {"setOptionRadialMenuKeyToggle", [](lua_State* state) { radialMenuKeyToggle = lua_toboolean(state, 2) != 0; return 0; }},
         {"getOptionFontSizeReal", fontSize}, {"getGoodHighlitedColor", highlightColor<true>},
         {"getBadHighlitedColor", highlightColor<false>},
         {"getOptionSoundVolume", [](lua_State* state) { lua_pushinteger(state, coreVolumeOption(0)); return 1; }},
@@ -1074,7 +1078,8 @@ void exposeCore(lua_State* l, const std::string& stockVersion)
     }
     lua_pushcfunction(l, alwaysFalse);
     lua_setglobal(l, "isSystemMacOS");
-    if (bridgeLayout()) {
+    // Screen metrics and isometric conversions; nothing here reads build-specific memory.
+    if (bridgeLayout() || eightELayout()) {
         lua_newtable(l);
         lua_pushcfunction(l, playerScreen<Metric::Left>);
         lua_setfield(l, -2, "getScreenLeft");

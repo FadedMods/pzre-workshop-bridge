@@ -40,11 +40,17 @@ To uninstall, delete these from the fork folder: `pz-workshop.exe`, `PzreWorksho
 
 Tested on fork build `8e26fe268` with a set of 61 Workshop and local mods. Each test created a world, played briefly, saved, and reopened it.
 
-- **Lua:** 45 of the 61 mods ran all their Lua without an error. The other 16 call game features the bridge does not provide yet. A short session does not open every menu or use every action, so "no errors" does not prove every feature of a mod works.
-- **Stock Lua:** parts of Project Zomboid's own Lua still fail, including character creation (traits and professions), right-click menus and foraging.
+- **Lua:** 55 of the 61 mods ran all their Lua without an error. A short session does not open every menu or use every action, so "no errors" does not prove every feature of a mod works. The other 6:
+  - Common Sense Reborn still calls a few game features the bridge does not provide.
+  - Faded Feastcraft and Project Faded Car look up craft recipes (`getCraftRecipe`), which are not mapped on this build.
+  - Faded Performance Evolution needs the climate manager (`getClimateManager`), which is not mapped on this build.
+  - Water Expanded creates its options when the main menu opens, so it fails only when a world is started without passing the menu.
+  - Deadflow needs control of zombie population, which the bridge does not hand over yet.
+- **Stock Lua:** parts of Project Zomboid's own Lua still fail, including character creation (traits and professions), part of the right-click menu and foraging's profession bonus.
+- **Interface:** Project Zomboid's player interface (inventory, loot window, hotbar, radial menu) is built and registered, and mods that replace it, such as ClearView UI, load. Window layout, key bindings and mod options are read from your normal `Zomboid\Lua` folder until the bridge saves its own copy; it never writes to that folder.
 - **Java (experimental):** 29 Faded Java Loader plugins started, 3 failed (Deadflow, Echoes of Humanity, Faded Field Operations) and 4 were skipped as server-only. A plugin that starts usually does nothing visible, for the reason above.
-- **Not available on 8e26fe268:** animals (`getCell():getAnimals()` returns an empty list), and `MapObjects` callbacks when chunks load.
-- **Performance:** with all 61 mods, a median of 47 FPS on an empty lot and 84 FPS with 96 zombies, uncapped, on the test PC. The fork alone ran about 470 FPS there. Most of the remaining cost is the mods' own Lua.
+- **Not available on 8e26fe268:** animals (`getCell():getAnimals()` returns an empty list), `MapObjects` callbacks when chunks load, corpses in the loot window, room and window lists, craft recipe lookups, the climate manager, and the pause and speed buttons (timed actions keep running while paused).
+- **Performance:** with all 61 mods, measured after the world had run for a minute: a median of 92 FPS on an empty lot and 73 FPS with 96 zombies, uncapped, on the test PC, with about 1 frame in 100 taking 130 to 155 ms. The fork alone ran about 470 FPS there. In the first minute after loading, frames are slower while mods do their start-up work. Most of the remaining cost is the mods' own Lua.
 - **Fork updates:** each new fork build needs a new bridge release.
 
 ## Diagnostics
@@ -55,7 +61,7 @@ Set these environment variables before launching to measure performance:
 
 | Variable | Effect |
 | --- | --- |
-| `PZRE_WORKSHOP_LUA_API_PROFILE=1` | Every 5 seconds, logs the Lua functions and bridge calls that took the most time. |
+| `PZRE_WORKSHOP_LUA_API_PROFILE=1` | Every 5 seconds, logs the Lua functions and bridge calls that took the most time, with the module or texture name for `require` and `getTexture`. |
 | `PZRE_WORKSHOP_FRAME_TIMING=1` | Writes frame timing per phase to `workshop-bridge\runtime\frame-timing.tsv`. |
 
 ## Build from source
