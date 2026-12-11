@@ -1,0 +1,4 @@
+name=Lua Runtime Example
+id=PZRELuaRuntimeExample
+versionMin=42.0
+description=Reads and halves the native hammer weight at startup.

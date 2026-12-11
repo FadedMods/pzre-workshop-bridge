@@ -1,0 +1,27 @@
+package zombie.iso.objects;
+
+import zombie.characters.IsoGameCharacter;
+import zombie.iso.IsoGridSquare;
+import zombie.iso.IsoObject;
+
+/** A corpse the vehicle trailer and cargo mods can record. */
+public class IsoDeadBody extends IsoObject {
+    private final IsoGameCharacter killed;
+
+    public IsoDeadBody() { this(null, false, false); }
+
+    public IsoDeadBody(IsoGridSquare square) {
+        super(square);
+        killed = null;
+    }
+
+    public IsoDeadBody(IsoGameCharacter character, boolean skeleton, boolean ragdoll) {
+        killed = character;
+        if (character != null)
+            character.getInventory();
+    }
+
+    public IsoGameCharacter getKilledCharacter() { return killed; }
+
+    public void setFakeDead(boolean fake) {}
+}

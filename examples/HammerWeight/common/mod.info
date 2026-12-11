@@ -1,0 +1,4 @@
+name=Hammer Weight Example
+id=PZREBridgeHammerWeight
+versionMin=42.0
+description=Sets the base claw hammer weight to 0.37.

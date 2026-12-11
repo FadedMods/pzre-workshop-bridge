@@ -1,0 +1,325 @@
+#include "lua_traits.hpp"
+#include "actor_status.hpp"
+#include "lua_array_list.hpp"
+#include "lua_registries.hpp"
+#include "runtime.hpp"
+#include "lua.h"
+#include "lauxlib.h"
+#include <windows.h>
+#include <array>
+#include <cstddef>
+#include <cstring>
+
+namespace pzre {
+namespace {
+constexpr char traitsClass[] = "pzre.CharacterTraits";
+constexpr char definitionClass[] = "pzre.CharacterTraitDefinition";
+char exclusiveTraitsKey;
+constexpr int traitsUserValue = 4;
+constexpr uintptr_t playerTraitMask = 0xac60;
+constexpr uintptr_t traitDefinitionSlice = 0x2c550e8;
+constexpr uintptr_t fiveAcTraitDefinitionSlice = 0xf43000;
+constexpr uintptr_t f95TraitDefinitionSlice = 0x11a87d8;
+constexpr uintptr_t f95PlayerTraitMask = 0xba6a38;
+constexpr uintptr_t eightETraitDefinitionSlice = 0x2f5cd30;
+
+using TraitMask = std::array<uint64_t, 4>;
+constexpr size_t maxTraits = sizeof(TraitMask) * 8;
+
+template<class T>
+struct Slice {
+    const T* data;
+    int64_t size;
+};
+
+struct TraitDefinition {
+    Slice<char> key;
+    int8_t cost;
+    uint8_t professionOnly;
+    unsigned char padding[6];
+    Slice<char> icon;
+    unsigned char grants[0x70];
+    Slice<char> title;
+    Slice<char> description;
+};
+static_assert(offsetof(TraitDefinition, icon) == 0x18 && offsetof(TraitDefinition, title) == 0x98);
+static_assert(sizeof(TraitDefinition) == 0xb8);
+
+std::string_view nativeString(const Slice<char>& value) noexcept
+{
+    if (value.size <= 0 || value.size > 4096 || !readable(value.data, static_cast<size_t>(value.size)))
+        return {};
+    return {value.data, static_cast<size_t>(value.size)};
+}
+
+Slice<TraitDefinition> definitions(const unsigned char* image) noexcept
+{
+    if (!image)
+        return {};
+    Slice<TraitDefinition> list{};
+    const auto offset = eightELayout() ? eightETraitDefinitionSlice : f95Layout() ? f95TraitDefinitionSlice :
+        fiveAcLayout() ? fiveAcTraitDefinitionSlice : traitDefinitionSlice;
+    const auto* address = image + offset;
+    if (!readable(address, sizeof list))
+        return {};
+    std::memcpy(&list, address, sizeof list);
+    if (list.size <= 0 || list.size > static_cast<int64_t>(maxTraits) ||
+        !readable(list.data, static_cast<size_t>(list.size) * sizeof(TraitDefinition)))
+        return {};
+    return list;
+}
+
+uintptr_t activeTraitOffset() noexcept
+{
+    if (eightELayout())
+        return eightEPlayerRva + playerTraitMask;
+    if (f95Layout())
+        return f95PlayerTraitMask;
+    return (fiveAcLayout() ? fiveAcPlayerRva : deb8PlayerRva) + playerTraitMask;
+}
+
+TraitMask activeTraits(const unsigned char* image) noexcept
+{
+    TraitMask mask{};
+    const auto* native = image + activeTraitOffset();
+    if (readable(native, sizeof mask))
+        std::memcpy(&mask, native, sizeof mask);
+    return mask;
+}
+
+bool hasBit(const TraitMask& mask, size_t index) noexcept
+{
+    return (mask[index / 64] & (uint64_t{1} << (index % 64))) != 0;
+}
+
+const TraitDefinition* findDefinition(const Slice<TraitDefinition>& list, std::string_view id) noexcept
+{
+    for (int64_t i = 0; i < list.size; ++i) {
+        const auto key = nativeString(list.data[i].key);
+        if (key == id || (id.substr(0, 5) == "base:" && key == id.substr(5)))
+            return list.data + i;
+    }
+    return nullptr;
+}
+
+enum class DefinitionField { Trait, Cost, Profession, Title, Description, Texture };
+
+int definitionField(lua_State* l)
+{
+    luaL_checkudata(l, 1, definitionClass);
+    lua_getiuservalue(l, 1, 1);
+    const auto field = static_cast<DefinitionField>(lua_tointeger(l, lua_upvalueindex(1)));
+    if (field == DefinitionField::Trait)
+        return 1;
+
+    const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    const auto* row = findDefinition(definitions(image), checkCharacterTrait(l, -1));
+    if (!row) {
+        lua_pushnil(l);
+        return 1;
+    }
+    switch (field) {
+    case DefinitionField::Trait: break;
+    case DefinitionField::Cost: lua_pushinteger(l, row->cost); break;
+    case DefinitionField::Profession: lua_pushboolean(l, row->professionOnly != 0); break;
+    case DefinitionField::Title:
+    case DefinitionField::Description: {
+        const auto value = nativeString(field == DefinitionField::Title ? row->title : row->description);
+        lua_pushlstring(l, value.data(), value.size());
+        break;
+    }
+    case DefinitionField::Texture: {
+        const auto icon = nativeString(row->icon);
+        if (icon.empty()) {
+            lua_pushnil(l);
+            break;
+        }
+        const auto asset = std::string("media/ui/Traits/").append(icon).append(".png");
+        lua_getglobal(l, "getTexture");
+        lua_pushlstring(l, asset.data(), asset.size());
+        lua_call(l, 1, 1);
+        break;
+    }
+    }
+    return 1;
+}
+
+int getDefinition(lua_State* l)
+{
+    if (lua_isnoneornil(l, 1)) {
+        lua_pushnil(l);
+        return 1;
+    }
+    const auto id = checkCharacterTrait(l, 1);
+    const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    if (!findDefinition(definitions(image), id)) {
+        lua_pushnil(l);
+        return 1;
+    }
+    luaL_getmetatable(l, definitionClass);
+    lua_getfield(l, -1, "__definitions");
+    lua_pushvalue(l, 1);
+    if (lua_rawget(l, -2) == LUA_TNIL) {
+        lua_pop(l, 1);
+        lua_newuserdatauv(l, 0, 1);
+        luaL_setmetatable(l, definitionClass);
+        lua_pushvalue(l, 1);
+        lua_setiuservalue(l, -2, 1);
+        lua_pushvalue(l, 1);
+        lua_pushvalue(l, -2);
+        lua_rawset(l, -4);
+    }
+    return 1;
+}
+}
+
+void LuaTraits::expose(lua_State* l)
+{
+    luaL_newmetatable(l, traitsClass);
+    lua_pushliteral(l, "CharacterTraits");
+    lua_setfield(l, -2, "__metatable");
+    lua_pushvalue(l, -1);
+    lua_setfield(l, -2, "__index");
+    for (const luaL_Reg entry : {luaL_Reg{"getKnownTraits", knownTraits}, luaL_Reg{"get", hasTrait},
+            luaL_Reg{"add", addTrait}}) {
+        lua_pushlightuserdata(l, this);
+        lua_pushcclosure(l, entry.func, 1);
+        lua_setfield(l, -2, entry.name);
+    }
+    lua_pop(l, 1);
+
+    luaL_newmetatable(l, definitionClass);
+    lua_pushliteral(l, "CharacterTraitDefinition");
+    lua_setfield(l, -2, "__metatable");
+    lua_pushvalue(l, -1);
+    lua_setfield(l, -2, "__index");
+    lua_newtable(l);
+    lua_setfield(l, -2, "__definitions");
+    constexpr std::pair<const char*, DefinitionField> methods[] = {
+        {"getTrait", DefinitionField::Trait}, {"getCost", DefinitionField::Cost},
+        {"isFree", DefinitionField::Profession}, {"getLabel", DefinitionField::Title},
+        {"getDescription", DefinitionField::Description}, {"getTexture", DefinitionField::Texture},
+    };
+    for (const auto& [name, field] : methods) {
+        lua_pushinteger(l, static_cast<int>(field));
+        lua_pushcclosure(l, definitionField, 1);
+        lua_setfield(l, -2, name);
+    }
+    lua_pushcfunction(l, mutuallyExclusiveTraits);
+    lua_setfield(l, -2, "getMutuallyExclusiveTraits");
+    lua_pop(l, 1);
+    lua_newtable(l);
+    lua_rawsetp(l, LUA_REGISTRYINDEX, &exclusiveTraitsKey);
+    lua_newtable(l);
+    lua_pushcfunction(l, getDefinition);
+    lua_setfield(l, -2, "getCharacterTraitDefinition");
+    lua_setglobal(l, "CharacterTraitDefinition");
+}
+
+void LuaTraits::beginFrame(const unsigned char* base, int64_t playerGeneration) noexcept
+{
+    image = base;
+    generation = playerGeneration;
+}
+
+int LuaTraits::pushPlayerTraits(lua_State* l) const
+{
+    if (lua_getiuservalue(l, 1, traitsUserValue) == LUA_TUSERDATA)
+        return 1;
+    lua_pop(l, 1);
+    auto* stamp = static_cast<int64_t*>(lua_newuserdatauv(l, sizeof(int64_t), 0));
+    *stamp = generation;
+    luaL_setmetatable(l, traitsClass);
+    lua_pushvalue(l, -1);
+    lua_setiuservalue(l, 1, traitsUserValue);
+    return 1;
+}
+
+const LuaTraits& LuaTraits::checkActive(lua_State* l)
+{
+    const auto& api = *static_cast<const LuaTraits*>(lua_touserdata(l, lua_upvalueindex(1)));
+    const auto stamp = *static_cast<const int64_t*>(luaL_checkudata(l, 1, traitsClass));
+    if (!api.image || stamp != api.generation)
+        luaL_error(l, "Trait list requires the active player");
+    return api;
+}
+
+int LuaTraits::knownTraits(lua_State* l)
+{
+    const auto& api = checkActive(l);
+    const auto list = definitions(api.image);
+    const auto mask = activeTraits(api.image);
+    pushArrayList(l);
+    for (int64_t i = 0; i < list.size; ++i) {
+        if (!hasBit(mask, static_cast<size_t>(i)))
+            continue;
+        const auto key = nativeString(list.data[i].key);
+        if (key.empty())
+            continue;
+        if (key.find(':') == std::string_view::npos)
+            pushCharacterTrait(l, std::string("base:").append(key));
+        else
+            pushCharacterTrait(l, key);
+        appendArrayList(l, -2, -1);
+        lua_pop(l, 1);
+    }
+    return 1;
+}
+
+int LuaTraits::addTrait(lua_State* l)
+{
+    const auto& api = checkActive(l);
+    if (lua_isnoneornil(l, 2))
+        return 0;
+    const auto id = checkCharacterTrait(l, 2);
+    const auto list = definitions(api.image);
+    const auto* definition = findDefinition(list, id);
+    if (!definition)
+        return 0;
+    const auto index = static_cast<size_t>(definition - list.data);
+    auto mask = activeTraits(api.image);
+    mask[index / 64] |= uint64_t{1} << (index % 64);
+    auto* native = const_cast<unsigned char*>(api.image) + activeTraitOffset();
+    if (readable(native, sizeof mask, true))
+        std::memcpy(native, mask.data(), sizeof mask);
+    return 0;
+}
+
+int LuaTraits::mutuallyExclusiveTraits(lua_State* l)
+{
+    luaL_checkudata(l, 1, definitionClass);
+    lua_getiuservalue(l, 1, 1);
+    lua_rawgetp(l, LUA_REGISTRYINDEX, &exclusiveTraitsKey);
+    if (!lua_istable(l, -1)) {
+        lua_pop(l, 1);
+        lua_newtable(l);
+        lua_pushvalue(l, -1);
+        lua_rawsetp(l, LUA_REGISTRYINDEX, &exclusiveTraitsKey);
+    }
+    lua_pushvalue(l, -2);
+    lua_rawget(l, -2);
+    if (lua_isnil(l, -1)) {
+        lua_pop(l, 1);
+        pushArrayList(l);
+        lua_pushvalue(l, -3);
+        lua_pushvalue(l, -2);
+        lua_rawset(l, -4);
+    }
+    return 1;
+}
+
+int LuaTraits::hasTrait(lua_State* l)
+{
+    return checkActive(l).pushPlayerHasTrait(l);
+}
+
+int LuaTraits::pushPlayerHasTrait(lua_State* l) const
+{
+    const auto id = checkCharacterTrait(l, 2);
+    const auto list = definitions(image);
+    const auto* definition = findDefinition(list, id);
+    lua_pushboolean(l, definition &&
+        hasBit(activeTraits(image), static_cast<size_t>(definition - list.data)));
+    return 1;
+}
+}

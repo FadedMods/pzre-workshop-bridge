@@ -1,0 +1,373 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Xml;
+
+namespace PzreWorkshopBridge
+{
+    internal static class WardrobeBake
+    {
+        private const string Media = @"media\";
+        private const string Archive = @"zombie\wardrobe.zmsh.cbor";
+        private const string Grooming = @"zombie\grooming.txt";
+        private const string Body = @"zombie\MaleBody.x";
+        private const string FileGuids = "fileGuidTable.xml";
+        private const string Outfits = @"clothing\clothing.xml";
+        private const string ModelRoot = @"models_X\";
+        private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
+        private static readonly Encoding Utf8 = new UTF8Encoding(false);
+        private static readonly string[] Inputs = {
+            "clothing", "hairStyles", @"models_X\Skinned", @"models_X\Static",
+            @"textures\Body", @"textures\Clothes", @"textures\BloodTextures", @"textures\BodyDmg",
+            @"textures\HoleTextures", @"textures\patches", @"textures\shirtdecals"
+        };
+        private static readonly string[] StockInputs = {
+            "models", "items", "scripts", @"lua\shared\Translate\EN"
+        };
+        private static readonly string[] Definitions = {
+            @"lua\shared\Definitions\HairOutfitDefinitions.lua", @"lua\shared\Definitions\UnderwearDefinition.lua",
+            @"lua\shared\Definitions\MakeUpDefinitions.lua", @"lua\shared\NPCs\BodyLocations.lua",
+            @"lua\shared\NPCs\ZombiesZoneDefinition.lua", @"lua\shared\Definitions\DefaultClothing.lua",
+            @"lua\shared\NPCs\MainCreationMethods.lua"
+        };
+        private static readonly string[] NativeInputs = {
+            @"vehicles\vehicles.txt", @"town\zones.txt", @"items\items.txt", @"items\color_rolls.txt"
+        };
+        private const string PrebakedDependencies = " -skip:town,vehicles,items";
+
+        internal static bool IsInput(string path)
+        {
+            return Paths.Equals(path, Media + FileGuids) || IsVisualInput(path) ||
+                path.StartsWith(Media + ModelRoot, StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool IsVisualInput(string path)
+        {
+            if (!path.StartsWith(Media, StringComparison.OrdinalIgnoreCase)) return false;
+            string relative = path.Substring(Media.Length);
+            return Definitions.Contains(relative, Paths) ||
+                Inputs.Any(directory => relative.StartsWith(directory + "\\", StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal static string[] Prepare(string fork, string runtime, Catalog catalog, IEnumerable<WorkshopMod> mods,
+            IEnumerable<string> profile, Dictionary<string, string> aliases, out string message)
+        {
+            message = null;
+            var selected = mods.SelectMany(mod => mod.WardrobeSources ?? new KeyValuePair<string, string>[0]).ToArray();
+            if (!selected.Any(entry => IsVisualInput(entry.Key))) return new string[0];
+
+            string stage = null;
+            string log = null;
+            try
+            {
+                string stock = catalog.StockFolders().Select(folder => Path.Combine(folder, "media"))
+                    .FirstOrDefault(folder => File.Exists(Path.Combine(folder, Outfits)));
+                string baker = Path.Combine(fork, "pzrbak.exe");
+                if (stock == null || !File.Exists(baker))
+                    throw new IOException("Wardrobe conversion needs Build 42 clothing data and pzrbak.exe.");
+
+                var files = new Dictionary<string, string>(Paths);
+                foreach (string directory in Inputs.Concat(StockInputs))
+                {
+                    string root = Path.Combine(stock, directory);
+                    if (Directory.Exists(root))
+                        foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                            files[file.Substring(stock.Length + 1)] = file;
+                }
+                foreach (string definition in Definitions.Concat(new[] { @"texturepacks\Tiles2x.pack" }))
+                {
+                    string file = Path.Combine(stock, definition);
+                    if (File.Exists(file)) files[definition] = file;
+                }
+                var overrides = new HashSet<string>(Paths);
+                foreach (var entry in selected)
+                {
+                    string relative = entry.Key.Substring(Media.Length);
+                    if (IsVisualInput(entry.Key) && !Paths.Equals(relative, Outfits))
+                        files[relative] = entry.Value;
+                }
+                foreach (var entry in mods.SelectMany(mod => mod.ItemSources))
+                {
+                    string relative = entry.Key.Substring(Media.Length);
+                    if (relative.StartsWith(@"scripts\", StringComparison.OrdinalIgnoreCase) &&
+                        relative.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        files[relative] = entry.Value;
+                        overrides.Add(relative);
+                    }
+                }
+
+                XmlDocument outfits = LoadXml(Path.Combine(stock, Outfits), "outfitManager");
+                foreach (var entry in selected.Where(file => Paths.Equals(file.Key, Media + Outfits)))
+                    MergeXml(outfits, LoadXml(entry.Value, "outfitManager"), node => node.Name + ":" + Field(node, "m_Name"));
+
+                XmlDocument guids = LoadXml(Path.Combine(stock, FileGuids), "fileGuidTable");
+                foreach (var entry in selected.Where(file => Paths.Equals(file.Key, Media + FileGuids)))
+                    MergeXml(guids, LoadXml(entry.Value, "fileGuidTable"), node => Field(node, "guid"));
+                var referencedModels = new HashSet<string>(Paths);
+                AddClothingGuids(guids, selected, referencedModels);
+                foreach (var entry in selected)
+                {
+                    string relative = entry.Key.Substring(Media.Length);
+                    if (referencedModels.Contains(relative))
+                        files[relative] = entry.Value;
+                }
+
+                var native = NativeInputs.Select(name => new KeyValuePair<string, string>(name,
+                    BakeCache.NativeInput(fork, name, profile))).Where(file => File.Exists(file.Value)).ToArray();
+                var inputs = files.Concat(native.Select(file => new KeyValuePair<string, string>("native/" + file.Key, file.Value)))
+                    .Concat(new[] { new KeyValuePair<string, string>("pzrbak.exe", baker) }).ToArray();
+                string outfitsText = outfits.OuterXml;
+                string guidsText = guids.OuterXml;
+                string key = Fingerprint(inputs, outfitsText, guidsText, aliases);
+                string baked = Path.Combine(runtime, "baked");
+                string cache = Path.Combine(baked, key);
+                string manifest = Path.Combine(cache, "wardrobe-assets.txt");
+                if (File.Exists(manifest))
+                {
+                    string[] cached = File.ReadAllLines(manifest);
+                    if (cached.Contains(Archive, Paths) && cached.Contains(Body, Paths) && BakeCache.Complete(cache, cached))
+                    {
+                        message = "Reused the selected Workshop wardrobe and its textures.";
+                        return ProfileRows(key, cached);
+                    }
+                }
+
+                Directory.CreateDirectory(baked);
+                string nonce = Guid.NewGuid().ToString("N");
+                // Deep stock asset paths must also fit inside the native baker's staging tree.
+                stage = Path.Combine(fork, ".w-" + nonce);
+                string media = Path.Combine(stage, "media");
+                string output = Path.Combine(stage, "output");
+                log = Path.Combine(baked, "wardrobe-" + nonce.Substring(0, 8) + ".log");
+                Directory.CreateDirectory(media);
+                foreach (var file in files)
+                    CraftingBake.Copy(file.Value, Path.Combine(media, file.Key));
+                foreach (var source in native)
+                    CraftingBake.Copy(source.Value, Path.Combine(output, source.Key));
+                var stagedInputs = files.Select(file => new KeyValuePair<string, string>(file.Key, Path.Combine(media, file.Key)))
+                    .Concat(native.Select(file => new KeyValuePair<string, string>("native/" + file.Key, Path.Combine(output, file.Key))))
+                    .Concat(new[] { new KeyValuePair<string, string>("pzrbak.exe", baker) });
+                if (Fingerprint(stagedInputs, outfitsText, guidsText, aliases) != key)
+                    throw new IOException("A wardrobe input changed during staging.");
+                File.WriteAllText(Path.Combine(media, FileGuids), guidsText, Utf8);
+                File.WriteAllText(Path.Combine(media, Outfits), outfitsText, Utf8);
+                var customLocations = new Dictionary<string, string>(Paths);
+                var modClothing = new HashSet<string>(selected.Where(IsClothingItem)
+                    .Select(file => Path.GetFileNameWithoutExtension(file.Key)), Paths);
+                foreach (string relative in overrides.OrderBy(path => path, Paths))
+                {
+                    string script = Path.Combine(media, relative);
+                    ItemBake.RewriteAliases(script, aliases);
+                    if (modClothing.Count != 0)
+                        ItemBake.StageClothingLocations(script, modClothing, customLocations);
+                }
+
+                CraftingBake.Bake(baker, fork, media, output, log, "-domain:zombie" + PrebakedDependencies, 420000);
+                if (selected.Any(file => file.Key.StartsWith(Media + @"hairStyles\", StringComparison.OrdinalIgnoreCase) ||
+                    Paths.Equals(file.Key, Media + Definitions[2])))
+                    CraftingBake.Bake(baker, fork, media, output, log, "-domain:grooming" + PrebakedDependencies, 120000);
+                if (customLocations.Count != 0)
+                    RestoreClothingLocations(Path.Combine(output, Archive), customLocations);
+                var produced = OutputFiles(output).ToArray();
+                if (!produced.Contains(Archive, Paths) || !produced.Contains(Body, Paths) ||
+                    !produced.Any(file => file.StartsWith(@"textures\zombie\clothes\", StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidDataException("The native wardrobe bake needs its mesh archive, skeleton and clothing textures together.");
+                File.WriteAllLines(Path.Combine(output, "wardrobe-assets.txt"), produced, Utf8);
+                BakeCache.Publish(output, cache, produced.Concat(new[] { "wardrobe-assets.txt" }).ToArray());
+                message = "Prepared the selected Workshop wardrobe and " +
+                    produced.Count(file => file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) + " textures.";
+                return ProfileRows(key, produced);
+            }
+            catch (Exception problem)
+            {
+                if (!(problem is IOException || problem is UnauthorizedAccessException || problem is InvalidDataException ||
+                    problem is XmlException || problem is Win32Exception || problem is TimeoutException)) throw;
+                message = "Workshop wardrobe conversion failed. " + problem.Message +
+                    (log != null && File.Exists(log) ? " See " + log + "." : "");
+                return new string[0];
+            }
+            finally
+            {
+                if (stage != null && Directory.Exists(stage))
+                {
+                    try { Directory.Delete(stage, true); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+        }
+
+        private static XmlDocument LoadXml(string file, string root)
+        {
+            var document = new XmlDocument { XmlResolver = null };
+            using (var reader = XmlReader.Create(file, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit }))
+                document.Load(reader);
+            if (document.DocumentElement == null || document.DocumentElement.Name != root)
+                throw new InvalidDataException("Unexpected wardrobe input in " + file + ".");
+            return document;
+        }
+
+        private static string Field(XmlElement node, string name)
+        {
+            return node[name] == null ? "" : node[name].InnerText.Trim();
+        }
+
+        private static void MergeXml(XmlDocument target, XmlDocument source, Func<XmlElement, string> identity)
+        {
+            var root = target.DocumentElement;
+            var existing = root.ChildNodes.OfType<XmlElement>().GroupBy(identity, Paths)
+                .ToDictionary(group => group.Key, group => group.Last(), Paths);
+            foreach (var entry in source.DocumentElement.ChildNodes.OfType<XmlElement>())
+            {
+                string id = identity(entry);
+                if (id.Length == 0) continue;
+                var added = (XmlElement)target.ImportNode(entry, true);
+                XmlElement previous;
+                if (existing.TryGetValue(id, out previous)) root.ReplaceChild(added, previous);
+                else root.AppendChild(added);
+                existing[id] = added;
+            }
+        }
+
+        private static void AddClothingGuids(XmlDocument guids, IEnumerable<KeyValuePair<string, string>> selected,
+            HashSet<string> referencedModels)
+        {
+            var existing = new HashSet<string>(guids.DocumentElement.ChildNodes.OfType<XmlElement>()
+                .Select(node => Field(node, "guid")), Paths);
+            foreach (var entry in selected.Where(IsClothingItem).Reverse())
+            {
+                var clothing = LoadXml(entry.Value, "clothingItem").DocumentElement;
+                foreach (string field in new[] { "m_MaleModel", "m_FemaleModel" })
+                {
+                    string model = Field(clothing, field).Replace('/', '\\').TrimStart('\\');
+                    if (model.Length == 0) continue;
+                    string relative = ModelRoot + model;
+                    if (Path.GetExtension(model).Length == 0)
+                    {
+                        foreach (string extension in new[] { ".x", ".fbx", ".obj" })
+                            referencedModels.Add(relative + extension);
+                    }
+                    else
+                        referencedModels.Add(relative);
+                }
+                string guid = Field(clothing, "m_GUID");
+                if (guid.Length == 0 || !existing.Add(guid)) continue;
+                var file = guids.CreateElement("files");
+                var path = guids.CreateElement("path");
+                path.InnerText = entry.Key.Replace('\\', '/');
+                file.AppendChild(path);
+                var id = guids.CreateElement("guid");
+                id.InnerText = guid;
+                file.AppendChild(id);
+                guids.DocumentElement.AppendChild(file);
+            }
+        }
+
+        private static bool IsClothingItem(KeyValuePair<string, string> file)
+        {
+            return file.Key.StartsWith(Media + @"clothing\clothingItems\", StringComparison.OrdinalIgnoreCase) &&
+                file.Key.EndsWith(".xml", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void RestoreClothingLocations(string path, Dictionary<string, string> customLocations)
+        {
+            var wardrobe = new TownPack(path, "ZMSH", 2);
+            var rows = Utf8.GetString(wardrobe.Read("outfits")).Split('\n').ToList();
+            var ids = new Dictionary<string, string>(Paths);
+            int nextId = 0;
+            int insertAt = 0;
+            for (int index = 0; index < rows.Count; ++index)
+            {
+                if (!rows[index].StartsWith("location ", StringComparison.Ordinal))
+                    continue;
+                string[] fields = rows[index].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                int id;
+                if (fields.Length != 4 || !int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out id))
+                    throw new InvalidDataException("The baked wardrobe has an invalid body location.");
+                ids.Add(fields[2], fields[1]);
+                nextId = Math.Max(nextId, checked(id + 1));
+                insertAt = index + 1;
+            }
+            if (insertAt == 0)
+                throw new InvalidDataException("The baked wardrobe has no body locations.");
+
+            var added = new List<string>();
+            bool changed = false;
+            for (int index = insertAt; index < rows.Count; ++index)
+            {
+                if (!rows[index].StartsWith("item ", StringComparison.Ordinal))
+                    continue;
+                string[] fields = rows[index].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                string location;
+                if (fields.Length < 4 || !customLocations.TryGetValue(fields[2], out location))
+                    continue;
+                string id;
+                if (!ids.TryGetValue(location, out id))
+                {
+                    id = (nextId++).ToString(CultureInfo.InvariantCulture);
+                    ids.Add(location, id);
+                    added.Add("location " + id + " " + location + " 0");
+                }
+                fields[3] = id;
+                rows[index] = string.Join(" ", fields);
+                changed = true;
+            }
+            if (!changed)
+                return;
+
+            rows.InsertRange(insertAt, added);
+            string restored = path + ".restored";
+            var sections = new Dictionary<string, byte[]> { { "outfits", Utf8.GetBytes(string.Join("\n", rows)) } };
+            wardrobe.Write(restored, sections, new Dictionary<string, List<byte[]>>());
+            File.Replace(restored, path, null);
+        }
+
+        private static string Fingerprint(IEnumerable<KeyValuePair<string, string>> files, string outfits,
+            string guids, Dictionary<string, string> aliases)
+        {
+            using (var sha = SHA256.Create())
+            using (var values = new MemoryStream())
+            using (var writer = new BinaryWriter(values, Utf8, true))
+            {
+                writer.Write("wardrobe-v3");
+                writer.Write(outfits);
+                writer.Write(guids);
+                foreach (var file in files.OrderBy(entry => entry.Key, Paths))
+                {
+                    writer.Write(file.Key);
+                    using (var data = File.OpenRead(file.Value)) writer.Write(sha.ComputeHash(data));
+                }
+                foreach (var alias in aliases.OrderBy(entry => entry.Key, Paths))
+                {
+                    writer.Write(alias.Key);
+                    writer.Write(alias.Value);
+                }
+                writer.Flush();
+                values.Position = 0;
+                return "wardrobe-" + BitConverter.ToString(sha.ComputeHash(values)).Replace("-", "").ToLowerInvariant();
+            }
+        }
+
+        private static IEnumerable<string> OutputFiles(string output)
+        {
+            foreach (string file in new[] { Archive, Grooming, Body, @"textures\giblets.png" })
+                if (File.Exists(Path.Combine(output, file))) yield return file;
+            string textures = Path.Combine(output, @"textures\zombie");
+            if (Directory.Exists(textures))
+                foreach (string file in Directory.EnumerateFiles(textures, "*.png", SearchOption.AllDirectories).OrderBy(file => file, Paths))
+                    yield return file.Substring(output.Length + 1);
+        }
+
+        private static string[] ProfileRows(string key, IEnumerable<string> files)
+        {
+            return files.Select(file => file.Replace('\\', '/'))
+                .Select(file => "asset\tdata/" + file + "\tworkshop-bridge/runtime/baked/" + key + "/" + file).ToArray();
+        }
+    }
+}

@@ -1,0 +1,14 @@
+Upstream: https://www.lua.org
+Version: 5.4.9
+Archive: https://www.lua.org/ftp/lua-5.4.9.tar.gz
+Archive SHA256: 2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6
+License: src/lua.h and doc/readme.html.
+
+Changed to match Project Zomboid's Kahlua (each change is marked "PZRE:" in the source):
+- lvm.h, lvm.c: float-to-integer conversions truncate toward zero; % keeps the sign of the dividend
+  and x % 0 is NaN.
+- llimits.h: luai_nummod uses fmod without the floored correction.
+- lobject.c: numbers print as Kahlua does (integral values below 1e14 without ".0", others in Java's
+  shortest round-trip form, nan / inf / -inf); constant folding skips integer % 0.
+- luaconf.h: LUA_COMPAT_MATHLIB (math.atan2, pow, log10, cosh, sinh, tanh, frexp, ldexp).
+- lbaselib.c: loadstring as an alias of load.

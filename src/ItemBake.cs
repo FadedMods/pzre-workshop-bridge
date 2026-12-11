@@ -1,0 +1,640 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace PzreWorkshopBridge
+{
+    internal static partial class ItemBake
+    {
+        private static readonly string[] StockInputs = {
+            "scripts", "items", "clothing", "models", "models_X", "inventory", "hairStyles",
+            @"textures\WorldItems", @"textures\weapons", "texturepacks", "lua"
+        };
+        private static readonly string[] ModInputs = { "items", "clothing", "inventory", "hairStyles", "texturepacks" };
+        private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
+        private static readonly HashSet<string> SuppressorMedia = new HashSet<string>(Paths) {
+            @"media\models_X\WorldItems\Silencer_Ground.fbx",
+            @"media\models_X\WorldItems\MetalPipeSilencer_Ground.fbx",
+            @"media\models_X\weapons\firearm\SilencerRifle.fbx",
+            @"media\models_X\weapons\firearm\SilencerBig.fbx",
+            @"media\models_X\weapons\firearm\MetalPipeSilencer.fbx",
+            @"media\textures\weapons\firearm\Silencer.png",
+            @"media\textures\weapons\firearm\MetalBarMetalPipe.png"
+        };
+        private static readonly Regex Definition = new Regex(@"^[ \t]*item\s+[A-Za-z0-9_][\w.]*\s*\{",
+            RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex ScriptToken = new Regex(@"/\*[\s\S]*?\*/|//[^\r\n]*|""(?:\\.|[^""\\])*""|[A-Za-z0-9_][\w.]*|[{}]",
+            RegexOptions.CultureInvariant);
+        private static readonly Regex Tags = new Regex(@"\GTags[ \t]*=[ \t]*([^,\r\n}]*)", RegexOptions.CultureInvariant);
+        private static readonly Regex AccessoryField = new Regex(@"\G([A-Za-z]+)[ \t]*=[ \t]*([^,\r\n}]*)",
+            RegexOptions.CultureInvariant);
+        private static readonly Regex WardrobeField = new Regex(
+            @"\G(ClothingItem|BodyLocation|CanBeEquipped)[ \t]*=[ \t]*""?([A-Za-z0-9_.:-]+)""?(?=[ \t]*(?:[,}\r\n]|$))",
+            RegexOptions.CultureInvariant);
+        private static readonly Regex ItemTextField = new Regex(
+            @"\G(DoubleClickRecipe|Tooltip|CanBandage|CanBeActivated)[ \t]*=[ \t]*([^,}\r\n]*)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private const string Generated = @"scripts\generated\items\";
+        private const string Items = @"items\items.txt";
+        private const string Icons = @"textures\items\icons.png";
+
+        private sealed class Declaration
+        {
+            public string Module { get; set; }
+            public Match Name { get; set; }
+            public int Start { get; set; }
+            public int BodyStart { get; set; }
+            public int BodyEnd { get; set; }
+            public string Icon { get; set; }
+            public string[] Tags { get; set; }
+            public Dictionary<string, string> Accessory { get; set; }
+            public string ClothingItem { get; set; }
+            public Group BodyLocation { get; set; }
+            public Group EquippedLocation { get; set; }
+            public Dictionary<string, string> Text { get; set; }
+            public string FullName { get { return Module + "." + Name.Value; } }
+        }
+
+        internal static bool IsModInput(string path)
+        {
+            return IsScript(path) || SuppressorMedia.Contains(path) ||
+                path.StartsWith(@"media\lua\shared\Translate\EN\", StringComparison.OrdinalIgnoreCase) ||
+                ModInputs.Any(folder => path.StartsWith(@"media\" + folder + "\\", StringComparison.OrdinalIgnoreCase)) ||
+                (path.StartsWith(@"media\textures\", StringComparison.OrdinalIgnoreCase) &&
+                    Path.GetFileName(path).StartsWith("Item_", StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal static string[] Prepare(string fork, string runtime, Catalog catalog,
+            IEnumerable<WorkshopMod> mods, out string message, out Dictionary<string, string> aliases)
+        {
+            message = null;
+            aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+            var selected = mods.SelectMany(mod => mod.ItemSources.OrderBy(file => file.Key, Paths))
+                .GroupBy(file => file.Key, Paths).Select(group => group.Last()).ToArray();
+            string baker = Path.Combine(fork, "pzrbak.exe");
+            string layout = Path.Combine(runtime, "layout.txt");
+            bool mergeDefinitions = File.Exists(layout) && File.ReadAllText(layout).Trim() == "5ac21e1a8";
+            string town = Path.Combine(fork, @"data\town\catalog.twnc.cbor");
+            string stock = catalog.StockFolders().Select(folder => Path.Combine(folder, "media"))
+                .FirstOrDefault(folder => Directory.Exists(Path.Combine(folder, Generated)));
+            string stage = null;
+            string log = null;
+            bool stageCreated = false;
+            try
+            {
+                var definitions = selected.Where(file => IsScript(file.Key) && Definition.IsMatch(File.ReadAllText(file.Value)))
+                    .ToArray();
+                if (definitions.Length == 0)
+                {
+                    if (!mergeDefinitions || stock == null)
+                        return new string[0];
+                    string[] stockOrder;
+                    var scripts = CollectInput(stock, selected, definitions, out stockOrder);
+                    return ItemTextRows(scripts, stockOrder, Path.Combine(fork, "data", Items), aliases);
+                }
+                if (stock == null || !File.Exists(baker) || !File.Exists(town))
+                {
+                    message = "Item conversion needs stock Project Zomboid, pzrbak.exe, and the fork's baked town catalog.";
+                    return new string[0];
+                }
+
+                var declarations = definitions.SelectMany(file => DeclaredItems(File.ReadAllText(file.Value))).ToArray();
+                var nativeAliases = Aliases(declarations, NativeNames(Path.Combine(fork, "data", Items)));
+                var metadata = mergeDefinitions ? definitions.OrderBy(file => ScriptPriority(file.Key)).ThenBy(file => file.Key, Paths)
+                    .SelectMany(file => DeclaredItems(File.ReadAllText(file.Value))).ToArray() : declarations;
+                var artwork = LooseIcons(selected, metadata, nativeAliases);
+                string[] orderedScripts;
+                var input = CollectInput(stock, selected, definitions, out orderedScripts);
+                string[] mergeOrder = mergeDefinitions ? orderedScripts : null;
+                string key = Fingerprint(input, baker, town, nativeAliases, mergeOrder);
+                string cache = Path.Combine(runtime, "baked", key);
+                if (BakeCache.Complete(cache, Items, Icons))
+                {
+                    message = "Reused the baked item registry and icon atlas for this selection.";
+                    string iconMessage;
+                    string prepared = ItemIcons.AddLooseIcons(Path.Combine(runtime, "baked"), key, Items, Icons,
+                        artwork, out iconMessage);
+                    var rows = Rows(prepared, cache, metadata, nativeAliases, mergeDefinitions);
+                    message += iconMessage;
+                    aliases = nativeAliases;
+                    return mergeDefinitions ? rows.Concat(ItemTextRows(input, orderedScripts, Path.Combine(cache, Items), nativeAliases))
+                        .ToArray() : rows;
+                }
+
+                string nonce = Guid.NewGuid().ToString("N").Substring(0, 8);
+                stage = Path.Combine(fork, ".pzi-" + nonce);
+                string media = Path.Combine(stage, "media");
+                string output = Path.Combine(stage, "output");
+                Directory.CreateDirectory(Path.Combine(runtime, "baked"));
+                log = Path.Combine(runtime, "baked", "items-" + nonce + ".log");
+                var volume = new DriveInfo(Path.GetPathRoot(stage));
+                if (input.Values.Sum(file => new FileInfo(file).Length) + 64L * 1024 * 1024 >= volume.AvailableFreeSpace)
+                    throw new IOException("The fork's volume has too little free space for the selected item inputs.");
+                if (Directory.Exists(stage))
+                    throw new IOException("The generated item staging directory is already in use.");
+                Directory.CreateDirectory(stage);
+                stageCreated = true;
+                foreach (var file in input)
+                    CraftingBake.Copy(file.Value, Path.Combine(media, file.Key));
+                string stagedTown = Path.Combine(output, @"town\catalog.twnc.cbor");
+                CraftingBake.Copy(town, stagedTown);
+                var stagedInput = input.ToDictionary(file => file.Key, file => Path.Combine(media, file.Key), Paths);
+                if (key != Fingerprint(stagedInput, baker, stagedTown, nativeAliases, mergeOrder))
+                    throw new IOException("An item input changed during staging. Apply the selection again.");
+                var workshopFiles = new HashSet<string>(selected.Where(file => IsScript(file.Key))
+                    .Select(file => file.Value), Paths);
+                var aliasesIn = input.Where(file => workshopFiles.Contains(file.Value)).Select(file => file.Key).ToArray();
+                foreach (string relative in aliasesIn)
+                {
+                    if (nativeAliases.Count > 0)
+                        RewriteAliases(stagedInput[relative], nativeAliases);
+                }
+                CraftingBake.Bake(baker, fork, media, output, log, "-domain:items -skip:town", 420000);
+                if (!HasOutput(output))
+                    throw new IOException("The items bake did not produce the registry and atlas together.");
+
+                string table = Path.Combine(output, Items);
+                WriteNativeAccessories(table, declarations, nativeAliases);
+                int merged = 0;
+                if (mergeDefinitions)
+                {
+                    string[] legacyRows = File.ReadAllLines(table);
+                    foreach (string relative in mergeOrder.Except(aliasesIn, Paths))
+                        if (nativeAliases.Count > 0)
+                            RewriteAliases(stagedInput[relative], nativeAliases);
+                    merged = MergeDefinitionBodies(mergeOrder.Select(file => stagedInput[file]));
+                    if (merged > 0)
+                    {
+                        CraftingBake.Bake(baker, fork, media, output, log, "-domain:items -skip:town -force:items", 420000);
+                        WriteNativeAccessories(table, metadata, nativeAliases);
+                        File.AppendAllText(log, "Preserved " + PreserveDefinitionSlots(table, legacyRows)
+                            .ToString(CultureInfo.InvariantCulture) + " existing native item slots.\r\n");
+                    }
+                }
+                CraftingBake.Copy(log, Path.Combine(output, "bake.log"));
+                BakeCache.Publish(output, cache, Items, Icons, "bake.log");
+                message = "The fork's baker produced an item registry and icon atlas for the selection.";
+                if (merged > 0)
+                    message += " Combined " + merged.ToString(CultureInfo.InvariantCulture) + " item definitions with overrides.";
+                string additional;
+                string finalKey = ItemIcons.AddLooseIcons(Path.Combine(runtime, "baked"), key, Items, Icons,
+                    artwork, out additional);
+                var resultRows = Rows(finalKey, cache, metadata, nativeAliases, mergeDefinitions);
+                message += additional;
+                aliases = nativeAliases;
+                return mergeDefinitions ? resultRows.Concat(ItemTextRows(input, orderedScripts, Path.Combine(cache, Items), nativeAliases))
+                    .ToArray() : resultRows;
+            }
+            catch (Exception error)
+            {
+                if (!(error is IOException || error is UnauthorizedAccessException ||
+                    error is System.ComponentModel.Win32Exception || error is TimeoutException))
+                    throw;
+                message = "Item conversion failed. " + error.Message + (log != null ? " Bake log " + log : "");
+                return new string[0];
+            }
+            finally
+            {
+                if (stageCreated && Directory.Exists(stage))
+                {
+                    try { Directory.Delete(stage, true); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+        }
+
+        private static bool IsScript(string path)
+        {
+            return path.StartsWith(@"media\scripts\", StringComparison.OrdinalIgnoreCase) &&
+                path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static int ScriptPriority(string path)
+        {
+            return Path.GetFileName(path).StartsWith("template_", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+        }
+
+        private static Dictionary<string, string> CollectInput(string stock, KeyValuePair<string, string>[] selected,
+            KeyValuePair<string, string>[] definitions, out string[] orderedScripts)
+        {
+            var input = new Dictionary<string, string>(Paths);
+            foreach (string folder in StockInputs)
+            {
+                string path = Path.Combine(stock, folder);
+                if (!Directory.Exists(path))
+                    continue;
+                foreach (string source in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                    input[source.Substring(stock.Length + 1)] = source;
+            }
+            var stockScripts = input.Keys.Where(path => path.StartsWith(Generated, StringComparison.OrdinalIgnoreCase) &&
+                path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(ScriptPriority).ThenBy(path => path, Paths).ToArray();
+            var scriptPaths = new List<KeyValuePair<string, string>>();
+            foreach (var file in selected)
+                input[file.Key.Substring(@"media\".Length)] = file.Value;
+            int index = 0;
+            foreach (var definition in definitions)
+            {
+                if (definition.Key.StartsWith(@"media\" + Generated, StringComparison.OrdinalIgnoreCase))
+                {
+                    scriptPaths.Add(new KeyValuePair<string, string>(definition.Key, definition.Key.Substring(@"media\".Length)));
+                    continue;
+                }
+                // The item baker reads declarations in the generated item directory.
+                string path = Generated + "zz_workshop_" + (index++).ToString("D5", CultureInfo.InvariantCulture) + ".txt";
+                input.Add(path, definition.Value);
+                scriptPaths.Add(new KeyValuePair<string, string>(definition.Key, path));
+            }
+            orderedScripts = stockScripts.Concat(scriptPaths.OrderBy(file => ScriptPriority(file.Key))
+                .ThenBy(file => file.Key, Paths).Select(file => file.Value)).Distinct(Paths).ToArray();
+            return input;
+        }
+
+        private static string Fingerprint(Dictionary<string, string> input, string baker, string town,
+            Dictionary<string, string> aliases, string[] mergeOrder)
+        {
+            using (var total = SHA256.Create())
+            using (var file = SHA256.Create())
+            using (var checksum = new CryptoStream(Stream.Null, total, CryptoStreamMode.Write))
+            {
+                using (var record = new BinaryWriter(checksum, Encoding.UTF8, true))
+                {
+                    record.Write(mergeOrder == null ? "PZRE-items-5" : "PZRE-items-6");
+                    if (mergeOrder != null)
+                    {
+                        record.Write(mergeOrder.Length);
+                        foreach (string path in mergeOrder)
+                            record.Write(path);
+                    }
+                    foreach (string dependency in new[] { baker, town })
+                        using (var source = File.OpenRead(dependency))
+                            record.Write(file.ComputeHash(source));
+                    var hashes = new Dictionary<string, byte[]>(Paths);
+                    foreach (var entry in input.OrderBy(pair => pair.Key, Paths))
+                    {
+                        record.Write(entry.Key);
+                        byte[] content;
+                        if (!hashes.TryGetValue(entry.Value, out content))
+                        {
+                            using (var source = File.OpenRead(entry.Value))
+                                content = file.ComputeHash(source);
+                            hashes.Add(entry.Value, content);
+                        }
+                        record.Write(content);
+                    }
+                    foreach (var alias in aliases.OrderBy(row => row.Key, StringComparer.Ordinal))
+                    {
+                        record.Write(alias.Key);
+                        record.Write(alias.Value);
+                    }
+                }
+                checksum.FlushFinalBlock();
+                return "items-" + BitConverter.ToString(total.Hash).Replace("-", "").ToLowerInvariant();
+            }
+        }
+
+        private static bool HasOutput(string path)
+        {
+            return File.Exists(Path.Combine(path, Items)) && File.Exists(Path.Combine(path, Icons));
+        }
+
+        private static Match[] ItemTokens(string source)
+        {
+            return ScriptToken.Matches(source).Cast<Match>().Where(token => token.Value[0] != '/').ToArray();
+        }
+
+        private static IEnumerable<Declaration> DeclaredItems(string source, Match[] tokens = null, bool readWardrobe = false,
+            bool readText = false)
+        {
+            tokens = tokens ?? ItemTokens(source);
+            int depth = 0;
+            string module = null;
+            Declaration item = null;
+            for (int i = 0; i < tokens.Length; ++i)
+            {
+                string token = tokens[i].Value;
+                if (i + 2 < tokens.Length && tokens[i + 2].Value == "{")
+                {
+                    if (depth == 0 && token == "module")
+                        module = tokens[i + 1].Value;
+                    if (depth == 1 && module != null && token == "item")
+                    {
+                        string name = tokens[i + 1].Value;
+                        item = new Declaration { Module = module, Name = tokens[i + 1], Start = tokens[i].Index,
+                            BodyStart = tokens[i + 2].Index + 1 };
+                        if (module == "EchoesOfHumanity" && (name == "Silencer" || name == "MetalPipeSilencer"))
+                            item.Accessory = new Dictionary<string, string>(StringComparer.Ordinal);
+                    }
+                }
+                if (depth == 2 && item != null && token == "Icon" && i + 1 < tokens.Length)
+                    item.Icon = tokens[i + 1].Value.Trim('"');
+                if (readWardrobe && depth == 2 && item != null)
+                {
+                    var field = WardrobeField.Match(source, tokens[i].Index);
+                    switch (field.Groups[1].Value)
+                    {
+                        case "ClothingItem": item.ClothingItem = field.Groups[2].Value; break;
+                        case "BodyLocation": item.BodyLocation = field.Groups[2]; break;
+                        case "CanBeEquipped": item.EquippedLocation = field.Groups[2]; break;
+                    }
+                }
+                if (readText && depth == 2 && item != null &&
+                    (Paths.Equals(token, "DoubleClickRecipe") || Paths.Equals(token, "Tooltip") ||
+                     Paths.Equals(token, "CanBandage") || Paths.Equals(token, "CanBeActivated")))
+                {
+                    var field = ItemTextField.Match(source, tokens[i].Index);
+                    if (field.Success)
+                    {
+                        if (item.Text == null)
+                            item.Text = new Dictionary<string, string>(StringComparer.Ordinal);
+                        item.Text[field.Groups[1].Value.ToLowerInvariant()] = field.Groups[2].Value.Trim().Trim('"');
+                    }
+                }
+                if (depth == 2 && item != null && item.Accessory != null)
+                {
+                    var field = AccessoryField.Match(source, tokens[i].Index);
+                    if (field.Success)
+                        item.Accessory[field.Groups[1].Value] = field.Groups[2].Value.Trim().Trim('"');
+                }
+                if (depth == 2 && item != null && token == "Tags")
+                {
+                    var tags = Tags.Match(source, tokens[i].Index);
+                    if (tags.Success)
+                        item.Tags = tags.Groups[1].Value.Trim().Trim('"').Split(';')
+                            .Select(tag => tag.Trim().ToLowerInvariant())
+                            .Where(tag => tag.Length > 0 && tag.IndexOfAny(new[] { '\t', '\r', '\n' }) < 0)
+                            .Select(tag => tag.Contains(":") ? tag : "base:" + tag).ToArray();
+                }
+                if (token == "{")
+                    ++depth;
+                else if (token == "}")
+                {
+                    if (--depth == 1 && item != null)
+                    {
+                        item.BodyEnd = tokens[i].Index;
+                        yield return item;
+                        item = null;
+                    }
+                    if (depth <= 0)
+                    {
+                        depth = 0;
+                        module = null;
+                    }
+                }
+            }
+        }
+
+        internal static void StageClothingLocations(string path, HashSet<string> clothing,
+            Dictionary<string, string> locations)
+        {
+            string source = File.ReadAllText(path);
+            var edits = new List<Group>();
+            foreach (var item in DeclaredItems(source, readWardrobe: true))
+            {
+                var slot = item.BodyLocation ?? item.EquippedLocation;
+                if (item.ClothingItem == null || !clothing.Contains(item.ClothingItem) || slot == null)
+                    continue;
+                string name = slot.Value.ToLowerInvariant();
+                int colon = name.IndexOf(':');
+                if (colon <= 0 || colon == name.Length - 1 || name.IndexOf(':', colon + 1) >= 0 ||
+                    name.StartsWith("base:", StringComparison.Ordinal))
+                    continue;
+                locations[item.ClothingItem] = name;
+                edits.Add(slot);
+            }
+            if (edits.Count == 0)
+                return;
+
+            // The native baker only knows stock slots. Restore the authored IDs in the output archive.
+            var staged = new StringBuilder(source);
+            foreach (var slot in edits.OrderByDescending(slot => slot.Index))
+                staged.Remove(slot.Index, slot.Length).Insert(slot.Index, "base:bodycostume");
+            File.WriteAllText(path, staged.ToString(), new UTF8Encoding(false));
+        }
+
+        private static Dictionary<string, string> LooseIcons(KeyValuePair<string, string>[] files,
+            Declaration[] declarations, Dictionary<string, string> aliases)
+        {
+            var assets = files.Where(file => file.Key.StartsWith(@"media\textures\", StringComparison.OrdinalIgnoreCase) &&
+                file.Key.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).ToDictionary(file => file.Key, file => file.Value, Paths);
+            var icons = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var item in declarations)
+            {
+                if (string.IsNullOrWhiteSpace(item.Icon))
+                    continue;
+                string key = (item.Icon.StartsWith("Item_", StringComparison.OrdinalIgnoreCase) ? item.Icon : "Item_" + item.Icon)
+                    + ".png";
+                string source;
+                if (!assets.TryGetValue(Path.Combine(@"media\textures", key), out source))
+                    continue;
+                string name;
+                if (!aliases.TryGetValue(item.FullName, out name))
+                    name = item.Name.Value;
+                icons[name] = source;
+            }
+            return icons;
+        }
+
+        private static Dictionary<string, string> Aliases(Declaration[] declarations, IEnumerable<string> stockNames)
+        {
+            var stock = new HashSet<string>(stockNames, StringComparer.Ordinal);
+            var used = new HashSet<string>(stock, StringComparer.Ordinal);
+            used.UnionWith(declarations.Select(item => item.Name.Value));
+            var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+            using (var hash = SHA256.Create())
+            foreach (var group in declarations.GroupBy(item => item.Name.Value, StringComparer.Ordinal))
+            {
+                var items = group.GroupBy(item => item.FullName, StringComparer.Ordinal)
+                    .Select(qualified => qualified.First()).ToArray();
+                if (items.Length == 1 && !stock.Contains(group.Key))
+                    continue;
+                foreach (var item in items.Where(item => item.Module != "Base"))
+                {
+                    string digest = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(item.FullName)))
+                        .Replace("-", "");
+                    string name = "PZRE_" + digest.Substring(0, 20);
+                    for (int suffix = 1; !used.Add(name); ++suffix)
+                        name = "PZRE_" + digest.Substring(0, 20) + "_" + suffix.ToString(CultureInfo.InvariantCulture);
+                    aliases.Add(item.FullName, name);
+                }
+            }
+            return aliases;
+        }
+
+        internal static void RewriteAliases(string path, Dictionary<string, string> aliases)
+        {
+            if (aliases.Count == 0 || !path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                return;
+            path = ForkInstall.FileSystemPath(path);
+            string content = File.ReadAllText(path);
+            var tokens = ItemTokens(content);
+            var replacements = new SortedDictionary<int, KeyValuePair<Match, string>>();
+            foreach (var item in DeclaredItems(content, tokens))
+            {
+                string alias;
+                if (aliases.TryGetValue(item.FullName, out alias))
+                    replacements[item.Name.Index] = new KeyValuePair<Match, string>(item.Name, alias);
+            }
+            foreach (Match token in tokens)
+            {
+                string alias;
+                if (aliases.TryGetValue(token.Value, out alias))
+                {
+                    string qualified = token.Value.Substring(0, token.Value.LastIndexOf('.') + 1) + alias;
+                    replacements[token.Index] = new KeyValuePair<Match, string>(token, qualified);
+                }
+            }
+            if (replacements.Count == 0)
+                return;
+            var rewritten = new StringBuilder(content.Length);
+            int start = 0;
+            foreach (var replacement in replacements.Values)
+            {
+                rewritten.Append(content, start, replacement.Key.Index - start);
+                rewritten.Append(replacement.Value);
+                start = replacement.Key.Index + replacement.Key.Length;
+            }
+            rewritten.Append(content, start, content.Length - start);
+            File.WriteAllText(path, rewritten.ToString(), new UTF8Encoding(false));
+        }
+
+        private static string NativeItemName(string fullType, Dictionary<string, string> aliases)
+        {
+            string name;
+            return aliases.TryGetValue(fullType, out name) ? name : fullType.Substring(fullType.IndexOf('.') + 1);
+        }
+
+        private static string AccessoryValue(Declaration item, string field)
+        {
+            string value;
+            return item.Accessory.TryGetValue(field, out value) ? value : null;
+        }
+
+        private static string NativeNumber(Declaration item, string field, float fallback)
+        {
+            float value;
+            if (!float.TryParse(AccessoryValue(item, field), NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
+                float.IsNaN(value) || float.IsInfinity(value))
+                value = fallback;
+            return value.ToString("R", CultureInfo.InvariantCulture);
+        }
+
+        private static void WriteNativeAccessories(string path, Declaration[] declarations, Dictionary<string, string> aliases)
+        {
+            var suppressors = declarations.Where(item => item.Accessory != null &&
+                AccessoryValue(item, "ItemType") == "base:weaponpart" && AccessoryValue(item, "PartType") == "Suppressor")
+                .GroupBy(item => item.FullName, StringComparer.Ordinal).Select(group => group.Last()).ToArray();
+            if (suppressors.Length == 0)
+                return;
+            var rows = File.ReadAllLines(path).ToList();
+            var names = new HashSet<string>(NativeNames(path), StringComparer.Ordinal);
+            foreach (var item in suppressors)
+            {
+                string name = NativeItemName(item.FullName, aliases);
+                string mountSpec = AccessoryValue(item, "MountOn");
+                var mounts = (mountSpec ?? "").Split(';').Where(type => !string.IsNullOrWhiteSpace(type))
+                    .Select(type => NativeItemName(type.Trim(), aliases)).Where(names.Contains)
+                    .Distinct(StringComparer.Ordinal).ToArray();
+                var rowIndex = rows.FindIndex(line => line.StartsWith(name + "\t", StringComparison.Ordinal));
+                var row = rowIndex < 0 ? new List<string>() : rows[rowIndex].Split('\t').ToList();
+                if (row.Count < 6 || row[1] != "weaponpart")
+                {
+                    string label = AccessoryValue(item, "DisplayName");
+                    row = new List<string> { name, "weaponpart", "Weapon Part", NativeNumber(item, "Weight", 0f),
+                        "0", string.IsNullOrEmpty(label) ? item.Name.Value : label.Replace('\t', ' ') };
+                }
+                row.RemoveAll(field => field.StartsWith("wpart=", StringComparison.Ordinal) ||
+                    field.StartsWith("wpart_on=", StringComparison.Ordinal));
+                // Only the derived native rows use the fork part enum. The source keeps Echoes' own slot.
+                row.Add("wpart=Canon;1;0,0,0,0," + NativeNumber(item, "RecoilDelayModifier", 0f) +
+                    ",0,0,0," + NativeNumber(item, "WeightModifier", 0f));
+                row.Add("wpart_on=" + string.Join(",", mounts));
+                if (rowIndex < 0) rows.Add(string.Join("\t", row));
+                else rows[rowIndex] = string.Join("\t", row);
+            }
+            var light = rows.FindIndex(line => line.StartsWith("GunLight\tweaponpart\t", StringComparison.Ordinal));
+            if (light >= 0 && !rows[light].Contains("\tuses="))
+                rows[light] += "\tuses=1000";
+            File.WriteAllLines(path, rows, new UTF8Encoding(false));
+        }
+
+        private static IEnumerable<string> NativeNames(string path)
+        {
+            foreach (string line in File.ReadLines(path))
+            {
+                int separator = line.IndexOf('\t');
+                if (separator > 0 && line[0] != '#')
+                    yield return line.Substring(0, separator);
+            }
+        }
+
+        private static string[] Rows(string key, string cache, Declaration[] declarations, Dictionary<string, string> aliases,
+            bool merged)
+        {
+            var rows = new[] { Items, Icons }.Select(file => {
+                string relative = file.Replace('\\', '/');
+                return "asset\tdata/" + relative + "\tworkshop-bridge/runtime/baked/" + key + "/" + relative;
+            }).ToList();
+            var baked = new HashSet<string>(NativeNames(Path.Combine(cache, Items)), StringComparer.Ordinal);
+            foreach (var group in declarations.GroupBy(item => item.FullName, StringComparer.Ordinal))
+            {
+                var item = group.First();
+                string name;
+                if (!aliases.TryGetValue(item.FullName, out name))
+                    name = item.Name.Value;
+                if (!baked.Contains(name))
+                {
+                    rows.Add("item-unbaked\t" + item.FullName);
+                    continue;
+                }
+                if (item.Module != "Base")
+                    rows.Add("item-module\t" + name + "\t" + item.Module + "\t" + item.Name.Value);
+                var tagList = merged ? group.Where(entry => entry.Tags != null).SelectMany(entry => entry.Tags)
+                    .Distinct(StringComparer.Ordinal).ToArray() : group.Last().Tags;
+                if (tagList != null && tagList.Length > 0)
+                    rows.Add("item-tags\t" + name + "\t" + string.Join("\t", tagList));
+            }
+            return rows.ToArray();
+        }
+
+        private static string[] ItemTextRows(Dictionary<string, string> input, string[] scripts, string nativeItems,
+            Dictionary<string, string> aliases)
+        {
+            var baked = new HashSet<string>(NativeNames(nativeItems), StringComparer.Ordinal);
+            var fields = new SortedDictionary<string, SortedDictionary<string, string>>(StringComparer.Ordinal);
+            foreach (string script in scripts)
+            {
+                string source = File.ReadAllText(input[script]);
+                if (source.IndexOf("DoubleClickRecipe", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    source.IndexOf("Tooltip", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    source.IndexOf("CanBandage", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    source.IndexOf("CanBeActivated", StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                foreach (var declaration in DeclaredItems(source, readText: true))
+                {
+                    if (declaration.Text == null)
+                        continue;
+                    string name;
+                    if (!aliases.TryGetValue(declaration.FullName, out name))
+                        name = declaration.Name.Value;
+                    if (!baked.Contains(name))
+                        continue;
+                    SortedDictionary<string, string> item;
+                    if (!fields.TryGetValue(name, out item))
+                        fields.Add(name, item = new SortedDictionary<string, string>(StringComparer.Ordinal));
+                    foreach (var field in declaration.Text)
+                        if (field.Value.IndexOfAny(new[] { '\t', '\r', '\n' }) < 0)
+                            item[field.Key] = field.Value;
+                }
+            }
+            return fields.SelectMany(item => item.Value.Where(field => field.Value.Length != 0)
+                .Select(field => "item-text\t" + item.Key + "\t" + field.Key + "\t" + field.Value)).ToArray();
+        }
+    }
+}

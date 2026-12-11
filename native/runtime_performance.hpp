@@ -1,0 +1,53 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <string_view>
+
+namespace pzre {
+
+enum class GameplayPhase { NativePlay, BridgeFrame, JavaFrame, LuaEvents, LuaUi, UiRaster, Count };
+
+// One call per graphical game-loop iteration, including inactive frames.
+void sampleGameplayFrame(bool active) noexcept;
+
+class GameplayTimingScope {
+public:
+    explicit GameplayTimingScope(GameplayPhase phase) noexcept;
+    ~GameplayTimingScope();
+    GameplayTimingScope(const GameplayTimingScope&) = delete;
+    GameplayTimingScope& operator=(const GameplayTimingScope&) = delete;
+
+private:
+    GameplayPhase phase;
+    int64_t start = 0;
+    uint64_t frame = 0;
+};
+
+bool gameplayLuaCallbackTimingEnabled() noexcept;
+bool gameplayLuaCallbackTimingRequested() noexcept;
+
+struct LuaCallbackTimingStamp {
+    int64_t start = 0;
+    uint64_t frame = 0;
+};
+
+LuaCallbackTimingStamp beginLuaCallbackTiming() noexcept;
+int64_t elapsedLuaCallbackTiming(LuaCallbackTimingStamp stamp) noexcept;
+void recordLuaCallbackTiming(std::string_view event, std::string_view source, int64_t elapsed) noexcept;
+
+class LuaCallbackTimingScope {
+public:
+    LuaCallbackTimingScope(std::string_view event, std::string_view source) noexcept;
+    ~LuaCallbackTimingScope();
+    LuaCallbackTimingScope(const LuaCallbackTimingScope&) = delete;
+    LuaCallbackTimingScope& operator=(const LuaCallbackTimingScope&) = delete;
+
+private:
+    int64_t start = 0;
+    uint64_t frame = 0;
+    std::array<char, 48> event;
+    std::array<char, 144> source;
+};
+
+}

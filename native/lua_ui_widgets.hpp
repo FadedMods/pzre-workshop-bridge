@@ -1,0 +1,866 @@
+#pragma once
+
+namespace pzre {
+inline constexpr char stockWidgetElements[] = R"lua(
+if not stockWidgets then return end
+
+local rootView = {}
+local rootScenes = setmetatable({}, {__mode = "k"})
+local showPausedMessage, visibleAllUi = true, true
+function rootView:size() return #liveUi end
+function rootView:isEmpty() return #liveUi == 0 end
+function rootView:get(index) return liveUi[index + 1] end
+function rootView:contains(element) return rootScenes[element] == liveUi end
+function UIManager.getUI() return rootView end
+function UIManager.isShowPausedMessage() return showPausedMessage end
+function UIManager.setShowPausedMessage(visible) showPausedMessage = not not visible end
+function UIManager.isModalVisible()
+  for _, root in ipairs(liveUi) do
+    if root:isModalVisible() then return true end
+  end
+  return false
+end
+
+local frameMillis = 0
+function UIManager.getMillisSinceLastRender() return frameMillis end
+function UIManager.getMillisSinceLastUpdate() return frameMillis end
+local performance = {}
+function performance:getUIRenderFPS()
+  return frameMillis > 0 and 1000 / frameMillis or 60
+end
+function getPerformance() return performance end
+local inventoryViews, inventoryTooltips = {}, {}
+function UIManager.setPlayerInventory(player, view, pane)
+  inventoryViews[player] = view and { view = view, pane = pane } or nil
+end
+function UIManager.setPlayerInventoryTooltip(player, view, pane)
+  inventoryTooltips[player] = view and { view = view, pane = pane } or nil
+end
+function UIManager.isMouseOverInventory()
+  for _, group in ipairs({inventoryViews, inventoryTooltips}) do
+    for _, pair in pairs(group) do
+      for _, element in pairs(pair) do
+        if type(element) == "table" and type(element.isMouseOver) == "function" and element:isMouseOver() then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+local function remove(list, element)
+  for i = #list, 1, -1 do
+    if list[i] == element then table.remove(list, i) return true end
+  end
+  return false
+end
+
+local uiScenes = {world = liveUi, pause = {}, ["main-menu"] = {}}
+local function removeRoot(element)
+  local roots = rootScenes[element]
+  if roots then remove(roots, element) end
+  rootScenes[element] = nil
+end
+local function addRoot(roots, element)
+  if type(element) ~= "table" or rootScenes[element] == roots then return end
+  removeRoot(element)
+  roots[#roots + 1] = element
+  rootScenes[element] = roots
+end
+function UIManager.AddUI(element) addRoot(liveUi, element) end
+function UIManager.RemoveElement(element) if element then removeRoot(element) end end
+
+local function absolute(element)
+  local x, y = element.x, element.y
+  while element.parent do
+    local parent = element.parent
+    x, y = x + parent.x, y + parent.y
+    if element.scrollWithParent then x, y = x + parent.scrollX, y + parent.scrollY end
+    element = parent
+  end
+  return x, y
+end
+
+local function visibleForPlayer(element)
+  return element.visible and (element.renderThisPlayerOnly < 0 or getSpecificPlayer(element.renderThisPlayerOnly) ~= nil)
+end
+
+local function shown(element)
+  while element do
+    if not visibleForPlayer(element) then return false end
+    if not element.parent then return rootView:contains(element) end
+    element = element.parent
+  end
+  return false
+end
+
+local function intersect(a, b)
+  if not a then return b end
+  if not b then return a end
+  local x, y = math.max(a.x, b.x), math.max(a.y, b.y)
+  local r, d = math.min(a.x + a.w, b.x + b.w), math.min(a.y + a.h, b.y + b.h)
+  return { x = x, y = y, w = math.max(0, r - x), h = math.max(0, d - y) }
+end
+
+local function inside(rect, x, y)
+  return rect and x >= rect.x and y >= rect.y and x < rect.x + rect.w and y < rect.y + rect.h
+end
+
+local createElement = UIElement.new
+local pointerX, pointerY, hover
+local gameMouseX, gameMouseY = getMouseX, getMouseY
+function getMouseX() return pointerX or gameMouseX() end
+function getMouseY() return pointerY or gameMouseY() end
+local held, rightHeld = nil, nil
+local pressedClick, previousClickTarget
+local parentClip
+local captureElement
+
+function UIElement.new(widget)
+  local element = createElement(widget)
+  element.children = {}
+  element.parent = false
+  element.enabled = true
+  element.renderThisPlayerOnly = -1
+  element.scrollX, element.scrollY, element.scrollHeight = 0, 0, 0
+  element.scrollWithParent, element.scrollChildren = true, false
+  function element:getAbsoluteX() local x = absolute(self) return x end
+  function element:getAbsoluteY() local _, y = absolute(self) return y end
+  function element:isReallyVisible() return shown(self) end
+  function element:isEnabled() return self.enabled end
+  function element:setEnabled(enabled) self.enabled = not not enabled end
+  function element:setXScroll(x) self.scrollX = tonumber(x) or 0 end
+  function element:setYScroll(y) self.scrollY = tonumber(y) or 0 end
+  function element:getXScroll() return self.scrollX end
+  function element:getYScroll() return self.scrollY end
+  function element:setScrollHeight(h) self.scrollHeight = tonumber(h) or 0 end
+  function element:getScrollHeight() return self.scrollHeight end
+  function element:getScrollWidth() return self.width end
+  function element:getScrollChildren() return self.scrollChildren end
+  function element:setScrollChildren(value) self.scrollChildren = not not value end
+  function element:getScrollWithParent() return self.scrollWithParent end
+  function element:setScrollWithParent(value) self.scrollWithParent = not not value end
+  function element:setConsumeMouseEvents(value) self.consumeMouse = not not value end
+  function element:isConsumeMouseEvents() return not not rawget(self, "consumeMouse") end
+  function element:setCapture(value)
+    if value then captureElement = self elseif captureElement == self then captureElement = nil end
+  end
+  function element:isCapture() return captureElement == self end
+  function element:isModalVisible()
+    if not shown(self) then return false end
+    if self:isCapture() then return true end
+    for _, child in ipairs(self.children) do
+      if child:isModalVisible() then return true end
+    end
+    return false
+  end
+  function element:setAlwaysOnTop(value) self.alwaysOnTop = not not value end
+  function element:setUIName(name) self.name = name end
+  function element:getUIName() return rawget(self, "name") or "" end
+  function element:setFollowGameWorld(value) self.followGameWorld = not not value end
+  function element:isFollowGameWorld() return not not rawget(self, "followGameWorld") end
+  function element:setRenderThisPlayerOnly(playerNum)
+    self.renderThisPlayerOnly = assert(math.tointeger(playerNum), "Expected a player index")
+  end
+  function element:getRenderThisPlayerOnly() return self.renderThisPlayerOnly end
+  function element:setWidthOnly(value) self:setWidth(value) end
+  function element:setHeightOnly(value) self:setHeight(value) end
+  function element:isPointOver(x, y)
+    local left, top = absolute(self)
+    return shown(self) and inside({x = left, y = top, w = self.width, h = self.height}, x, y)
+  end
+  function element:isMouseOver()
+    return pointerX ~= nil and self:isPointOver(pointerX, pointerY)
+  end
+  function element:AddChild(child)
+    if type(child) ~= "table" or type(rawget(child, "children")) ~= "table" then return end
+    local parent = self
+    while parent do if parent == child then return end parent = parent.parent end
+    if child.parent == self then return end
+    if child.parent then remove(child.parent.children, child) end
+    removeRoot(child)
+    child.parent = self
+    self.children[#self.children + 1] = child
+  end
+  function element:RemoveChild(child)
+    if remove(self.children, child) then child.parent = false end
+  end
+  function element:ClearChildren()
+    for _, child in ipairs(self.children) do child.parent = false end
+    self.children = {}
+  end
+  function element:bringToTop()
+    local list = self.parent and self.parent.children or liveUi
+    if remove(list, self) then list[#list + 1] = self end
+  end
+  function element:backMost()
+    local list = self.parent and self.parent.children or liveUi
+    if remove(list, self) then table.insert(list, 1, self) end
+  end
+  function element:setStencilRect(x, y, w, h)
+    local left, top = absolute(self)
+    pzre.drawClip = intersect(parentClip, {x = left + x, y = top + y, w = w, h = h})
+  end
+  function element:clearStencilRect() pzre.drawClip = parentClip end
+  function element:setMaxDrawHeight(height) self.maxDrawHeight = tonumber(height) end
+  function element:getMaxDrawHeight() return rawget(self, "maxDrawHeight") or -1 end
+  function element:clearMaxDrawHeight() self.maxDrawHeight = nil end
+  function element:DrawTextureScaledUniform(texture, x, y, scale, r, g, b, a)
+    if not texture then return end
+    recordDraw("DrawTextureScaledColor", texture, x, y, texture:getWidth() * scale, texture:getHeight() * scale, r, g, b, a)
+  end
+  function element:DrawTexture(texture, x, y, a)
+    if not texture then return end
+    recordDraw("DrawTextureScaled", texture, x + texture:getOffsetX(), y + texture:getOffsetY(),
+      texture:getWidth(), texture:getHeight(), a)
+  end
+  function element:DrawTextureColor(texture, x, y, r, g, b, a)
+    if not texture then return end
+    recordDraw("DrawTextureScaledColor", texture, x + texture:getOffsetX(), y + texture:getOffsetY(),
+      texture:getWidth(), texture:getHeight(), r, g, b, a)
+  end
+  function element:DrawLine(x, y, endX, endY, r, g, b, a)
+    recordDraw("DrawLine", x, y, endX, endY, r, g, b, a)
+  end
+  return element
+end
+
+VehicleGauge = {}
+function VehicleGauge.new(texture, needleX, needleY, minAngle, maxAngle)
+  local gauge = UIElement.new()
+  gauge:setWidth(texture:getWidth())
+  gauge:setHeight(texture:getHeight())
+  local length, value = 45, 0
+  function gauge:setNeedleWidth(width) length = width end
+  function gauge:setTexture(replacement) texture = replacement end
+  function gauge:setValue(fraction) value = math.min(fraction, 1) end
+  function gauge:renderNative()
+    self:DrawTexture(texture, 0, 0, 1)
+    local angle = math.rad(minAngle + (maxAngle - minAngle) * value)
+    self:DrawLine(needleX, needleY, needleX + length * math.cos(angle),
+      math.ceil(needleY + length * math.sin(angle)), 1, 0, 0, 1)
+  end
+  return gauge
+end
+
+do
+  local byId, symbols = {}, {}
+  local definitions = {}
+  local symbolMethods = {__index = {
+    getId = function(symbol) return symbol.id end,
+    getTexturePath = function(symbol) return symbol.path end,
+    getWidth = function(symbol) return symbol.width end,
+    getHeight = function(symbol) return symbol.height end,
+    getTab = function(symbol) return symbol.tab end,
+  }}
+  function definitions:addTexture(id, path, width, height, tab)
+    if type(width) ~= "number" then
+      tab = width
+      local size = getTexture(path) and 20 or 18
+      width, height = size, size
+    end
+    local symbol = setmetatable({id = id, path = path, width = width, height = height, tab = tab}, symbolMethods)
+    symbols[#symbols + 1] = symbol
+    byId[id] = symbol
+  end
+  function definitions:getSymbolCount() return #symbols end
+  function definitions:getSymbolByIndex(index)
+    local symbol = symbols[index + 1]
+    if not symbol then error("Map symbol index is out of range", 2) end
+    return symbol
+  end
+  function definitions:getSymbolById(id) return byId[id] end
+  MapSymbolDefinitions = {
+    instance = definitions,
+    getInstance = function() return definitions end,
+    Reset = function() byId, symbols = {}, {} end,
+  }
+end
+
+RadialMenu = {}
+do
+  local fullTurn = 2 * math.pi
+  local topAngle = -math.pi / 2
+  local function sliceWidth(slices)
+    return fullTurn / math.max(2, #slices)
+  end
+  local function sliceAt(slices, x, y)
+    if #slices == 0 then return -1 end
+    local step = sliceWidth(slices)
+    local angle = math.atan(y, x) - (topAngle - step / 2)
+    return math.floor((angle % fullTurn) / step)
+  end
+
+  function RadialMenu.new(x, y, innerRadius, outerRadius)
+    local outer = math.max(0, tonumber(outerRadius) or 0)
+    local inner = math.max(0, math.min(outer, tonumber(innerRadius) or 0))
+    local element = UIElement.new({Type = "RadialMenu", x = x, y = y, width = outer * 2, height = outer * 2})
+    getmetatable(element).__metatable = "RadialMenu"
+    element:setAlwaysOnTop(true)
+    local slices = {}
+    local joypad = -1
+
+    function element:clear() slices = {} end
+    function element:addSlice(label, texture) slices[#slices + 1] = {text = label, texture = texture} end
+    function element:setSliceText(index, label)
+      local slice = slices[index + 1]
+      if slice then slice.text = label end
+    end
+    function element:setSliceTexture(index, texture)
+      local slice = slices[index + 1]
+      if slice then slice.texture = texture end
+    end
+    function element:getSliceIndexFromMouse(mouseX, mouseY)
+      local dx, dy = mouseX - self.width / 2, mouseY - self.height / 2
+      local distanceSquared = dx * dx + dy * dy
+      if distanceSquared < inner * inner or distanceSquared > outer * outer then return -1 end
+      return sliceAt(slices, dx, dy)
+    end
+    function element:getSliceIndexFromJoypad(index)
+      local stick = JoypadAxis2d and JoypadAxis2d.RightStick
+      if not stick then return -1 end
+      local dx, dy = stick:getValueX(index), stick:getValueY(index)
+      if dx * dx + dy * dy <= 0.04 then return -1 end
+      return sliceAt(slices, dx, dy)
+    end
+    function element:setJoypad(index) joypad = index end
+    function element:wantsModalPointer() return joypad < 0 and #slices > 0 end
+
+    function element:renderNative()
+      if #slices == 0 or inner >= outer then return end
+      local halfWidth, halfHeight = self.width / 2, self.height / 2
+      local selected = joypad >= 0 and self:getSliceIndexFromJoypad(joypad) or
+        self:getSliceIndexFromMouse(getMouseX() - self:getAbsoluteX(), getMouseY() - self:getAbsoluteY())
+      local step = sliceWidth(slices)
+      local gap = math.min(step / 8, 2 / outer)
+      local radius = (inner + outer) / 2
+      for index, slice in ipairs(slices) do
+        local angle = topAngle + (index - 1) * step
+        local highlighted = index == selected + 1
+        if #pzre.drawList < 2000 then
+          pzre.drawList[#pzre.drawList + 1] = {
+            k = "sector", x = pzre.drawOriginX, y = pzre.drawOriginY, w = self.width, h = self.height,
+            innerRadius = inner, startAngle = angle - step / 2 + gap, sweepAngle = step - gap * 2,
+            r = highlighted and 0.27 or 0.09, g = highlighted and 0.32 or 0.11,
+            b = highlighted and 0.36 or 0.13, a = highlighted and 0.92 or 0.78, clip = pzre.drawClip
+          }
+        end
+        local texture = slice.texture
+        if texture then
+          local width, height = texture:getWidth(), texture:getHeight()
+          if width > 0 and height > 0 then
+            local scale = math.min(1, (outer - inner) * 0.7 / math.max(width, height))
+            width, height = width * scale, height * scale
+            recordDraw("DrawTextureScaled", texture, halfWidth + math.cos(angle) * radius - width / 2,
+              halfHeight + math.sin(angle) * radius - height / 2, width, height, 1)
+          end
+        end
+      end
+      local slice = slices[selected + 1]
+      if slice and slice.text and slice.text ~= "" then
+        local font = UIFont.Medium
+        local lineHeight = getTextManager():getFontHeight(font)
+        local lines = {}
+        for line in (slice.text .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
+        for index, line in ipairs(lines) do
+          recordDraw("DrawTextCentre", font, line, halfWidth, halfHeight + (index - 1 - #lines / 2) * lineHeight,
+            1, 1, 1, 1)
+        end
+      end
+    end
+    return element
+  end
+end
+)lua";
+
+inline constexpr char stockWidgetUi[] = R"lua(
+local moodleUi, moodleOwner, moodleAnchor
+local currentRoot
+local sceneReplacements = setmetatable({}, {__mode = "k"})
+local moodleReplacements = {}
+local moodleSprites = {
+  Endurance = "Status_DifficultyBreathing", Tired = "Mood_Sleepy", Hungry = "Status_Hunger",
+  Panic = "Mood_Panicked", Sick = "Mood_Nauseous", Bored = "Mood_Bored", Unhappy = "Mood_Sad",
+  Bleeding = "Status_Bleeding", Wet = "Status_Wet", HasACold = "Mood_Ill",
+  Stress = "Mood_Stressed", Thirst = "Status_Thirst", Injured = "Status_InjuredMinor",
+  Pain = "Mood_Pained", HeavyLoad = "Status_HeavyLoad", Drunk = "Mood_Drunk",
+  Hyperthermia = "Status_TemperatureHot", Hypothermia = "Status_TemperatureLow",
+  Windchill = "Status_Windchill", NoxiousSmell = "Mood_NoxiousSmell", FoodEaten = "Status_Hunger"
+}
+
+function UIManager.DrawTexture(texture, x, y, width, height, alpha)
+  if not texture then return end
+  recordDraw("DrawTextureScaled", texture, x - (pzre.drawOriginX or 0), y - (pzre.drawOriginY or 0), width, height, alpha)
+end
+
+NinePatchTexture = {}
+local ninePatches = setmetatable({}, {__mode = "v"})
+function NinePatchTexture.getSharedTexture(path)
+  local patch = ninePatches[path]
+  if patch then return patch end
+  local texture = getTexture(path)
+  if not texture then return nil end
+  patch = {}
+  function patch:render(x, y, width, height, r, g, b, a)
+    local previous = #pzre.drawList
+    recordDraw("DrawTextureScaledColor", texture, x - pzre.drawOriginX, y - pzre.drawOriginY,
+      width, height, r or 1, g or 1, b or 1, a or 1)
+    if #pzre.drawList > previous then pzre.drawList[#pzre.drawList].k = "nine-patch" end
+  end
+  ninePatches[path] = patch
+  return patch
+end
+
+function UIManager.setSceneReplacement(widget, enabled)
+  local element = type(widget) == "table" and (rawget(widget, "javaObject") or widget)
+  assert(type(element) == "table" and rawget(element, "children"), "Expected an initialized UI element")
+  while element.parent do element = element.parent end
+  sceneReplacements[element] = enabled and true or nil
+end
+
+function UIManager.getMoodleUI(number)
+  local player = getSpecificPlayer(number)
+  if not player then return nil end
+  if moodleOwner ~= player then
+    if moodleUi then removeRoot(moodleUi) end
+    moodleOwner, moodleAnchor = player, 0
+    moodleUi = UIElement.new({Type = "MoodlesUI", x = 0, y = 110, width = 48, height = 1})
+    getmetatable(moodleUi).__metatable = "MoodlesUI"
+    moodleUi:setEnabled(false)
+    for _, name in ipairs({"setVisible", "setX", "setY"}) do
+      local set = moodleUi[name]
+      moodleUi[name] = function(self, value)
+        set(self, value)
+        if currentRoot and currentRoot ~= self then moodleReplacements[currentRoot] = self end
+      end
+    end
+    if replaceNativeUi then
+      addRoot(uiScenes.world, moodleUi)
+    end
+    function moodleUi:renderNative()
+      local registry = Registries and Registries.MOODLE_TYPE
+      if not replaceNativeUi or not registry then return end
+      local visible = false
+      for _, draw in ipairs(pzre.drawList) do
+        if draw.replacesNativeUi and (draw.k == "model" or (draw.a or 0) > 0)
+            and (draw.k == "text" or ((draw.w or 0) > 0 and (draw.h or 0) > 0)) then
+          visible = true
+          break
+        end
+      end
+      if not visible then return end
+      local moodles = player:getMoodles()
+      local types = registry:values()
+      local size, y = self:getWidth(), 0
+      local base = "media/ui/moodle48_"
+      local plate = getTexture(base .. "_Moodles_BGsolid.png")
+      for i = 0, types:size() - 1 do
+        local kind = types:get(i)
+        if moodles:getMoodleLevel(kind) > 0 then
+          local sprite = moodleSprites[kind:getTranslationName()]
+          local icon = sprite and getTexture(base .. sprite .. ".png")
+          if icon then
+            if plate then self:DrawTextureScaled(plate, 0, y, size, size, 1) end
+            self:DrawTextureScaled(icon, 0, y, size, size, 1)
+            y = y + size + 10
+          end
+        end
+      end
+    end
+  end
+  if moodleUi:getX() == moodleAnchor then
+    moodleAnchor = math.max(0, getPlayerScreenWidth(number) - moodleUi:getWidth() - 18)
+    moodleUi:setX(moodleAnchor)
+  end
+  return moodleUi
+end
+
+MoodlesUI = {}
+function MoodlesUI.getInstance() return UIManager.getMoodleUI(0) end
+
+local healthPartSprites = {
+  "hand_left", "hand_right", "lowerarm_left", "lowerarm_right", "upperarm_left", "upperarm_right",
+  "chest", "abdomen", "head", "neck", "groin", "upperleg_left", "upperleg_right",
+  "lowerleg_left", "lowerleg_right", "foot_left", "foot_right"
+}
+local healthThresholds = {
+  {90, "Slight_damage"}, {80, "Very_Minor_damage"}, {70, "Minor_damage"},
+  {60, "Moderate_damage"}, {50, "Severe_damage"}, {40, "Very_Severe_damage"},
+  {20, "Crital_damage"}, {10, "Highly_Crital_damage"}, {0, "Terminal_damage"}
+}
+
+NewHealthPanel = NewHealthPanel or {}
+function NewHealthPanel.new(x, y, character)
+  local panel = UIElement.new({x = x, y = y, width = 154, height = 302})
+  panel.character = character
+  local function damage()
+    local owner = panel.character
+    return owner and owner == getSpecificPlayer(owner:getPlayerNum()) and owner:getBodyDamage() or nil
+  end
+  function panel:SetCharacter(owner) self.character = owner end
+  function panel:getDamageStatusString()
+    local body = damage()
+    if not body then return "" end
+    local health = body:getHealth()
+    if health >= 100 then return getText("IGUI_health_ok") end
+    for _, threshold in ipairs(healthThresholds) do
+      if health > threshold[1] then return getText("IGUI_health_" .. threshold[2]) end
+    end
+    return getText("IGUI_health_Deceased")
+  end
+  function panel:renderNative()
+    local body = damage()
+    if not body then return end
+    local male = not self.character:isFemale()
+    local base = "media/ui/BodyDamage/" .. (male and "male_" or "female_")
+    local function drawPart(name, alpha)
+      local image = getTexture(base .. name .. ".png")
+      self:DrawTexture(image, 0, 0, alpha or 1)
+    end
+    drawPart("base")
+    local parts = body:getBodyParts()
+    local function wound(part, name)
+      drawPart(name .. "_" .. healthPartSprites[part:getIndex() + 1])
+    end
+    for i = 0, parts:size() - 1 do
+      local part = parts:get(i)
+      if part:bandaged() then
+        wound(part, part:isBandageDirty() and "bandagedirty" or "bandage")
+      else
+        if part:scratched() or part:isCut() then wound(part, "scratch") end
+        if part:bitten() then wound(part, "bite") end
+        if part:deepWounded() then wound(part, "deepwound") end
+        if part:stitched() then wound(part, "stitches") end
+        if part:haveGlass() then wound(part, "glass") end
+        if part:isInfectedWound() then wound(part, "infection") end
+      end
+      if part:isSplint() then wound(part, "splint")
+      elseif part:getFractureTime() > 0 then wound(part, "bones") end
+    end
+    local bar = getTexture("media/ui/BodyDamage/DamageBar_Vert.png")
+    local fill = getTexture("media/ui/BodyDamage/DamageBar_Vert_Fill.png")
+    local icon = getTexture("media/ui/Heart_On.png")
+    self:DrawTexture(icon, 122, 10, 1)
+    self:DrawTexture(bar, 127, 38, 1)
+    if fill then
+      local height = fill:getHeight()
+      local visible = math.floor(height * math.max(0, math.min(1, body:getHealth() / 100)))
+      if visible > 0 then
+        local oldClip = pzre.drawClip
+        local left, top = pzre.drawOriginX + 127, pzre.drawOriginY + 39
+        pzre.drawClip = intersect(oldClip, {x = left, y = top + height - visible, w = fill:getWidth(), h = visible})
+        self:DrawTexture(fill, 127, 39, 1)
+        pzre.drawClip = oldClip
+      end
+    end
+  end
+  return panel
+end
+
+local errors = setmetatable({}, {__mode = "k"})
+local beginUiProfile, finishUiProfile = pzreProfileUiStart, pzreProfileUiFinish
+local function callbackOn(element, widget, name, ...)
+  local fn = widget and widget[name]
+  if type(fn) ~= "function" then return false end
+  local started, frame
+  if beginUiProfile then started, frame = beginUiProfile() end
+  local ok, result = pcall(fn, widget, ...)
+  if started then finishUiProfile(started, frame, name, fn) end
+  if ok then return result end
+  local prior = errors[element]
+  if not prior then prior = {} errors[element] = prior end
+  if prior[name] ~= result then
+    prior[name] = result
+    print("PZ: RE Lua UI " .. tostring(element.table.Type or "UIElement") .. "." .. name .. ": " .. tostring(result))
+  end
+  return false
+end
+
+local function callback(element, name, ...)
+  return callbackOn(element, element.table, name, ...)
+end
+
+function pzre.beginStockUiFrame(seconds)
+  if activeTextBox and not shown(activeTextBox) then focusTextBox(nil) end
+  pzre.drawList, pzre.hitUi = {}, {}
+  pzre.drawOriginX, pzre.drawOriginY, pzre.drawClip = 0, 0, nil
+  moodleReplacements = {}
+  frameMillis = math.max(0, seconds * 1000)
+end
+
+local function resetPointer()
+  focusTextBox(nil)
+  held, rightHeld, hover, captureElement = nil, nil, nil, nil
+  pointerX, pointerY = nil, nil
+  pressedClick, previousClickTarget = nil, nil
+  pzre.beginStockUiFrame(0)
+end
+
+local function clearRoots(roots)
+  for i = #roots, 1, -1 do
+    rootScenes[roots[i]] = nil
+    roots[i] = nil
+  end
+end
+
+function pzre.selectStockUiScene(scene)
+  local roots = assert(uiScenes[scene])
+  if liveUi == uiScenes["main-menu"] and scene == "world" then clearRoots(liveUi) end
+  liveUi = roots
+  resetPointer()
+end
+
+function pzre.clearStockUi()
+  for _, roots in pairs(uiScenes) do clearRoots(roots) end
+  local players = rawget(_G, "ISPlayerData")
+  if type(players) == "table" then table.wipe(players) end
+  inventoryViews, inventoryTooltips = {}, {}
+  moodleUi, moodleOwner, moodleAnchor = nil, nil, nil
+  sceneReplacements = setmetatable({}, {__mode = "k"})
+  currentRoot = nil
+  resetPointer()
+end
+
+function UIManager.clearArrays()
+  clearRoots(liveUi)
+  if liveUi == uiScenes.world then inventoryViews, inventoryTooltips = {}, {} end
+  resetPointer()
+end
+function UIManager.setVisibleAllUI(visible)
+  visibleAllUi = not not visible
+  for _, root in ipairs(liveUi) do root:setVisible(visible) end
+end
+)lua";
+
+inline constexpr char stockWidgetRendering[] = R"lua(
+local pointerHandlers = {
+  "onMouseDown", "onMouseUp", "onMouseMove", "onMouseDoubleClick",
+  "onMouseDownOutside", "onMouseUpOutside", "onMouseMoveOutside",
+  "onRightMouseDown", "onRightMouseUp", "onMouseWheel",
+}
+
+local function acceptsPointer(element)
+  if element.consumeMouse ~= false then return true end
+  local widget = element.table
+  if not widget then return false end
+  if widget.moveWithMouse or widget.vscroll or rawget(element, "clickTextInput") then return true end
+  for _, method in ipairs(pointerHandlers) do
+    local handler = widget[method]
+    if type(handler) == "function" and (not ISUIElement or handler ~= ISUIElement[method]) and
+        (not ISPanel or handler ~= ISPanel[method]) then return true end
+  end
+  return false
+end
+
+function pzre.renderMods()
+  local viewport = {x = 0, y = 0, w = getCore():getScreenWidth(), h = getCore():getScreenHeight()}
+  if liveUi == uiScenes.world then UIManager.getMoodleUI(0) end
+  local function paint(element, inherited)
+    if not visibleForPlayer(element) then return end
+    callback(element, "update")
+    if not shown(element) then return end
+    local x, y = absolute(element)
+    parentClip = inherited
+    pzre.drawOriginX, pzre.drawOriginY = x + element.scrollX, y + element.scrollY
+    pzre.drawClip = inherited
+    -- A visible HUD can use prerender to move back on screen after a resize.
+    callback(element, "prerender")
+    if not shown(element) then return end
+    x, y = absolute(element)
+    local height = math.min(element.height, rawget(element, "maxDrawHeight") or element.height)
+    local bounds = intersect(inherited, {x = x, y = y, w = element.width, h = height})
+    local hasArea = bounds.w > 0 and bounds.h > 0
+    local drawOnly = (element.width == 0 or element.height == 0) and not element.scrollChildren
+      and not rawget(element, "maxDrawHeight") and inside(inherited, x, y)
+    if not hasArea and not drawOnly then return end
+    if hasArea and element.enabled then
+      bounds.element, bounds.left, bounds.top = element, x, y
+      local wantsModal = rawget(element, "wantsModalPointer")
+      if wantsModal and wantsModal(element) then
+        pzre.hitUi[#pzre.hitUi + 1] = {x = viewport.x, y = viewport.y, w = viewport.w, h = viewport.h,
+          element = element, modal = true, bounds = bounds}
+      elseif acceptsPointer(element) then
+        pzre.hitUi[#pzre.hitUi + 1] = bounds
+      end
+    end
+    local childrenClip = pzre.drawClip
+    if element.scrollChildren or rawget(element, "maxDrawHeight") then childrenClip = intersect(childrenClip, bounds) end
+    -- Copy before painting (callbacks may reparent), but most elements are leaves with nothing to copy.
+    local childCount = #element.children
+    if childCount > 0 then
+      local children = table.move(element.children, 1, childCount, 1, {})
+      for _, child in ipairs(children) do if child.parent == element then paint(child, childrenClip) end end
+    end
+    parentClip = inherited
+    pzre.drawOriginX, pzre.drawOriginY = x + element.scrollX, y + element.scrollY
+    pzre.drawClip = childrenClip
+    if hasArea then drawModel(element, x, y, element.width, element.height, bounds) end
+    if rawget(element, "renderNative") then callbackOn(element, element, "renderNative") end
+    callback(element, "render")
+  end
+  local paintedRoots = {}
+  local function markReplacement(root)
+    local range = paintedRoots[root]
+    if not range or not shown(root) then return end
+    for index = range.first, range.last do pzre.drawList[index].replacesNativeUi = true end
+  end
+  local function paintRoot(root)
+    local first = #pzre.drawList + 1
+    currentRoot = root
+    paint(root, viewport)
+    currentRoot = nil
+    if replaceNativeUi then
+      paintedRoots[root] = {first = first, last = #pzre.drawList}
+      if sceneReplacements[root] then markReplacement(root) end
+    end
+  end
+  local roots = table.move(liveUi, 1, #liveUi, 1, {})
+  for _, root in ipairs(roots) do
+    if root ~= moodleUi and not rawget(root, "alwaysOnTop") then paintRoot(root) end
+  end
+  for _, root in ipairs(roots) do
+    if root ~= moodleUi and rawget(root, "alwaysOnTop") then paintRoot(root) end
+  end
+  if replaceNativeUi and liveUi == uiScenes.world and moodleUi then
+    local x, y = absolute(moodleUi)
+    local area = intersect(viewport, {x = x, y = y, w = moodleUi.width, h = moodleUi.height})
+    if not moodleUi:isVisible() or area.w <= 0 or area.h <= 0 then
+      local owned = false
+      for root, donor in pairs(moodleReplacements) do
+        if donor == moodleUi and paintedRoots[root] and shown(root) then
+          markReplacement(root)
+          owned = true
+        end
+      end
+      if owned then
+        -- The stock moodle list can be empty. The world's inventory and
+        -- hotbar can still supply visible controls for the replacement.
+        for number, inventory in pairs(inventoryViews) do
+          markReplacement(inventory.view)
+          markReplacement(inventory.pane)
+          local hotbar = getPlayerHotbar and getPlayerHotbar(number)
+          if hotbar then markReplacement(hotbar.javaObject) end
+        end
+      end
+    end
+  end
+  if moodleUi and rootView:contains(moodleUi) then paint(moodleUi, viewport) end
+  pzre.drawOriginX, pzre.drawOriginY, pzre.drawClip = 0, 0, nil
+  if replaceNativeUi and liveUi == uiScenes.world and visibleAllUi and showPausedMessage
+      and isGamePaused() and not UIManager.isModalVisible() then
+    local text, font = getText("IGUI_GamePaused"), UIFont.Small
+    local manager = getTextManager()
+    local width, lineHeight = manager:MeasureStringX(font, text) + 32, manager:getFontHeight(font)
+    local height = math.ceil(lineHeight * 1.5)
+    local x, y = math.floor(viewport.w / 2), math.floor(viewport.h / 6)
+    recordDraw("DrawTextureScaledColor", nil, x - math.floor(width / 2), y - math.floor(height / 2),
+      width, height, 0, 0, 0, 0.75)
+    recordDraw("DrawTextCentre", font, text, x, y - math.floor(lineHeight / 2), 1, 1, 1, 1)
+  end
+end
+
+local function targetAt(x, y)
+  for i = #pzre.hitUi, 1, -1 do
+    local hit = pzre.hitUi[i]
+    if inside(hit, x, y) and hit.element.enabled and shown(hit.element) then
+      return hit.element, hit.modal and not inside(hit.bounds, x, y)
+    end
+  end
+end
+
+function pzre.clickUi(x, y, phase, wheel)
+  local dx, dy = x - (pointerX or x), y - (pointerY or y)
+  pointerX, pointerY = x, y
+  local over, outside
+  if phase ~= "leave" and phase ~= "cancel" then over, outside = targetAt(x, y) end
+  if phase == "leave" or phase == "cancel" or phase == "wheel" or phase == "rightDown" or phase == "rightUp" then
+    pressedClick, previousClickTarget = nil, nil
+  else
+    if outside or over ~= previousClickTarget then previousClickTarget = nil end
+    if pressedClick and (outside or over ~= held or math.abs(x - pressedClick.x) > 5 or math.abs(y - pressedClick.y) > 5) then
+      pressedClick = nil
+    end
+  end
+  if phase == "move" or phase == "leave" then
+    if hover and hover ~= over then callback(hover, "onMouseMoveOutside", dx, dy) end
+    local target = captureElement or held or over
+    if target and shown(target) and (target == over or target ~= hover) then
+      callback(target, target == over and "onMouseMove" or "onMouseMoveOutside", dx, dy)
+    end
+    hover = over
+    if phase == "leave" then pointerX, pointerY = nil, nil end
+    return target ~= nil
+  end
+  if phase == "wheel" then
+    while over do
+      if callback(over, "onMouseWheel", wheel) then return true end
+      over = over.parent
+    end
+    return false
+  end
+  local recipient, method
+  if phase == "down" or phase == "doubleClick" or phase == "rightDown" then
+    recipient = captureElement or over
+    if phase ~= "rightDown" then
+      local insideTarget = recipient and recipient == over and not outside and recipient.enabled
+      local doubleClick = phase == "doubleClick" and insideTarget and previousClickTarget == recipient
+        and recipient.table and type(recipient.table.onMouseDoubleClick) == "function"
+      previousClickTarget = nil
+      -- Win32 reports a double-click instead of the second down. Keep its release
+      -- on the same element and leave unhandled gestures on the ordinary path.
+      pressedClick = insideTarget and not doubleClick and {x = x, y = y} or nil
+      held = recipient
+      method = doubleClick and "onMouseDoubleClick"
+        or (outside and recipient == over and "onMouseDownOutside" or "onMouseDown")
+      if recipient and rawget(recipient, "clickTextInput") then
+        local left = absolute(recipient)
+        recipient:clickTextInput(x - left)
+      else
+        focusTextBox(nil)
+      end
+    else rightHeld, method = recipient, "onRightMouseDown" end
+  elseif phase == "up" or phase == "cancel" then
+    recipient, held = held, nil
+    if phase == "up" and recipient and captureElement == recipient and (dx ~= 0 or dy ~= 0) and shown(recipient) then
+      -- A button-up can carry a newer coordinate than the last motion message.
+      callback(recipient, recipient == over and "onMouseMove" or "onMouseMoveOutside", dx, dy)
+    end
+    previousClickTarget = pressedClick and recipient or nil
+    pressedClick = nil
+    method = phase == "up" and recipient == over and not outside and "onMouseUp" or "onMouseUpOutside"
+    if phase == "up" and recipient and over and recipient ~= over and not outside and
+        ISMouseDrag and ISMouseDrag.dragging then
+      -- The destination needs the drag payload before the source runs its release cleanup.
+      local drop = over
+      while drop and shown(drop) do
+        local left, top = absolute(drop)
+        local payload = ISMouseDrag.dragging
+        if callback(drop, "onMouseUp", x - left, y - top) or ISMouseDrag.dragging ~= payload then break end
+        drop = drop.parent
+      end
+    end
+    if phase == "cancel" then
+      if rightHeld and shown(rightHeld) then
+        local left, top = absolute(rightHeld)
+        callback(rightHeld, "onRightMouseUpOutside", x - left, y - top)
+      end
+      rightHeld, captureElement = nil, nil
+    end
+  elseif phase == "rightUp" then
+    recipient, rightHeld = rightHeld, nil
+    method = recipient == over and not outside and "onRightMouseUp" or "onRightMouseUpOutside"
+  end
+  if recipient and shown(recipient) then
+    local left, top = absolute(recipient)
+    callback(recipient, method, x - left, y - top)
+    pzre.lastClick = tostring(recipient.table.Type or "UIElement")
+    if phase ~= "cancel" then return true end
+  end
+  if phase == "cancel" then
+    pointerX, pointerY, hover = nil, nil, nil
+  end
+  return false
+end
+)lua";
+}
