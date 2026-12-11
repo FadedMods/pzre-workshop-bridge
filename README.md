@@ -77,3 +77,7 @@ The build finds `projectzomboid.jar` in your Steam libraries, or takes `-StockGa
 ## Third-party software
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## License
+
+MIT, in [LICENSE](LICENSE). Third-party components keep their own licenses, listed above.
