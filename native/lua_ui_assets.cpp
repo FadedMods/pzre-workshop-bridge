@@ -1,4 +1,5 @@
 #include "lua_ui_assets.hpp"
+#include "ui_text.hpp"
 #include "lua.h"
 #include "lauxlib.h"
 #include <windows.h>
@@ -335,6 +336,14 @@ void LuaUiAssets::expose(lua_State* l, const Config& config, const fs::path& sto
     lua_pushlightuserdata(l, this);
     lua_pushcclosure(l, fontHeight, 1);
     lua_setfield(l, -2, "getFontHeight");
+    lua_pushlightuserdata(l, this);
+    lua_pushcclosure(l, [](lua_State* state) {
+        auto& asset = *static_cast<LuaUiAssets*>(lua_touserdata(state, lua_upvalueindex(1)));
+        const char* name = lua_type(state, 2) == LUA_TSTRING ? lua_tostring(state, 2) : "Small";
+        lua_pushinteger(state, stockMeasureFont(name, asset.font(state, 2).height));
+        return 1;
+    }, 1);
+    lua_setfield(l, -2, "MeasureFont");
     lua_pushlightuserdata(l, this);
     lua_pushboolean(l, false);
     lua_pushcclosure(l, measureString, 2);

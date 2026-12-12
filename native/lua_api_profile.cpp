@@ -5,11 +5,13 @@
 // the most time and starts a new window. Mod Lua has no debug library or high-resolution clock, so slow mod
 // frames are attributed here, inside the host.
 #include "lua_api_profile.hpp"
+#include "lua_stock_fallback.hpp"
 #include "runtime.hpp"
 #include "lua.h"
 #include "lstate.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <iomanip>
 #include <sstream>
@@ -164,5 +166,67 @@ void installLuaApiProfile(lua_State* l) noexcept
         log("Lua API profile enabled", "PZRE_WORKSHOP_LUA_API_PROFILE=1");
     } catch (...) {
     }
+}
+
+void dumpLuaApi(lua_State* l) noexcept
+{
+    static bool dumped = false;
+    wchar_t path[1024];
+    const DWORD length = GetEnvironmentVariableW(L"PZRE_WORKSHOP_API_DUMP", path, 1024);
+    if (dumped || length == 0 || length >= 1024 || !lua_checkstack(l, 8))
+        return;
+    dumped = true;
+    FILE* out = nullptr;
+    if (_wfopen_s(&out, path, L"wb") != 0 || !out)
+        return;
+    const int top = lua_gettop(l);
+    const auto fields = [l, out](int table, const char* kind, const char* owner) {
+        table = lua_absindex(l, table);
+        lua_pushnil(l);
+        while (lua_next(l, table)) {
+            if (lua_type(l, -2) == LUA_TSTRING)
+                fprintf(out, "%s\t%s\t%s\t%s\n", kind, owner, lua_tostring(l, -2),
+                    isStockFallbackStub(l, -1) ? "stub" : lua_typename(l, lua_type(l, -1)));
+            lua_pop(l, 1);
+        }
+    };
+    lua_pushnil(l);
+    while (lua_next(l, LUA_REGISTRYINDEX)) {
+        if (lua_istable(l, -1)) {
+            lua_pushliteral(l, "__metatable");
+            lua_rawget(l, -2);
+            if (lua_type(l, -1) == LUA_TSTRING) {
+                const std::string name = lua_tostring(l, -1);
+                lua_pushliteral(l, "__index");
+                lua_rawget(l, -3);
+                if (lua_istable(l, -1)) {
+                    fields(-1, "class", name.c_str());
+                    if (lua_getmetatable(l, -1)) {
+                        fprintf(out, "fallback\t%s\n", name.c_str());
+                        lua_pop(l, 1);
+                    }
+                } else if (lua_isfunction(l, -1)) {
+                    fprintf(out, "dynamic\t%s\n", name.c_str());
+                }
+                lua_pop(l, 1);
+            }
+            lua_pop(l, 1);
+        }
+        lua_pop(l, 1);
+    }
+    lua_pushglobaltable(l);
+    lua_pushnil(l);
+    while (lua_next(l, -2)) {
+        if (lua_type(l, -2) == LUA_TSTRING) {
+            const std::string name = lua_tostring(l, -2);
+            fprintf(out, "global\t%s\t%s\n", name.c_str(), isStockFallbackStub(l, -1) ? "stub" : lua_typename(l, lua_type(l, -1)));
+            if (lua_istable(l, -1))
+                fields(-1, "static", name.c_str());
+        }
+        lua_pop(l, 1);
+    }
+    lua_settop(l, top);
+    fclose(out);
+    log("Lua API dump written", "PZRE_WORKSHOP_API_DUMP");
 }
 }

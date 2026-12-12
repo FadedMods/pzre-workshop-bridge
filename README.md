@@ -40,6 +40,12 @@ To uninstall, delete these from the fork folder: `pz-workshop.exe`, `PzreWorksho
 
 Tested on fork build `8e26fe268` with a set of 61 Workshop and local mods. Each test created a world, played briefly, saved, and reopened it.
 
+**0.34.125** adds two changes that apply to every mod rather than to one at a time:
+
+- **Mod models:** every mod model is converted before the fork's model baker reads it. That covers FBX (binary and ASCII), binary `.X`, and `.X` with comments. A model that still cannot be read is left out instead of failing the whole clothing bake. Body replacements keep the stock skeleton. Tomb's Player Body, Tomb's Wardrobe and Detailed Models – Gloves now show their own models. Held and dropped items do not use mod models yet.
+- **Missing game functions:** the bridge ships the typed list of Build 42's Lua API (`assets/stock-lua-api-42.23.0.tsv`, made by `tools/api-audit/StockApi.java`). A game function the bridge does not implement now returns an empty default (false, 0, "", nil, an empty list) instead of stopping the mod's code with an error. It is logged once in `loaded.tsv` as `api-fallback`. This prevents crashes, but the feature behind that call still does nothing.
+- **How much of a Lua mod works:** across 80 installed mods, 73% of calls to game functions reach a real implementation. Another 14% call character and item methods the audit cannot list, and 13% call functions the bridge does not implement. Of the event hooks mods register, 80% are on events the bridge fires. Combat, death, equip, loot-fill and render events (`OnHitZombie`, `OnZombieDead`, `OnEquipPrimary`, `OnFillContainer`, `OnPostRender` and others) are not fired yet. Mods built from data (items, recipes, clothing, loot tables, sandbox options, translations) work best. Mods whose logic reacts to combat or rendering mostly do not work yet.
+
 - **Lua:** 55 of the 61 mods ran all their Lua without an error. A short session does not open every menu or use every action, so "no errors" does not prove every feature of a mod works. The other 6:
   - Common Sense Reborn still calls a few game features the bridge does not provide.
   - Faded Feastcraft and Project Faded Car look up craft recipes (`getCraftRecipe`), which are not mapped on this build.

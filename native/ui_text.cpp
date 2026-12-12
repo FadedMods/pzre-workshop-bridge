@@ -215,7 +215,7 @@ int UiText::measure(lua_State* l)
 {
     auto& ui = *static_cast<UiText*>(lua_touserdata(l, lua_upvalueindex(1)));
     const auto kind = static_cast<Measurement>(lua_tointeger(l, lua_upvalueindex(2)));
-    if (kind != Measurement::LineHeight &&
+    if (kind != Measurement::LineHeight && kind != Measurement::FontBox &&
         (lua_isnoneornil(l, 3) || (kind != Measurement::Width && lua_isnoneornil(l, 2)))) {
         lua_pushinteger(l, 0);
         return 1;
@@ -223,8 +223,8 @@ int UiText::measure(lua_State* l)
     const char* name = luaL_optstring(l, 2, "Small");
     try {
         const auto& font = ui.font(name);
-        if (kind == Measurement::LineHeight) {
-            lua_pushinteger(l, font.height);
+        if (kind == Measurement::LineHeight || kind == Measurement::FontBox) {
+            lua_pushinteger(l, kind == Measurement::FontBox ? stockMeasureFont(name, font.height) : font.height);
             return 1;
         }
         const auto text = wideText(l, 3);
@@ -354,7 +354,7 @@ void UiText::expose(lua_State* l, const fs::path& mediaRoot, const fs::path& tra
         return;
 
     static const std::pair<const char*, Measurement> methods[] = {
-        {"getFontHeight", Measurement::LineHeight}, {"MeasureStringX", Measurement::Width},
+        {"getFontHeight", Measurement::LineHeight}, {"MeasureFont", Measurement::FontBox}, {"MeasureStringX", Measurement::Width},
         {"MeasureStringY", Measurement::Height}, {"MeasureStringYReal", Measurement::ActualHeight},
         {"MeasureStringYOffset", Measurement::YOffset}, {"CentreStringYOffset", Measurement::CentreOffset}
     };

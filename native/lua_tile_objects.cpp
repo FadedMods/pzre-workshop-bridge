@@ -450,10 +450,12 @@ void LuaGrid::exposeTileObjects(lua_State* l)
         method("getFluidCapacity", tileFluidValue, FluidMethod::ObjectCapacity);
         method("isTaintedWater", tileFluidValue, FluidMethod::Tainted);
     }
+    // Read-only: the name lives in the bridge's object metadata, the rest in the sprite table.
+    method("getName", tileObjectValue, ObjectMethod::Name);
+    method("getObjectName", tileObjectValue, ObjectMethod::TypeName);
+    method("getTextureName", tileObjectValue, ObjectMethod::TextureName);
+    exposeNonFireObjectMethods(l);
     if (ef4Layout() || fiveAcLayout()) {
-        method("getName", tileObjectValue, ObjectMethod::Name);
-        method("getObjectName", tileObjectValue, ObjectMethod::TypeName);
-        method("getTextureName", tileObjectValue, ObjectMethod::TextureName);
         method("setName", tileObjectValue, ObjectMethod::SetName);
         method("SetName", tileObjectValue, ObjectMethod::SetName);
         method("setSquare", tileObjectValue, ObjectMethod::SetSquare);

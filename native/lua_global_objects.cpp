@@ -63,6 +63,8 @@ end
 
 local function setOf(keys)
     local result = {}
+    -- Stock SCampfireSystem and SFeedingTroughSystem pass nil for "no system keys".
+    if keys == nil then return result end
     for _, name in pairs(keys) do
         if type(name) == "string" then result[name] = true end
     end

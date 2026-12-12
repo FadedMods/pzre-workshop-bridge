@@ -1078,6 +1078,11 @@ void exposeCore(lua_State* l, const std::string& stockVersion)
     }
     lua_pushcfunction(l, alwaysFalse);
     lua_setglobal(l, "isSystemMacOS");
+    // The fork runs on Windows only (the stock fallback would answer false).
+    lua_pushcfunction(l, alwaysFalse);
+    lua_setglobal(l, "isSystemLinux");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 1); return 1; });
+    lua_setglobal(l, "isSystemWindows");
     // Screen metrics and isometric conversions; nothing here reads build-specific memory.
     if (bridgeLayout() || eightELayout()) {
         lua_newtable(l);

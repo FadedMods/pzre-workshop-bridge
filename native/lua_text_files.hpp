@@ -11,4 +11,6 @@ struct Config;
 void exposeLuaTextFiles(lua_State* l, const std::filesystem::path& cacheRoot,
     const std::filesystem::path& userLuaRoot = {});
 void exposeLuaModStorage(lua_State* l, const std::filesystem::path& cacheRoot, const Config& config);
+// getModInfoByID for the selected mods, from the mod.info of the version folder each one loaded.
+void exposeModInfo(lua_State* l, const Config& config);
 }

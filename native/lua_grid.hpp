@@ -39,6 +39,8 @@ public:
     void queuePlayerWindow(lua_State* l, int index, uint64_t world, bool frame);
     enum WalkFlag : unsigned char { Blocked = 1, NorthWall = 2, WestWall = 4 };
     unsigned char animalWalkFlags(int x, int y, int z);
+    // Stock IsoObject answers for a class that is not a fire object (the metatable on top of the stack).
+    static void exposeNonFireObjectMethods(lua_State* l);
 
 private:
     friend class LuaMapObjects;
@@ -86,7 +88,6 @@ private:
     void indexZombieTiles();
     void loadVehicles();
     void exposeVehicles(lua_State* l);
-    static void exposeNonFireObjectMethods(lua_State* l);
     void pushVehicleList(lua_State* l) const;
     void pushVehicle(lua_State* l, uint32_t id) const;
     void pushVehiclePart(lua_State* l, int vehicle, uint32_t id, int64_t part) const;

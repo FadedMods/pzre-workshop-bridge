@@ -1972,6 +1972,8 @@ void LuaInventory::expose(lua_State* l)
         add("getOffY", worldObjectProperty, static_cast<int>(WorldProperty::OffY));
         add("getWorldPosX", worldObjectProperty, static_cast<int>(WorldProperty::WorldX));
         add("getWorldPosY", worldObjectProperty, static_cast<int>(WorldProperty::WorldY));
+        // A bag on the floor is its own loot container; the stock handlers then ask it these.
+        LuaGrid::exposeNonFireObjectMethods(l);
         lua_pop(l, 1);
     }
 

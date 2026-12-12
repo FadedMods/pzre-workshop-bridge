@@ -774,12 +774,30 @@ int LuaGrid::movingObjects(lua_State* l)
 
 void LuaGrid::exposeNonFireObjectMethods(lua_State* l)
 {
-    for (const char* name : {"isPropaneBBQ", "hasPropaneTank", "isFireInteractionObject", "isLit"}) {
+    // The stock loot window asks every container's parent object these IsoObject questions
+    // (ISLootWindowContainerControls:arrange and the ClearView handler bar). The fork has no
+    // barbecues, fireplaces or other fire objects. A class that already answers one keeps its own.
+    const auto absent = [l](const char* name) {
+        const bool missing = lua_getfield(l, -1, name) == LUA_TNIL;
+        lua_pop(l, 1);
+        return missing;
+    };
+    for (const char* name : {"isPropaneBBQ", "hasPropaneTank", "hasFuel", "isFireInteractionObject", "isLit"}) {
+        if (!absent(name))
+            continue;
         lua_pushcfunction(l, [](lua_State* current) {
             lua_pushboolean(current, false);
             return 1;
         });
         lua_setfield(l, -2, name);
+    }
+    // IsoObject.getName() is null unless something named the object; the campfire handlers compare it.
+    if (absent("getName")) {
+        lua_pushcfunction(l, [](lua_State* current) {
+            lua_pushnil(current);
+            return 1;
+        });
+        lua_setfield(l, -2, "getName");
     }
 }
 

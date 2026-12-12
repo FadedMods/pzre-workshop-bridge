@@ -116,6 +116,7 @@ $resources = @(
     '/resource:' + $animationJar + ',Pzre.AnimationImport'
     '/resource:' + $FjlAgentJar + ',Pzre.FjlRuntime'
     '/resource:' + (Join-Path $native 'third_party\lua\LICENSE.txt') + ',Pzre.LuaNotice'
+    '/resource:' + (Join-Path $PSScriptRoot 'assets\stock-lua-api-42.23.0.tsv') + ',Pzre.StockLuaApi'
     '/resource:' + $mark + ',Pzre.Mark'
 )
 

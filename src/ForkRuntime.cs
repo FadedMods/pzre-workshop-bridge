@@ -99,6 +99,7 @@ namespace PzreWorkshopBridge
                 File.Exists(Path.Combine(runtimeFolder, "bridge.jar")) &&
                 File.Exists(Path.Combine(runtimeFolder, "fjl.jar")) &&
                 File.Exists(Path.Combine(runtimeFolder, "layout.txt")) &&
+                File.Exists(Path.Combine(runtimeFolder, "stock-lua-api.tsv")) &&
                 string.Equals(File.ReadAllText(stampPath), stamp, StringComparison.Ordinal) &&
                 (linked == null || (linkedInstalled && ForkInstall.HashFile(runtimePath) == identity[2])))
                 return;
@@ -120,11 +121,14 @@ namespace PzreWorkshopBridge
             byte[] java = Resource("Pzre.JavaBridge");
             byte[] fjl = Resource("Pzre.FjlRuntime");
             byte[] notice = Resource("Pzre.LuaNotice");
+            byte[] stockApi = Resource("Pzre.StockLuaApi");
             Directory.CreateDirectory(runtimeFolder);
             WriteIfChanged(runtimePath, native);
             WriteIfChanged(Path.Combine(runtimeFolder, "bridge.jar"), java);
             WriteIfChanged(Path.Combine(runtimeFolder, "fjl.jar"), fjl);
             WriteIfChanged(Path.Combine(runtimeFolder, "Lua-LICENSE.txt"), notice);
+            // The Build 42 Lua API, typed, for the runtime's fallback for stock methods it does not implement.
+            WriteIfChanged(Path.Combine(runtimeFolder, "stock-lua-api.tsv"), stockApi);
             WriteIfChanged(Path.Combine(runtimeFolder, "layout.txt"),
                 Encoding.ASCII.GetBytes(layout + "\r\n"));
             if (linked == null)
@@ -164,6 +168,8 @@ namespace PzreWorkshopBridge
                         ProfileValue(mod.ZombieBuddyArchive) + "\t" + ProfileValue(mod.ZombieBuddyPackage));
                 if (mod.ZombieBuddySkipReason != null)
                     javaSkips.Add("java-skip\t" + ProfileValue(mod.Id) + "\t" + ProfileValue(mod.ZombieBuddySkipReason));
+                else if (mod.Status == "Lua with Java unavailable")
+                    javaSkips.Add("java-skip\t" + ProfileValue(mod.Id) + "\t" + ProfileValue(mod.Detail));
                 if (mod.Id.Equals("KJCharacterStudio", StringComparison.Ordinal))
                     preview.AddRange(mod.LuaSources.Where(asset =>
                         asset.Module == "KJCS/KJCS_Core" || asset.Module == "KJCS/KJCS_Avatar" ||
@@ -271,10 +277,10 @@ namespace PzreWorkshopBridge
                 rows.AddRange(VehicleBake.Prepare(root, runtimeFolder, catalog, resolved, out vehicles));
             }
             if (layout == "ef4deb575" || layout == "deb8f98f7")
-            {
                 rows.AddRange(TownTileBake.Prepare(root, runtimeFolder, resolved, out tiles));
+            // 8e26fe268's pzrbak has the same zombie and grooming domains and data/zombie outputs.
+            if (layout == "ef4deb575" || layout == "deb8f98f7" || layout == "8e26fe268")
                 rows.AddRange(WardrobeBake.Prepare(root, runtimeFolder, catalog, resolved, rows, aliases, out wardrobe));
-            }
             if (layout == "ef4deb575")
             {
                 rows.AddRange(AnimationBake.Prepare(root, runtimeFolder, catalog, resolved, rows, out animation));

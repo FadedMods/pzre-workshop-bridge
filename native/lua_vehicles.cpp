@@ -121,11 +121,18 @@ void LuaGrid::exposeVehicles(lua_State* l)
         });
         lua_setfield(l, -2, "getScript");
     }
-    if (deb8Layout()) {
-        exposeNonFireObjectMethods(l);
+    // A trunk's loot window passes its vehicle to every stock IsoObject handler.
+    exposeNonFireObjectMethods(l);
+    method("getSprite", vehicleValue, Property::Sprite);
+    // Stock returns the door or hood part whose area the character stands in. The bridge has no
+    // vehicle area or door binding yet, so no part is usable from outside (the trunk buttons stay hidden).
+    lua_pushcfunction(l, [](lua_State* current) {
+        lua_pushnil(current);
+        return 1;
+    });
+    lua_setfield(l, -2, "getUseablePart");
+    if (deb8Layout())
         method("isIntersectingSquare", vehicleValue, Property::Intersects);
-        method("getSprite", vehicleValue, Property::Sprite);
-    }
     if (eightELayout()) {
         method("isIntersectingSquare", vehicleValue, Property::Intersects);
         method("getCurrentSpeedKmHour", vehicleValue, Property::Speed);

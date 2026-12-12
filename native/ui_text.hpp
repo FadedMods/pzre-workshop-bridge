@@ -5,6 +5,21 @@
 struct lua_State;
 
 namespace pzre {
+// Stock TextManager.MeasureFont: fixed box heights for the named fonts, else the line height.
+// ISLabel sizes itself with it on every prerender.
+inline int stockMeasureFont(std::string_view font, int lineHeight) noexcept
+{
+    if (font == "Small")
+        return 10;
+    if (font == "Dialogue" || font == "Medium")
+        return 20;
+    if (font == "Large")
+        return 24;
+    if (font == "Massive" || font == "MainMenu1" || font == "MainMenu2")
+        return 30;
+    return lineHeight;
+}
+
 class UiText {
 public:
     void expose(lua_State* l, const fs::path& mediaRoot, const fs::path& translationsFile);
@@ -28,7 +43,7 @@ private:
         int textHeight(std::wstring_view text, bool actual, bool offset) const;
     };
 
-    enum class Measurement { LineHeight, Width, Height, ActualHeight, YOffset, CentreOffset };
+    enum class Measurement { LineHeight, Width, Height, ActualHeight, YOffset, CentreOffset, FontBox };
 
     static int fontFromString(lua_State* l);
     static int textManager(lua_State* l);

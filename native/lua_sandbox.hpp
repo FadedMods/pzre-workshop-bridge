@@ -19,9 +19,20 @@ inline constexpr size_t ef4SandboxBytes = 508;
 using SandboxValue = std::variant<bool, int32_t, double, std::string>;
 using SandboxValues = std::map<std::string, SandboxValue, std::less<>>;
 
+// One "option NAME { ... }" block of a mod's sandbox-options.txt.
+struct SandboxDeclaration {
+    std::string type; // boolean, integer, double, enum or string
+    SandboxValue value; // the declared default
+    std::optional<double> min;
+    std::optional<double> max;
+    std::optional<int32_t> numValues;
+};
+using SandboxDeclarations = std::map<std::string, SandboxDeclaration, std::less<>>;
+
 struct SandboxView {
     const unsigned char* record = nullptr;
     SandboxValues defaults;
+    SandboxDeclarations declarations;
 };
 
 SandboxView readSandboxView(const unsigned char* state, const std::vector<std::filesystem::path>& mediaRoots);
@@ -30,4 +41,8 @@ std::optional<SandboxValue> readLuaSandboxValue(lua_State* l, std::string_view n
 int sandboxDayLengthMinutes(const unsigned char* state);
 void exposeSandbox(lua_State* l, const SandboxView& sandbox);
 void refreshSandboxVars(lua_State* l);
+// Mod options changed through SandboxOptions (setValue or parse) belong to the world, as
+// stock keeps them in the save's map_sand.bin. These keep them in the bridge's world ModData.
+void saveSandboxOverrides(lua_State* l);
+void restoreSandboxOverrides(lua_State* l);
 }

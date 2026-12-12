@@ -34,6 +34,7 @@
 #include "lua_mod_data.hpp"
 #include "lua_registries.hpp"
 #include "lua_sandbox.hpp"
+#include "lua_stock_fallback.hpp"
 #include "lua_skills.hpp"
 #include "lua_text_files.hpp"
 #include "lua_traits.hpp"
@@ -183,6 +184,7 @@ public:
         installLuaApiProfile(l);
         installScriptHelpers(l);
         exposeLuaModStorage(l, luaCacheRoot, config);
+        exposeModInfo(l, config);
         exposeStockValues(l);
         exposeCore(l, config.stockVersion);
         // Kahlua's __classmetatables reach the bridge's shared class metatables through this (UI chunk).
@@ -708,6 +710,7 @@ public:
             lua_setmetatable(l, -2);
             lua_pop(l, 1);
         }
+        installStockFallback(l);
     }
 
     ~LuaHost()
@@ -996,6 +999,7 @@ public:
         if (initializeWorld) {
             const auto saved = world.loaded ? readWorldModData(image) : std::string{};
             resetModData(state.get(), saved);
+            restoreSandboxOverrides(state.get());
             if (nativeZombieAppearanceAvailable())
                 grid.restoreDeb8ZombieHistory(state.get());
             if (javaLua)
@@ -1050,6 +1054,9 @@ public:
                         (event == GameStart && eightELayout()))
                     ensureStockHotbar();
             }
+            // Classes the bridge registers lazily exist by now; cover them too.
+            installStockFallback(state.get());
+            dumpLuaApi(state.get());
         }
         if (playing && image && context && fiveAcLayout() && networkRole() == NetworkRole::Standalone)
             recipeCallbacksReady = true;
@@ -1211,6 +1218,7 @@ public:
         }
         if (townWorldLayout() || fiveAcLayout() || f95Layout() || eightELayout())
             globalObjects.save(state.get());
+        saveSandboxOverrides(state.get());
         return snapshotModData(state.get());
     }
 
@@ -6865,6 +6873,13 @@ private:
 
 LuaSessionMutex sessionLock;
 std::unique_ptr<LuaHost> session;
+// closeLua() ends the session while the game is still up. A process that exits without it reaches the CRT's
+// static destructors after the game has destroyed its JVM, and ~LuaHost would call through that JVM
+// (JavaVM::GetEnv on a cleared function table). Declared after session, this runs first and leaves the
+// session to the OS, which frees the process's memory anyway.
+struct ReleaseSessionAtExit {
+    ~ReleaseSessionAtExit() { (void)session.release(); }
+} releaseSessionAtExit;
 
 struct LuaSessionInputs {
     const Config& config;

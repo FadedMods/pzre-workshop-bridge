@@ -155,6 +155,8 @@ namespace PzreWorkshopBridge
                     .Concat(new[] { new KeyValuePair<string, string>("pzrbak.exe", baker) });
                 if (Fingerprint(stagedInputs, outfitsText, guidsText, aliases) != key)
                     throw new IOException("A wardrobe input changed during staging.");
+                int convertedMeshes, unreadableMeshes;
+                TranslateModels(files, stock, media, log, out convertedMeshes, out unreadableMeshes);
                 File.WriteAllText(Path.Combine(media, FileGuids), guidsText, Utf8);
                 File.WriteAllText(Path.Combine(media, Outfits), outfitsText, Utf8);
                 var customLocations = new Dictionary<string, string>(Paths);
@@ -181,7 +183,10 @@ namespace PzreWorkshopBridge
                 File.WriteAllLines(Path.Combine(output, "wardrobe-assets.txt"), produced, Utf8);
                 BakeCache.Publish(output, cache, produced.Concat(new[] { "wardrobe-assets.txt" }).ToArray());
                 message = "Prepared the selected Workshop wardrobe and " +
-                    produced.Count(file => file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) + " textures.";
+                    produced.Count(file => file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) + " textures." +
+                    (convertedMeshes > 0 ? " Translated " + convertedMeshes + " mod models for the fork." : "") +
+                    (unreadableMeshes > 0 ? " Left out " + unreadableMeshes + " models the fork cannot read (see " + log + ")." : "") +
+                    (unreadableMeshes > 0 ? " Left out " + unreadableMeshes + " unreadable binary .X meshes." : "");
                 return ProfileRows(key, produced);
             }
             catch (Exception problem)
@@ -201,6 +206,69 @@ namespace PzreWorkshopBridge
                     catch (UnauthorizedAccessException) { }
                 }
             }
+        }
+
+        // Every mod model in the staged media goes through ModelTranslate, so pzrbak sees what the game would load.
+        // A mod .X becomes comment-free text; one pzrbak would still refuse gives way to the stock file it replaced,
+        // or is left out as a missing model, instead of failing the bake. A mod FBX is what the game loads first
+        // (name.fbx before name.x), so it becomes that name's .X. A body (Skinned/MaleBody, FemaleBody) keeps the
+        // stock skeleton, which the fork builds the player from. Each refusal is written to the bake log.
+        private static void TranslateModels(Dictionary<string, string> files, string stock, string media, string log,
+            out int translated, out int refused)
+        {
+            translated = 0;
+            refused = 0;
+            var notes = new StringBuilder();
+            string stockRoot = Path.GetFullPath(stock).TrimEnd('\\') + "\\";
+            Func<string, bool> fromMod = source =>
+                !Path.GetFullPath(source).StartsWith(stockRoot, StringComparison.OrdinalIgnoreCase);
+            var models = files.Where(entry => entry.Key.StartsWith(ModelRoot, StringComparison.OrdinalIgnoreCase) &&
+                fromMod(entry.Value)).ToArray();
+            foreach (var file in models.Where(entry => entry.Key.EndsWith(".x", StringComparison.OrdinalIgnoreCase)))
+            {
+                string staged = Path.Combine(media, file.Key);
+                byte[] mesh = File.ReadAllBytes(staged);
+                string problem;
+                byte[] text = ModelTranslate.XForFork(mesh, out problem);
+                if (text != null)
+                {
+                    if (!ReferenceEquals(text, mesh))
+                    {
+                        File.WriteAllBytes(staged, text);
+                        ++translated;
+                    }
+                    continue;
+                }
+                ++refused;
+                notes.Append("model: ").Append(file.Value).Append(": ").Append(problem).Append("\r\n");
+                string original = Path.Combine(stock, file.Key);
+                if (File.Exists(original)) File.Copy(original, staged, true);
+                else File.Delete(staged);
+            }
+            var stagedX = files.Keys.Where(key => key.StartsWith(ModelRoot, StringComparison.OrdinalIgnoreCase) &&
+                    key.EndsWith(".x", StringComparison.OrdinalIgnoreCase))
+                .GroupBy(key => key.Substring(0, key.Length - 2), Paths).ToDictionary(group => group.Key, group => group.First(), Paths);
+            foreach (var file in models.Where(entry => entry.Key.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase)))
+            {
+                string name = file.Key.Substring(0, file.Key.Length - 4);
+                string target;
+                if (!stagedX.TryGetValue(name, out target)) target = name + ".x";
+                string body = Paths.Equals(name, ModelRoot + @"Skinned\MaleBody") || Paths.Equals(name, ModelRoot + @"Skinned\FemaleBody")
+                    ? Path.Combine(stock, name + ".x") : null;
+                string problem;
+                byte[] text = ModelTranslate.FbxToX(File.ReadAllBytes(Path.Combine(media, file.Key)),
+                    body != null && File.Exists(body) ? File.ReadAllBytes(body) : null, out problem);
+                if (text == null)
+                {
+                    ++refused;
+                    notes.Append("model: ").Append(file.Value).Append(": ").Append(problem).Append("\r\n");
+                    continue;
+                }
+                File.WriteAllBytes(Path.Combine(media, target), text);
+                ++translated;
+            }
+            if (notes.Length != 0)
+                File.AppendAllText(log, notes.ToString());
         }
 
         private static XmlDocument LoadXml(string file, string root)
@@ -335,7 +403,7 @@ namespace PzreWorkshopBridge
             using (var values = new MemoryStream())
             using (var writer = new BinaryWriter(values, Utf8, true))
             {
-                writer.Write("wardrobe-v3");
+                writer.Write("wardrobe-v5"); // v5: every mod model through ModelTranslate (FBX, binary and commented .X)
                 writer.Write(outfits);
                 writer.Write(guids);
                 foreach (var file in files.OrderBy(entry => entry.Key, Paths))

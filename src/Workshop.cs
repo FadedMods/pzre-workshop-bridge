@@ -398,6 +398,15 @@ namespace PzreWorkshopBridge
                     mod.Status = "PZ: RE Java plugin";
                     mod.Detail = "This JAR declares an entry point for the PZ: RE Workshop runtime.";
                 }
+                else if (!IsJavaProviderId(mod.Id) && mod.JavaLoaders.Length == 0 && mod.BridgeJavaArchives.Length == 0 &&
+                    mod.LuaSources.Length > 0)
+                {
+                    // Build 42 loads no mod JAR on its own. One with no FJL, ZombieBuddy or bridge entry point
+                    // (a -javaagent patch the player installs by hand) is inert in the stock game too.
+                    mod.Status = "Lua with Java unavailable";
+                    mod.Detail = "The stock game does not load this mod's JAR without a separate Java patch. " +
+                        "Its Lua runs without it, as in a stock game where that patch is not installed.";
+                }
                 else
                 {
                     mod.Status = mod.JavaLoaders.Length == 0 ? "Needs JVM" : "Needs " + string.Join(" / ", mod.JavaLoaders);

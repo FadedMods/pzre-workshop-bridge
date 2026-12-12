@@ -10,7 +10,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <fcntl.h>
+#include <fstream>
 #include <io.h>
+#include <map>
 #include <new>
 #include <string>
 #include <string_view>
@@ -592,6 +594,130 @@ void exposeLuaTextFiles(lua_State* l, const std::filesystem::path& cacheRoot, co
         lua_setfield(l, -2, entry.name);
     }
     lua_setglobal(l, "GameFile");
+}
+
+namespace {
+std::string_view trimmed(std::string_view text)
+{
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos)
+        return {};
+    return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+}
+
+// key=value lines of a mod.info; the first value of each key, as ChooseGameInfo.readModInfo keeps it.
+std::map<std::string, std::string> readModInfoFile(const fs::path& file)
+{
+    std::map<std::string, std::string> fields;
+    std::ifstream stream(file, std::ios::binary);
+    std::string line;
+    while (std::getline(stream, line)) {
+        const auto equals = line.find('=');
+        if (equals == std::string::npos)
+            continue;
+        const auto key = lowerAscii(trimmed(std::string_view(line).substr(0, equals)));
+        if (!key.empty() && !fields.count(key))
+            fields.emplace(key, std::string(trimmed(std::string_view(line).substr(equals + 1))));
+    }
+    return fields;
+}
+
+void pushConstant(lua_State* l, const char* method, const std::string* value)
+{
+    if (value)
+        lua_pushlstring(l, value->data(), value->size());
+    else
+        lua_pushnil(l);
+    lua_pushcclosure(l, [](lua_State* state) {
+        lua_pushvalue(state, lua_upvalueindex(1));
+        return 1;
+    }, 1);
+    lua_setfield(l, -2, method);
+}
+
+int modInfoByID(lua_State* l)
+{
+    const char* id = luaL_checkstring(l, 1);
+    lua_getfield(l, lua_upvalueindex(1), id);
+    return 1;
+}
+}
+
+void exposeModInfo(lua_State* l, const Config& config)
+{
+    lua_newtable(l);
+    for (const auto& [root, id] : config.modRoots) {
+        // The version folder the profile loaded (42, 42.13 ...): a media root under this mod other than common.
+        fs::path versionDir;
+        for (const auto& media : config.mediaRoots) {
+            const auto dir = media.lexically_normal().parent_path();
+            if (dir.parent_path() == root && lowerAscii(dir.filename().u8string()) != "common")
+                versionDir = dir;
+        }
+        std::error_code error;
+        const auto info = !versionDir.empty() && fs::is_regular_file(versionDir / L"mod.info", error)
+            ? versionDir / L"mod.info" : root / L"mod.info";
+        auto fields = readModInfoFile(info);
+        const auto field = [&fields](const char* key) -> const std::string* {
+            const auto found = fields.find(key);
+            return found == fields.end() ? nullptr : &found->second;
+        };
+        // Steam Workshop items sit in content\108600\<workshop id>\mods\<folder>.
+        std::string workshop;
+        const auto item = root.parent_path().parent_path();
+        if (lowerAscii(root.parent_path().filename().u8string()) == "mods" && item.parent_path().filename() == L"108600")
+            workshop = item.filename().u8string();
+        const auto dir = root.u8string();
+        const auto version = (versionDir.empty() ? root : versionDir).u8string();
+        const auto common = (root / L"common").u8string();
+        lua_newtable(l);
+        pushConstant(l, "getId", &id);
+        pushConstant(l, "getName", field("name") ? field("name") : &id);
+        pushConstant(l, "getModVersion", field("modversion"));
+        pushConstant(l, "getDescription", field("description"));
+        pushConstant(l, "getAuthor", field("author"));
+        pushConstant(l, "getUrl", field("url"));
+        pushConstant(l, "getVersionMin", field("versionmin"));
+        pushConstant(l, "getVersionMax", field("versionmax"));
+        pushConstant(l, "getDir", &dir);
+        pushConstant(l, "getVersionDir", &version);
+        pushConstant(l, "getCommonDir", &common);
+        pushConstant(l, "getWorkshopID", workshop.empty() ? nullptr : &workshop);
+        lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 1); return 1; });
+        lua_setfield(l, -2, "isAvailable");
+        // getRequire: a fresh ArrayList of the required ids, as written in mod.info.
+        lua_newtable(l);
+        if (const auto* require = field("require")) {
+            lua_Integer index = 1;
+            std::string_view rest = *require;
+            while (!rest.empty()) {
+                const auto comma = rest.find(',');
+                const auto entry = trimmed(rest.substr(0, comma));
+                if (!entry.empty()) {
+                    lua_pushlstring(l, entry.data(), entry.size());
+                    lua_rawseti(l, -2, index++);
+                }
+                if (comma == std::string_view::npos)
+                    break;
+                rest.remove_prefix(comma + 1);
+            }
+        }
+        lua_pushcclosure(l, [](lua_State* state) {
+            pushArrayList(state);
+            const int list = lua_gettop(state);
+            const auto count = lua_rawlen(state, lua_upvalueindex(1));
+            for (lua_Integer index = 1; index <= static_cast<lua_Integer>(count); ++index) {
+                lua_rawgeti(state, lua_upvalueindex(1), index);
+                appendArrayList(state, list, -1);
+                lua_pop(state, 1);
+            }
+            return 1;
+        }, 1);
+        lua_setfield(l, -2, "getRequire");
+        lua_setfield(l, -2, id.c_str());
+    }
+    lua_pushcclosure(l, modInfoByID, 1);
+    lua_setglobal(l, "getModInfoByID");
 }
 
 void exposeLuaModStorage(lua_State* l, const fs::path& cacheRoot, const Config& config)
