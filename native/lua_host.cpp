@@ -67,6 +67,8 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <functional>
+#include <unordered_map>
 #include <cstdio>
 #include <new>
 #include <cstdlib>
@@ -936,6 +938,7 @@ public:
     {
         if (!position) {
             simulation.leave();
+            resetDerivedEvents();
             if (fiveAcLayout()) {
                 clearDryingCraftCompletions();
                 clearHandcraftCompletions();
@@ -1066,8 +1069,10 @@ public:
             dispatchRecipeCallbacks();
         if (luaActionCount && player->dead)
             advanceTimedActions(0.f, true);
-        if (previous && !previous->dead && player->dead)
+        if (previous && !previous->dead && player->dead) {
             dispatch(PlayerDeath);
+            fire("OnCharacterDeath", pushPlayerOnly);
+        }
         if (didSaveWorld(world.revision))
             dispatch(PostSave);
         worldFrameSeconds = std::isfinite(seconds) ? std::max(0.f, seconds) : 0.f;
@@ -1110,11 +1115,17 @@ public:
                 if (std::isfinite(elapsed) && elapsed > 0.f)
                     advanceTimedActions(elapsed, false);
             }
+            fireDerivedTickEvents(previous);
             dispatch(PlayerUpdate);
             dispatch(Tick);
             ++worldTicks;
         } else if (renderModUi && uiScene == UiScene::Pause) {
             dispatchKeys();
+            const auto ticks = worldTicks;
+            fire("OnTickEvenPaused", [ticks](lua_State* l) {
+                lua_pushnumber(l, static_cast<lua_Number>(ticks));
+                return 1;
+            });
         }
         if (renderModUi) {
             if (!nativeUiHooksAvailable()) {
@@ -1483,6 +1494,10 @@ public:
             }
             lua_settop(l, top);
         }
+        // GameWindow.onRender fires OnRenderTick on every frame; IngameState fires OnPostRender after the world.
+        fire("OnRenderTick", [](lua_State*) { return 0; });
+        if (uiScene != UiScene::MainMenu && player)
+            fire("OnPostRender", [](lua_State*) { return 0; });
         if (stockWidgets) {
             lua_getglobal(l, "pzre");
             lua_getfield(l, -1, "beginStockUiFrame");
@@ -2203,6 +2218,203 @@ private:
         bridge.finish(ok, label, false, &status);
         if (!ok)
             lua_pop(l, 1);
+    }
+
+    // ---- Stock events derived from what the bridge observes ----
+    // The fork runs the game natively, so nothing calls LuaEventManager.triggerEvent for these. Each one is fired
+    // where the bridge sees its cause, with the stock argument list (zombie/Lua triggers, read from
+    // projectzomboid.jar): hand item ids for the equip events, zombie health and ids between ticks for zombie
+    // create, hit and death, the player's position for OnPlayerMove, and the UI frame for the render events.
+    // A swing is seen only when it lands: OnWeaponSwing and OnWeaponSwingHitPoint fire with the hit, not on a miss.
+    using EventArguments = std::function<int(lua_State*)>;
+
+    bool listening(std::string_view name) const
+    {
+        const auto found = events.find(name);
+        return found != events.end() && !found->second.empty();
+    }
+
+    void fire(std::string_view name, const EventArguments& arguments)
+    {
+        const auto found = events.find(name);
+        if (found == events.end() || found->second.empty())
+            return;
+        const auto registered = found->second;
+        const auto revision = callbacksRevision;
+        lua_State* l = state.get();
+        for (const auto& callback : registered) {
+            if (revision != callbacksRevision && !hasCallback(name, callback))
+                continue;
+            const LuaCallbackTimingScope timing(name, callback->source);
+            begin();
+            lua_pushcfunction(l, invokeDerived);
+            lua_rawgeti(l, LUA_REGISTRYINDEX, callback->reference);
+            lua_pushlightuserdata(l, const_cast<EventArguments*>(&arguments));
+            const bool ok = lua_pcall(l, 2, 0, 0) == LUA_OK;
+            finish(ok, callback->label.c_str(), false, &callback->status);
+            if (!ok)
+                lua_pop(l, 1);
+        }
+    }
+
+    static int invokeDerived(lua_State* l)
+    {
+        const auto* arguments = static_cast<const EventArguments*>(lua_touserdata(l, 2));
+        lua_settop(l, 1);
+        lua_call(l, arguments ? (*arguments)(l) : 0, 0);
+        return 0;
+    }
+
+    struct ZombieMemo {
+        ZombieState last{};
+        bool dead = false;
+        uint64_t pass = 0;
+    };
+    std::unordered_map<uint32_t, ZombieMemo> zombieMemos;
+    bool zombieMemosPrimed = false;
+    uint64_t zombieMemoPass = 0;
+    std::optional<uint32_t> derivedHands[2];
+    double derivedSeconds = 0;
+    double lastDerivedSwing = -1;
+
+    void resetDerivedEvents()
+    {
+        zombieMemos.clear();
+        zombieMemosPrimed = false;
+        derivedHands[0].reset();
+        derivedHands[1].reset();
+        lastDerivedSwing = -1;
+    }
+
+    static int pushPlayerOnly(lua_State* l)
+    {
+        playerInstance(l);
+        return 1;
+    }
+
+    void fireDerivedTickEvents(const std::optional<PlayerState>& previous)
+    {
+        derivedSeconds += worldFrameSeconds;
+        const auto ticks = worldTicks;
+        fire("OnTickEvenPaused", [ticks](lua_State* l) {
+            lua_pushnumber(l, static_cast<lua_Number>(ticks));
+            return 1;
+        });
+        if (previous && player && (previous->x != player->x || previous->y != player->y || previous->z != player->z))
+            fire("OnPlayerMove", pushPlayerOnly);
+        for (const bool secondary : {false, true}) {
+            const uint32_t id = inventory.playerHandId(secondary);
+            auto& last = derivedHands[secondary ? 1 : 0];
+            if (last && *last != id) {
+                fire(secondary ? "OnEquipSecondary" : "OnEquipPrimary", [this, secondary](lua_State* l) {
+                    playerInstance(l);
+                    inventory.pushPlayerHand(l, secondary);
+                    return 2;
+                });
+            }
+            last = id;
+        }
+        fireDerivedZombieEvents();
+    }
+
+    void fireDerivedZombieEvents()
+    {
+        constexpr std::string_view watched[] = {"OnZombieCreate", "OnZombieDead", "OnCharacterDeath", "OnHitZombie",
+            "OnWeaponHitCharacter", "OnWeaponSwing", "OnWeaponSwingHitPoint"};
+        if (!player || std::none_of(std::begin(watched), std::end(watched), [this](std::string_view name) {
+                return listening(name);
+            })) {
+            zombieMemos.clear();
+            zombieMemosPrimed = false;
+            return;
+        }
+        struct Hit {
+            ZombieState zombie;
+            float damage;
+        };
+        std::vector<ZombieState> created, died;
+        std::vector<Hit> hits;
+        const auto within = [this](const ZombieState& zombie, float tiles) {
+            const float dx = zombie.x - player->x, dy = zombie.y - player->y;
+            return dx * dx + dy * dy <= tiles * tiles;
+        };
+        ++zombieMemoPass;
+        for (const auto& zombie : grid.zombieSnapshot()) {
+            const bool dead = zombie.dead || zombie.health <= 0.f;
+            const auto [found, inserted] = zombieMemos.try_emplace(zombie.id);
+            auto& memo = found->second;
+            if (inserted) {
+                if (zombieMemosPrimed && !dead)
+                    created.push_back(zombie);
+            } else if (!memo.dead) {
+                if (zombie.health < memo.last.health - 1e-4f && within(zombie, 20.f))
+                    hits.push_back({zombie, memo.last.health - std::max(zombie.health, 0.f)});
+                if (dead)
+                    died.push_back(zombie);
+            }
+            memo.dead = memo.dead || dead;
+            memo.last = zombie;
+            memo.pass = zombieMemoPass;
+        }
+        for (auto it = zombieMemos.begin(); it != zombieMemos.end();) {
+            // Zombies do not unload next to the player: one that vanishes there was killed and became a corpse.
+            if (it->second.pass != zombieMemoPass) {
+                if (zombieMemosPrimed && !it->second.dead && within(it->second.last, 8.f)) {
+                    hits.push_back({it->second.last, std::max(it->second.last.health, 0.f)});
+                    died.push_back(it->second.last);
+                }
+                it = zombieMemos.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        zombieMemosPrimed = true;
+
+        for (const auto& zombie : created)
+            fire("OnZombieCreate", [this, &zombie](lua_State* l) {
+                grid.pushZombie(l, zombie);
+                return 1;
+            });
+        const EventArguments playerAndWeapon = [this](lua_State* l) {
+            playerInstance(l);
+            inventory.pushPlayerHand(l, false);
+            return 2;
+        };
+        for (const auto& hit : hits) {
+            if (derivedSeconds - lastDerivedSwing > 0.4) {
+                lastDerivedSwing = derivedSeconds;
+                fire("OnWeaponSwing", playerAndWeapon);
+                fire("OnWeaponSwingHitPoint", playerAndWeapon);
+            }
+            fire("OnWeaponHitCharacter", [this, &hit](lua_State* l) {
+                playerInstance(l);
+                grid.pushZombie(l, hit.zombie);
+                inventory.pushPlayerHand(l, false);
+                lua_pushnumber(l, hit.damage);
+                return 4;
+            });
+            fire("OnHitZombie", [this, &hit](lua_State* l) {
+                grid.pushZombie(l, hit.zombie);
+                playerInstance(l);
+                if (lua_getglobal(l, "BodyPartType") == LUA_TTABLE) {
+                    lua_getfield(l, -1, "Torso_Upper");
+                    lua_remove(l, -2);
+                } else {
+                    lua_pop(l, 1);
+                    lua_pushnil(l);
+                }
+                inventory.pushPlayerHand(l, false);
+                return 4;
+            });
+        }
+        for (const auto& zombie : died) {
+            const EventArguments pushZombie = [this, &zombie](lua_State* l) {
+                grid.pushZombie(l, zombie);
+                return 1;
+            };
+            fire("OnZombieDead", pushZombie);
+            fire("OnCharacterDeath", pushZombie);
+        }
     }
 
     void dispatchZombieUpdates(const std::vector<ZombieUpdateBatch>& batches)

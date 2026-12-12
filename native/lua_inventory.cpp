@@ -1995,6 +1995,11 @@ void LuaInventory::pushPlayerInventory(lua_State* l) const
     pushHandle(l, containerClass, generation, 0);
 }
 
+uint32_t LuaInventory::playerHandId(bool secondary) const noexcept
+{
+    return image ? nativePlayerHand(image, secondary) : 0;
+}
+
 void LuaInventory::pushPlayerHand(lua_State* l, bool secondary) const
 {
     pushItemById(l, nativePlayerHand(image, secondary));

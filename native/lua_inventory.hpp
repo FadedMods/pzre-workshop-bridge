@@ -131,6 +131,8 @@ public:
     void* gameContext() const noexcept { return context; }
     void pushPlayerInventory(lua_State* l) const;
     void pushPlayerHand(lua_State* l, bool secondary) const;
+    // The item id in a player hand, 0 when empty (for the stock equip events).
+    uint32_t playerHandId(bool secondary) const noexcept;
     void pushPlayerWorn(lua_State* l) const;
     int changePlayerEquipment(lua_State* l, PlayerEquipment slot) const;
     int changePlayerAttachment(lua_State* l, bool remove) const;
