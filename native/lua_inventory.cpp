@@ -2057,6 +2057,35 @@ int LuaInventory::removePlayerHeldItem(lua_State* l) const
     return 1;
 }
 
+std::vector<LuaInventory::FilledContainer> LuaInventory::takeFilledContainers(std::optional<size_t>& seen) const
+{
+    // world_containers (pz_item.odin Containers): kind at +0, square at +0xf0; Container_Kind.Object is 2.
+    constexpr uint8_t objectKind = 2;
+    std::vector<FilledContainer> filled;
+    if (!image || !eightELayout())
+        return filled;
+    const auto kinds = read<Array>(image + eightEContainers);
+    if (!kinds || kinds->size < 0)
+        return filled;
+    const auto count = static_cast<size_t>(kinds->size);
+    if (!seen || count < *seen) {
+        seen = count;
+        return filled;
+    }
+    for (size_t row = *seen; row < count; ++row) {
+        const auto kind = entry<uint8_t>(image, eightEContainers, row);
+        const auto square = entry<std::array<int32_t, 3>>(image, eightEContainers + 0xf0, row);
+        if (!kind || *kind != objectKind || !square)
+            continue;
+        const auto id = static_cast<uint32_t>(row + 1);
+        const auto type = nativeContainerType(image, id);
+        if (!type.empty())
+            filled.push_back({id, (*square)[0], (*square)[1], (*square)[2], std::string(type)});
+    }
+    seen = count;
+    return filled;
+}
+
 void LuaInventory::pushContainerById(lua_State* l, uint32_t id) const
 {
     if (!nativeInventoryContainer(image, id)) {

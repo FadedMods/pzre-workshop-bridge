@@ -1,4 +1,7 @@
 #pragma once
+#include <optional>
+#include <string>
+#include <vector>
 
 #include "runtime.hpp"
 #include <array>
@@ -133,6 +136,17 @@ public:
     void pushPlayerHand(lua_State* l, bool secondary) const;
     // The item id in a player hand, 0 when empty (for the stock equip events).
     uint32_t playerHandId(bool secondary) const noexcept;
+    // Furniture containers the fork has made since `seen` container rows (8e26fe268). The fork makes one and rolls
+    // its loot together, the first time it is explored (container_explore, loot_fill), so each is a filled
+    // container. The first call only records the count: containers already in a loaded save were filled before.
+    struct FilledContainer {
+        uint32_t id;
+        int32_t x, y, z;
+        std::string type;
+    };
+    std::vector<FilledContainer> takeFilledContainers(std::optional<size_t>& seen) const;
+    // A world container by id, as the stock event passes it (nil when it is gone).
+    void pushFilledContainer(lua_State* l, uint32_t id) const { pushContainerById(l, id); }
     void pushPlayerWorn(lua_State* l) const;
     int changePlayerEquipment(lua_State* l, PlayerEquipment slot) const;
     int changePlayerAttachment(lua_State* l, bool remove) const;

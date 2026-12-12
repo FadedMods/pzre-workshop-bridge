@@ -2274,6 +2274,7 @@ private:
     bool zombieMemosPrimed = false;
     uint64_t zombieMemoPass = 0;
     std::optional<uint32_t> derivedHands[2];
+    std::optional<size_t> containerRowsSeen;
     double derivedSeconds = 0;
     double lastDerivedSwing = -1;
 
@@ -2284,6 +2285,7 @@ private:
         derivedHands[0].reset();
         derivedHands[1].reset();
         lastDerivedSwing = -1;
+        containerRowsSeen.reset();
     }
 
     static int pushPlayerOnly(lua_State* l)
@@ -2313,6 +2315,18 @@ private:
                 });
             }
             last = id;
+        }
+        // ItemPickerJava.fillContainerInternal: (room name or "all", container type, container).
+        for (const auto& container : inventory.takeFilledContainers(containerRowsSeen)) {
+            std::string room = grid.roomNameAt(container.x, container.y, container.z);
+            if (room.empty())
+                room = "all";
+            fire("OnFillContainer", [this, &room, &container](lua_State* l) {
+                lua_pushlstring(l, room.data(), room.size());
+                lua_pushlstring(l, container.type.data(), container.type.size());
+                inventory.pushFilledContainer(l, container.id);
+                return 3;
+            });
         }
         fireDerivedZombieEvents();
     }

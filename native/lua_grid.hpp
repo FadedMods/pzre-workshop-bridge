@@ -28,6 +28,8 @@ public:
     const ZombieState* findUpdatedZombie(uint32_t id, const void* collection);
     const ZombieState* zombieArgument(lua_State* l, int index);
     void pushZombie(lua_State* l, const ZombieState& zombie) const;
+    // The name of the room holding a square, "" outside rooms or without town reads.
+    std::string roomNameAt(int x, int y, int z) const;
     void pushCell(lua_State* l) const;
     void pushLocalPlayer(lua_State* l) const { localPlayer(l); }
     void pushPlayerVehicle(lua_State* l) const;

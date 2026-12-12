@@ -933,6 +933,15 @@ int LuaGrid::locationDefinition(lua_State* l)
     return 1;
 }
 
+std::string LuaGrid::roomNameAt(int x, int y, int z) const
+{
+    if (!townGridReadsAvailable() || !tileImage())
+        return {};
+    const auto id = de755TileRoom(tileImage(), x, y, z, context);
+    const auto room = id ? de755Room(tileImage(), *id) : std::nullopt;
+    return room ? std::string(room->name) : std::string{};
+}
+
 int LuaGrid::roomName(lua_State* l)
 {
     const auto& world = api(l);
