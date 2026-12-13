@@ -641,22 +641,100 @@ int modInfoByID(lua_State* l)
     lua_getfield(l, lua_upvalueindex(1), id);
     return 1;
 }
+
+// Keep the authorized paths separate from the mod-info tables that scripts can edit.
+struct ModFiles {
+    fs::path root;
+    fs::path version;
+};
+using ModFileIndex = std::map<std::string, ModFiles, std::less<>>;
+
+int getModFileReader(lua_State* l)
+{
+    const auto& files = *static_cast<const ModFileIndex*>(lua_touserdata(l, lua_upvalueindex(1)));
+    size_t idSize = 0, pathSize = 0;
+    const auto* id = lua_tolstring(l, 1, &idSize);
+    const auto* path = lua_tolstring(l, 2, &pathSize);
+    if (!id || !path || !pathSize) {
+        lua_pushnil(l);
+        return 1;
+    }
+    const std::string_view requested(id, idSize);
+    auto mod = files.find(requested);
+    // A number of mods use their lower-case storage id for bundled reads.
+    // Exact ids win. Never guess between two active ids that differ only in case.
+    if (mod == files.end()) {
+        const auto folded = lowerAscii(requested);
+        for (auto it = files.begin(); it != files.end(); ++it) {
+            if (lowerAscii(it->first) != folded)
+                continue;
+            if (mod != files.end()) {
+                lua_pushnil(l);
+                return 1;
+            }
+            mod = it;
+        }
+    }
+    // Both Build 42.23 overloads are read-only, including the legacy three-argument form.
+    if (mod != files.end()) {
+        try {
+            const auto& entry = mod->second;
+            const std::string_view name(path, pathSize);
+            const auto relative = fs::u8path(name);
+            for (const auto& part : relative)
+                if (reservedFileName(lowerAscii(part.u8string()))) {
+                    lua_pushnil(l);
+                    return 1;
+                }
+            if (cacheDirectory(entry.root, false)) {
+                for (const auto& layer : {entry.version, entry.root / L"common"}) {
+                    if (layer.empty())
+                        continue;
+                    auto file = cachePath(layer, name, false);
+                    if (file.empty())
+                        continue;
+                    openTextFileAt<false>(l, std::move(file));
+                    if (!lua_isnil(l, -1))
+                        return 1;
+                    lua_pop(l, 1);
+                }
+            }
+        } catch (const std::exception&) {
+            // Invalid filesystem encodings and unavailable paths are missing resources.
+        }
+    }
+    lua_pushnil(l);
+    return 1;
+}
 }
 
 void exposeModInfo(lua_State* l, const Config& config)
 {
+    luaL_newmetatable(l, "pzre.ModFileIndex");
+    lua_pushcfunction(l, destroyResource<ModFileIndex>);
+    lua_setfield(l, -2, "__gc");
+    lua_pop(l, 1);
+    auto& files = *new (lua_newuserdatauv(l, sizeof(ModFileIndex), 0)) ModFileIndex;
+    luaL_setmetatable(l, "pzre.ModFileIndex");
     lua_newtable(l);
     for (const auto& [root, id] : config.modRoots) {
-        // The version folder the profile loaded (42, 42.13 ...): a media root under this mod other than common.
+        // Older profiles only recorded media roots.
         fs::path versionDir;
-        for (const auto& media : config.mediaRoots) {
-            const auto dir = media.lexically_normal().parent_path();
-            if (dir.parent_path() == root && lowerAscii(dir.filename().u8string()) != "common")
-                versionDir = dir;
+        if (const auto selected = config.modVersions.find(id); selected != config.modVersions.end())
+            versionDir = root / fs::u8path(selected->second);
+        else {
+            for (const auto& media : config.mediaRoots) {
+                const auto dir = media.lexically_normal().parent_path();
+                if (dir.parent_path() == root && lowerAscii(dir.filename().u8string()) != "common")
+                    versionDir = dir;
+            }
         }
+        if (std::find(config.activeMods.begin(), config.activeMods.end(), id) != config.activeMods.end())
+            files.emplace(id, ModFiles{root, versionDir});
         std::error_code error;
         const auto info = !versionDir.empty() && fs::is_regular_file(versionDir / L"mod.info", error)
-            ? versionDir / L"mod.info" : root / L"mod.info";
+            ? versionDir / L"mod.info" : fs::is_regular_file(root / L"common" / L"mod.info", error)
+            ? root / L"common" / L"mod.info" : root / L"mod.info";
         auto fields = readModInfoFile(info);
         const auto field = [&fields](const char* key) -> const std::string* {
             const auto found = fields.find(key);
@@ -718,6 +796,8 @@ void exposeModInfo(lua_State* l, const Config& config)
     }
     lua_pushcclosure(l, modInfoByID, 1);
     lua_setglobal(l, "getModInfoByID");
+    lua_pushcclosure(l, getModFileReader, 1);
+    lua_setglobal(l, "getModFileReader");
 }
 
 void exposeLuaModStorage(lua_State* l, const fs::path& cacheRoot, const Config& config)

@@ -329,7 +329,7 @@ void publishJavaPlayer(const unsigned char* image, const PlayerState& player) no
     auto* java = vm.load(std::memory_order_acquire);
     if (!java)
         return;
-    const auto localPlayer = eightELayout() ? eightEPlayerRva : f95Layout() ? f95PlayerRva :
+    const auto localPlayer = eightELayout() ? familyPlayerRva.current() : f95Layout() ? f95PlayerRva :
         fiveAcLayout() ? fiveAcPlayerRva : deb8Layout() ? deb8PlayerRva : ef4PlayerRva;
     const auto* local = image + localPlayer;
     const float directionX = read<float>(local + forward);

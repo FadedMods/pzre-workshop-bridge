@@ -27,6 +27,7 @@ char inventoryContainerSize;
 char sidebarSize;
 char moodleSize;
 char inventoryFont;
+char gamepadPreset;
 char singleContextMenu;
 char selectingAll;
 
@@ -866,6 +867,8 @@ void addVersion(lua_State* l, const std::string& full)
     addConstantMethod(l, "getVersionNumber");
     lua_pushlstring(l, full.data(), full.size());
     addConstantMethod(l, "getVersion");
+    lua_pushliteral(l, "PZ:RE");
+    addConstantMethod(l, "getBulletVersion");
     lua_pushlstring(l, full.data(), full.size());
     addConstantMethod(l, "getGameAndBuildVersion");
     lua_newtable(l);
@@ -990,6 +993,17 @@ void exposeCore(lua_State* l, const std::string& stockVersion)
     lua_pushliteral(l, "Small");
     lua_rawsetp(l, LUA_REGISTRYINDEX, &inventoryFont);
     const luaL_Reg methods[] = {
+        {"getOptionGamepadBindingPreset", [](lua_State* current) {
+            lua_rawgetp(current, LUA_REGISTRYINDEX, &gamepadPreset);
+            if (lua_isnil(current, -1)) lua_pushliteral(current, "Default");
+            return 1;
+        }},
+        {"setOptionGamepadBindingPreset", [](lua_State* current) {
+            luaL_checkstring(current, 2);
+            lua_pushvalue(current, 2);
+            lua_rawsetp(current, LUA_REGISTRYINDEX, &gamepadPreset);
+            return 0;
+        }},
         {"getScreenWidth", screenSize<true>}, {"getScreenHeight", screenSize<false>},
         {"getOptionControllerButtonStyleString", [](lua_State* current) { lua_pushliteral(current, "XBOX"); return 1; }},
         {"getOptionTimedActionGameSpeedReset", getTimedActionSpeedReset},

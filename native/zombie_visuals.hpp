@@ -23,6 +23,7 @@ struct ZombieWardrobe {
     std::array<float, 3> hairTint{};
     uint64_t revision = 0;
     std::vector<ZombieGarment> modeledOverlays;
+    int64_t beard = -1;
 };
 
 bool nativeZombieAppearanceAvailable() noexcept;
@@ -33,6 +34,8 @@ bool deb8ZombieIsSkeleton(const ZombieState& zombie) noexcept;
 std::optional<uint16_t> deb8ZombieSkin(const ZombieState& zombie) noexcept;
 std::optional<ZombieWardrobe> deb8ZombieWardrobe(const ZombieState& zombie);
 std::string_view deb8ZombieHairName(int64_t hair) noexcept;
+std::optional<int64_t> workshopGroomingStyle(std::string_view name, bool female, bool beard) noexcept;
+std::optional<uint16_t> workshopHumanSkin(std::string_view name, void* context) noexcept;
 bool deb8WardrobeItemReady(int16_t item, std::string_view name) noexcept;
 bool queueDeb8ZombieLook(const ZombieState& zombie, std::optional<uint16_t> overrideTexture,
     std::optional<ZombieWardrobe> wardrobe);

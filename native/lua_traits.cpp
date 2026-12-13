@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <fstream>
 
 namespace pzre {
 namespace {
@@ -21,7 +22,7 @@ constexpr uintptr_t traitDefinitionSlice = 0x2c550e8;
 constexpr uintptr_t fiveAcTraitDefinitionSlice = 0xf43000;
 constexpr uintptr_t f95TraitDefinitionSlice = 0x11a87d8;
 constexpr uintptr_t f95PlayerTraitMask = 0xba6a38;
-constexpr uintptr_t eightETraitDefinitionSlice = 0x2f5cd30;
+constexpr FamilyRva familyTraitDefinitionSlice{0x2f5cd30, 0x2c7b5f0};
 
 using TraitMask = std::array<uint64_t, 4>;
 constexpr size_t maxTraits = sizeof(TraitMask) * 8;
@@ -57,7 +58,7 @@ Slice<TraitDefinition> definitions(const unsigned char* image) noexcept
     if (!image)
         return {};
     Slice<TraitDefinition> list{};
-    const auto offset = eightELayout() ? eightETraitDefinitionSlice : f95Layout() ? f95TraitDefinitionSlice :
+    const auto offset = eightELayout() ? familyTraitDefinitionSlice.current() : f95Layout() ? f95TraitDefinitionSlice :
         fiveAcLayout() ? fiveAcTraitDefinitionSlice : traitDefinitionSlice;
     const auto* address = image + offset;
     if (!readable(address, sizeof list))
@@ -72,7 +73,7 @@ Slice<TraitDefinition> definitions(const unsigned char* image) noexcept
 uintptr_t activeTraitOffset() noexcept
 {
     if (eightELayout())
-        return eightEPlayerRva + playerTraitMask;
+        return familyPlayerRva.current() + playerTraitMask;
     if (f95Layout())
         return f95PlayerTraitMask;
     return (fiveAcLayout() ? fiveAcPlayerRva : deb8PlayerRva) + playerTraitMask;
@@ -94,6 +95,9 @@ bool hasBit(const TraitMask& mask, size_t index) noexcept
 
 const TraitDefinition* findDefinition(const Slice<TraitDefinition>& list, std::string_view id) noexcept
 {
+    // Stock registers these two with spaces. The fork bakes them with underscores.
+    if (id == "base:very underweight") id = "base:very_underweight";
+    if (id == "base:out of shape") id = "base:out_of_shape";
     for (int64_t i = 0; i < list.size; ++i) {
         const auto key = nativeString(list.data[i].key);
         if (key == id || (id.substr(0, 5) == "base:" && key == id.substr(5)))
@@ -171,6 +175,73 @@ int getDefinition(lua_State* l)
     }
     return 1;
 }
+}
+
+void LuaTraits::loadProfessions(const std::filesystem::path& file)
+{
+    professions.clear();
+    professionRecipes.clear();
+    traitRecipes.clear();
+    std::ifstream input(file);
+    std::string line;
+    while (std::getline(input, line)) {
+        const bool occupation = line.compare(0, 11, "profession ") == 0;
+        if (!occupation && line.compare(0, 6, "trait ") != 0) continue;
+        const size_t begin = occupation ? 11 : 6;
+        const auto end = line.find(' ', begin);
+        if (end == std::string::npos || end == begin || (occupation && professions.size() == 256)) {
+            if (occupation) {
+                professions.clear();
+                break;
+            }
+            continue;
+        }
+        const auto key = line.substr(begin, end - begin);
+        if (occupation) professions.push_back(key);
+        // The last token before the translated label is the recipe list.
+        const auto label = line.find(" | ", end);
+        if (label == std::string::npos) continue;
+        const auto start = line.rfind(' ', label - 1) + 1;
+        if (start > end && start < label && line[start] != '-')
+            (occupation ? professionRecipes : traitRecipes)[key] = line.substr(start, label - start);
+    }
+}
+
+int LuaTraits::pushSkillRecipes(lua_State* l) const
+{
+    lua_newtable(l);
+    if (!image || !eightELayout()) return 1;
+    int index = 0;
+    const auto append = [&](const auto& lookup, std::string_view name) {
+        if (const auto it = lookup.find(name); it != lookup.end()) {
+            lua_pushstring(l, it->second.c_str());
+            lua_rawseti(l, -2, ++index);
+        }
+    };
+    const auto* slot = image + activeTraitOffset() + sizeof(TraitMask);
+    if (readable(slot, 1) && *slot < professions.size())
+        append(professionRecipes, professions[*slot]);
+    const auto list = definitions(image);
+    const auto mask = activeTraits(image);
+    for (int64_t i = 0; i < list.size; ++i)
+        if (hasBit(mask, static_cast<size_t>(i)))
+            append(traitRecipes, nativeString(list.data[i].key));
+    return 1;
+}
+
+int LuaTraits::pushProfessionId(lua_State* l) const
+{
+    // December Skills.profession is the u8 immediately after Skills.traits.
+    // The fork assigns indices in data/skills/skills.txt order.
+    if (image && eightELayout()) {
+        const auto* slot = image + activeTraitOffset() + sizeof(TraitMask);
+        if (readable(slot, 1) && *slot < professions.size()) {
+            lua_pushstring(l, professions[*slot].c_str());
+            return 1;
+        }
+    }
+    lua_pushnil(l);
+    return 1;
 }
 
 void LuaTraits::expose(lua_State* l)

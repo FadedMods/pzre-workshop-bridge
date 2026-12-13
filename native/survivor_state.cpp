@@ -34,16 +34,16 @@ constexpr size_t partStride = 0x6c;
 constexpr size_t perkCount = 55;
 constexpr uintptr_t levelThresholdRva = 0x53b1d0;
 constexpr uintptr_t awardXpRva = 0x53d830;
-constexpr uintptr_t eightEAwardXpRva = 0x719490;
-constexpr uintptr_t eightESkillDefinitionsRva = 0x2f59b58;
-constexpr uintptr_t eightESkillPhysicalTraitsRva = 0x716b10;
+constexpr FamilyRva familyAwardXpRva{0x719490, 0xfbba0};
+constexpr FamilyRva familySkillDefinitionsRva{0x2f59b58, 0x2c78418};
+constexpr FamilyRva familySkillPhysicalTraitsRva{0x716b10, 0xf9220};
 constexpr size_t eightESkillDefinitionSize = 0xe8;
 constexpr int skillMaxLevel = 20;
 constexpr uintptr_t ef4MoodleLevelRva = 0x1f12e0;
 constexpr uintptr_t deb8MoodleLevelRva = 0x684190;
 constexpr uintptr_t fiveAcMoodleLevelRva = 0x91a10;
 constexpr uintptr_t f95MoodleLevelRva = 0x2d4d20;
-constexpr uintptr_t eightEMoodleLevelRva = 0x3c7400;
+constexpr FamilyRva familyMoodleLevelRva{0x3c7400, 0x6681f0};
 
 // Order matches NativeCharacterVitals.Stat. These are native-scale fields.
 constexpr size_t liveStatOffsets[]{
@@ -137,7 +137,7 @@ CharacterFrame character(jlong world, jlong id, bool writable = false) noexcept
         static_cast<uint64_t>(world) != localFrame.revision || worldSaveState().revision != localFrame.revision ||
         (writable && !localFrame.writable))
         return {};
-    const auto player = eightELayout() ? eightEPlayerRva : fiveAcLayout() ? fiveAcPlayerRva : deb8PlayerRva;
+    const auto player = eightELayout() ? familyPlayerRva.current() : fiveAcLayout() ? fiveAcPlayerRva : deb8PlayerRva;
     return {localFrame.image, const_cast<unsigned char*>(localFrame.image + player), localFrame.context};
 }
 
@@ -236,7 +236,7 @@ jfloat JNICALL skillXp(JNIEnv* env, jclass, jlong world, jlong id, jstring name)
 
 int64_t eightELevelThreshold(const unsigned char* image, uint8_t id, int level) noexcept
 {
-    const auto* definition = image + eightESkillDefinitionsRva + id * eightESkillDefinitionSize;
+    const auto* definition = image + familySkillDefinitionsRva.current() + id * eightESkillDefinitionSize;
     int64_t xp = 0;
     for (int index = 0; index < std::clamp(level, 0, skillMaxLevel); ++index) {
         const auto cost = read<int64_t>(definition + index * sizeof(int64_t));
@@ -270,7 +270,7 @@ jboolean JNICALL setSkillLevel(JNIEnv* env, jclass, jlong world, jlong id, jstri
     skills[levelOffset + index] = static_cast<uint8_t>(level);
     if (eightE) {
         using PhysicalTraits = void (*)(unsigned char*, unsigned, void*);
-        reinterpret_cast<PhysicalTraits>(owner.image + eightESkillPhysicalTraitsRva)(owner.body,
+        reinterpret_cast<PhysicalTraits>(owner.image + familySkillPhysicalTraitsRva.current())(owner.body,
             0x100u | index, owner.context);
         const auto version = read<uint32_t>(skills + skillVersionOffset) + 1u;
         std::memcpy(skills + skillVersionOffset, &version, sizeof(version));
@@ -309,7 +309,7 @@ int readNativeMoodleLevel(const unsigned char* image, const unsigned char* actor
         return 0;
     if (index == nativeDeathMoodle)
         return actor[ef4PlayerDeadOffset] ? 4 : 0;
-    const auto rva = eightELayout() ? eightEMoodleLevelRva : f95Layout() ? f95MoodleLevelRva : fiveAcLayout() ? fiveAcMoodleLevelRva :
+    const auto rva = eightELayout() ? familyMoodleLevelRva.current() : f95Layout() ? f95MoodleLevelRva : fiveAcLayout() ? fiveAcMoodleLevelRva :
         deb8Layout() ? deb8MoodleLevelRva : ef4Layout() ? ef4MoodleLevelRva : 0;
     if (!rva)
         return 0;
@@ -335,11 +335,11 @@ std::optional<int64_t> readEightESkillXp(const unsigned char* actor, uint8_t id)
 bool awardEightESkillXp(const unsigned char* image, unsigned char* actor, void* context,
     uint8_t id, float xp, bool multiplier) noexcept
 {
-    if (!eightELayout() || !image || actor != image + eightEPlayerRva || !context || !id || id >= perkCount ||
+    if (!eightELayout() || !image || actor != image + familyPlayerRva.current() || !context || !id || id >= perkCount ||
         networkRole() != NetworkRole::Standalone || !std::isfinite(xp) || std::abs(xp) >= static_cast<float>(INT32_MAX))
         return false;
     using Award = void (*)(unsigned char*, unsigned, float, bool, void*);
-    reinterpret_cast<Award>(image + eightEAwardXpRva)(actor, 0x100u | id, xp, multiplier, context);
+    reinterpret_cast<Award>(image + familyAwardXpRva.current())(actor, 0x100u | id, xp, multiplier, context);
     return true;
 }
 
@@ -355,6 +355,21 @@ bool writeNativeCharacterStat(unsigned char* actor, int field, float value) noex
     if (!actor || !offset || field == temperatureStat || !std::isfinite(value))
         return false;
     std::memcpy(actor + offset, &value, sizeof(value));
+    return true;
+}
+
+// On the 8e/d4 layout Stats.smoke_time immediately follows Stats.nicotine.
+// It isn't a CharacterStat and must not renumber the Java stat ordinals.
+float nativeSmokeTime(const unsigned char* actor) noexcept
+{
+    return eightELayout() && actor ? read<float>(actor + statOffset(11) + sizeof(float))
+        : std::numeric_limits<float>::quiet_NaN();
+}
+
+bool setNativeSmokeTime(unsigned char* actor, float value) noexcept
+{
+    if (!eightELayout() || !actor || !std::isfinite(value) || value < 0 || value > 10) return false;
+    std::memcpy(actor + statOffset(11) + sizeof(float), &value, sizeof(value));
     return true;
 }
 

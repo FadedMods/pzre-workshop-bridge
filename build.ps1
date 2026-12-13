@@ -1,5 +1,5 @@
 param([string]$JavaHome, [string]$CMakePath, [string]$FjlAgentJar, [string]$OutputPath, [string]$StockGameJar,
-    [string]$SourceLinkedWorkshop)
+    [string]$SourceLinkedWorkshop, [switch]$CleanNative)
 
 $ErrorActionPreference = 'Stop'
 $linkedReceipt = $null
@@ -71,7 +71,10 @@ $animationClasses = Join-Path $PSScriptRoot '.work\animation-import-classes'
 $animationJar = Join-Path $PSScriptRoot '.work\animation-import.jar'
 & $CMakePath -S $native -B $nativeBuild -G 'Visual Studio 17 2022' -A x64 "-DPZRE_JDK=$JavaHome" -DCMAKE_SUPPRESS_REGENERATION=ON
 if ($LASTEXITCODE -ne 0) { throw 'Could not configure the native runtime.' }
-& $CMakePath --build $nativeBuild --config Release --parallel 1 -- /nodeReuse:false
+# Use a complete rebuild for releases and after shared native layout changes.
+$nativeFlags = @()
+if ($CleanNative) { $nativeFlags += '--clean-first' }
+& $CMakePath --build $nativeBuild --config Release --parallel 1 @nativeFlags -- /nodeReuse:false
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile the native runtime.' }
 if ($linkedReceipt -and (Get-FileHash -LiteralPath $nativeRuntime -Algorithm SHA256).Hash -ne $linkedRuntimeHash) {
     throw 'The compiled Workshop runtime differs from the DLL staged with the source-linked executable.'

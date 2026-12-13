@@ -21,6 +21,25 @@ end
 
 
 ALPHA = r"""
+local nested = assert(require("StorageNested"))
+assert(nested == require("Extra/StorageNested") and nested == require("Lib/Extra/StorageNested"))
+assert(pzreNestedLoads == 1)
+assert(not pcall(require, "DuplicateStorageModule"))
+assert(not pcall(require, "../StorageBeta"))
+local function bundled(id, path, wanted, ...)
+    local stream = assert(getModFileReader(id, path, ...), path)
+    assert(stream:readLine() == wanted and stream:readLine() == nil, wanted)
+    stream:close()
+end
+bundled("StorageAlpha", "catalog/override.dat", "version")
+bundled("storagealpha", "catalog\\common.dat", "common", false)
+bundled("StorageBeta", "shared.dat", "dependency", true)
+assert(getModFileReader("StorageAlpha", "catalog/absent.dat", true) == nil)
+assert(getModFileReader("StorageAlpha", "../outside.dat") == nil)
+assert(getModFileReader("StorageAlpha", "catalog/../../outside.dat") == nil)
+assert(getModFileReader("StorageAlpha", "NUL.dat") == nil)
+assert(getModFileReader("Unknown", "catalog/common.dat") == nil)
+assert(getModFileReader("StorageAlpha", "C:/outside.dat") == nil)
 local storage = getModStorage()
 assert(getModStorage("OldStorageAlpha"):exists("preferences/renamed.ini"))
 assert(storage:exists("preferences/legacy.ini"))
@@ -66,10 +85,26 @@ def verify(args, work):
     for name, script, fields in (("StorageAlpha", ALPHA, "require=StorageBeta\nrenamedFromId=OldStorageAlpha\n"),
                                  ("StorageBeta", BETA, "")):
         root = local / name / "42"
-        scripts = root / "media/lua/shared"
+        root.mkdir(parents=True)
+        scripts = (root if name == "StorageAlpha" else root.parent / "common") / "media/lua/shared"
         scripts.mkdir(parents=True)
         (root / "mod.info").write_text(f"id={name}\n" + fields, encoding="ascii")
         (scripts / (name + ".lua")).write_text(script.replace("preferences", preference_folder), encoding="ascii")
+
+    alpha = local / "StorageAlpha"
+    scripts = alpha / "42/media/lua/shared"
+    (scripts / "Lib/Extra").mkdir(parents=True)
+    (scripts / "Lib/Extra/StorageNested.lua").write_text(
+        "pzreNestedLoads = (pzreNestedLoads or 0) + 1\nreturn {}\n", encoding="ascii")
+    for folder in ("Lib", "Lib/Extra"):
+        (scripts / folder / "DuplicateStorageModule.lua").write_text("return true\n", encoding="ascii")
+    for branch, name, value in (("common", "override", "wrong"), ("42", "override", "version"),
+                                ("common", "common", "common"), ("43", "override", "future")):
+        folder = alpha / branch / "catalog"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / (name + ".dat")).write_text(value + "\n", encoding="ascii")
+    (alpha / "outside.dat").write_text("not bundled\n", encoding="ascii")
+    (local / "StorageBeta/42/shared.dat").write_text("dependency\n", encoding="ascii")
 
     outsider = work / "UnownedStorageProbe.lua"
     outsider.write_text('assert(not pcall(getModStorage))\nassert(not pcall(getModStorage, "StorageAlpha"))\n',
@@ -107,6 +142,7 @@ def verify(args, work):
         report = (runtime / "loaded.tsv").read_text(encoding="utf-8", errors="replace")
         assert all(f"{name}.lua\tok" in report for name in ("StorageAlpha", "StorageBeta", "UnownedStorageProbe")), report
         assert f"mod storage {phase}" in process.stdout + process.stderr
+        assert all(not (alpha / branch / "catalog/absent.dat").exists() for branch in ("42", "common"))
         file = runtime / "mod_storage/storagealpha" / preference_folder / "value.txt"
         if phase == "created":
             assert file.read_text(encoding="ascii") == "initial\nappended\n"

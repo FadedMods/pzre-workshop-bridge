@@ -27,8 +27,8 @@ constexpr uintptr_t fiveAcMoveItemRva = 0x5b3480;
 constexpr uintptr_t fiveAcDeleteItemRva = 0x5b3890;
 constexpr uintptr_t f95MoveItemRva = 0x360750;
 constexpr uintptr_t f95DeleteItemRva = 0x3613e0;
-constexpr uintptr_t eightEMoveItemRva = 0x65bc70;
-constexpr uintptr_t eightEDeleteItemRva = 0x65c080;
+constexpr FamilyRva familyMoveItemRva{0x65bc70, 0x2f4fb0};
+constexpr FamilyRva familyDeleteItemRva{0x65c080, 0x2f53c0};
 constexpr uintptr_t itemWeightRva = 0x5a3960;
 constexpr uintptr_t containerWeightRva = 0x5a51c0;
 constexpr uintptr_t containerCapacitiesRva = 0x290ba00;
@@ -61,18 +61,18 @@ constexpr uintptr_t f95ResolveAttachmentRva = 0x345970;
 constexpr uintptr_t f95EquipModeRva = 0x48e330;
 constexpr uintptr_t f95EquipItemRva = 0x492c30;
 constexpr uintptr_t f95QueueEquipRva = 0x612f90;
-constexpr uintptr_t eightEItemDefinitionsRva = 0x2c2cb20;
-constexpr uintptr_t eightEHotbarSlotsRva = 0x2c2c978;
-constexpr uintptr_t eightEAttachmentSpecsRva = 0x2c2ca10;
-constexpr uintptr_t eightEAttachableRva = 0x6413e0;
-constexpr uintptr_t eightEResolveAttachmentRva = 0x640680;
-constexpr uintptr_t eightEEquipModeRva = 0x320850;
-constexpr uintptr_t eightEEquipItemRva = 0x3232c0;
-constexpr uintptr_t eightEQueueEquipRva = 0x4b35b0;
+constexpr FamilyRva familyItemDefinitionsRva{0x2c2cb20, 0x294b3e0};
+constexpr FamilyRva familyHotbarSlotsRva{0x2c2c978, 0x294b238};
+constexpr FamilyRva familyAttachmentSpecsRva{0x2c2ca10, 0x294b2d0};
+constexpr FamilyRva familyAttachableRva{0x6413e0, 0x2da720};
+constexpr FamilyRva familyResolveAttachmentRva{0x640680, 0x2d99c0};
+constexpr FamilyRva familyEquipModeRva{0x320850, 0x3ad550};
+constexpr FamilyRva familyEquipItemRva{0x3232c0, 0x3affc0};
+constexpr FamilyRva familyQueueEquipRva{0x4b35b0, 0x21d9c0};
 constexpr uintptr_t f95RefreshHotbarRva = 0x3476e0;
 constexpr uintptr_t f95RefreshCarryRva = 0x2eb8c0;
-constexpr uintptr_t eightERefreshHotbarRva = 0x6423f0;
-constexpr uintptr_t eightERefreshCarryRva = 0x3ddfa0;
+constexpr FamilyRva familyRefreshHotbarRva{0x6423f0, 0x2db730};
+constexpr FamilyRva familyRefreshCarryRva{0x3ddfa0, 0x67ed90};
 constexpr size_t inventoryOffset = 0x58;
 constexpr size_t primaryHandOffset = 0x5c;
 constexpr size_t wornOffset = 0x64;
@@ -321,18 +321,18 @@ std::string_view attachmentLocation(const Frame& frame, uint8_t slot, uint32_t i
     const bool eightE = eightELayout();
     const bool current = f95Layout();
     const auto index = itemDefinition(frame, item);
-    const auto definitions = eightE ? eightEItemDefinitionsRva : current ? f95ItemDefinitionsRva : itemDefinitionsRva;
+    const auto definitions = eightE ? familyItemDefinitionsRva.current() : current ? f95ItemDefinitionsRva : itemDefinitionsRva;
     const auto* definition = index ? row(frame.image, definitions, *index, itemDefinitionStride) : nullptr;
     if (!definition || !slot)
         return {};
     const auto id = read<uint16_t>(definition + itemDefinitionAttachment);
-    const auto specs = eightE ? eightEAttachmentSpecsRva : current ? f95AttachmentSpecsRva : attachmentSpecsRva;
+    const auto specs = eightE ? familyAttachmentSpecsRva.current() : current ? f95AttachmentSpecsRva : attachmentSpecsRva;
     const auto* spec = id ? row(frame.image, specs, id - 1, 0x48) : nullptr;
     if (!spec)
         return {};
     using Resolve = OdinString* (*)(OdinString*, const unsigned char*, int64_t, const unsigned char*, void*);
     OdinString resolved{};
-    const uintptr_t address = eightE ? eightEResolveAttachmentRva : current ? f95ResolveAttachmentRva : resolveAttachmentRva;
+    const uintptr_t address = eightE ? familyResolveAttachmentRva.current() : current ? f95ResolveAttachmentRva : resolveAttachmentRva;
     reinterpret_cast<Resolve>(frame.image + address)(
         &resolved, frame.body, slot - 1, spec, frame.context);
     return text(resolved);
@@ -358,7 +358,7 @@ bool sameLocation(std::string_view left, std::string_view right) noexcept
 
 bool attachedLocationMatches(const Frame& frame, uint8_t slot, uint32_t item, std::string_view expected) noexcept
 {
-    const auto registry = eightELayout() ? eightEHotbarSlotsRva : f95Layout() ? f95HotbarSlotsRva : hotbarSlotsRva;
+    const auto registry = eightELayout() ? familyHotbarSlotsRva.current() : f95Layout() ? f95HotbarSlotsRva : hotbarSlotsRva;
     const auto* entry = slot ? row(frame.image, registry, slot - 1, hotbarSlotStride) : nullptr;
     if (!entry)
         return false;
@@ -392,9 +392,9 @@ uint32_t attachedItemInLocation(const Frame& frame, std::string_view location) n
 void updateEquipment(const Frame& frame) noexcept
 {
     using Update = void (*)(unsigned char*, void*);
-    const auto hotbar = eightELayout() ? eightERefreshHotbarRva : f95Layout() ? f95RefreshHotbarRva :
+    const auto hotbar = eightELayout() ? familyRefreshHotbarRva.current() : f95Layout() ? f95RefreshHotbarRva :
         fiveAcLayout() ? fiveAcRefreshHotbarRva : deb8Layout() ? deb8RefreshHotbarRva : refreshHotbarRva;
-    const auto carry = eightELayout() ? eightERefreshCarryRva : f95Layout() ? f95RefreshCarryRva :
+    const auto carry = eightELayout() ? familyRefreshCarryRva.current() : f95Layout() ? f95RefreshCarryRva :
         fiveAcLayout() ? fiveAcRefreshCarryRva : deb8Layout() ? deb8RefreshCarryRva : refreshCarryRva;
     reinterpret_cast<Update>(frame.image + hotbar)(frame.body, frame.context);
     reinterpret_cast<Update>(frame.image + carry)(frame.body, frame.context);
@@ -478,7 +478,7 @@ Frame actorOwning(const Frame& frame, uint32_t container) noexcept
     if (!container)
         return {};
     if (nativePlayerInventory(frame.image) == container) {
-        const auto player = eightELayout() ? eightEPlayerRva : f95Layout() ? f95PlayerRva :
+        const auto player = eightELayout() ? familyPlayerRva.current() : f95Layout() ? f95PlayerRva :
             fiveAcLayout() ? fiveAcPlayerRva : deb8Layout() ? deb8PlayerRva : localPlayerRva;
         return {frame.image, frame.context, const_cast<unsigned char*>(frame.image + player)};
     }
@@ -1114,7 +1114,7 @@ int nativeItemAttachedSlot(const unsigned char* image, void* context, uint32_t i
     }
     Frame owner;
     if (eightE && *knownOwner && *knownOwner == nativePlayerInventory(image))
-        owner = {image, context, const_cast<unsigned char*>(image + eightEPlayerRva)};
+        owner = {image, context, const_cast<unsigned char*>(image + familyPlayerRva.current())};
     else if (!eightE)
         owner = actorOwning({image, context}, *knownOwner);
     if (!owner)
@@ -1137,13 +1137,13 @@ std::string_view nativeItemAttachmentText(const unsigned char* image, void* cont
 {
     if (!eightELayout() || !image || !context || attachedSlot < 1 || attachedSlot > 10)
         return {};
-    const Frame frame{image, context, const_cast<unsigned char*>(image + eightEPlayerRva)};
+    const Frame frame{image, context, const_cast<unsigned char*>(image + familyPlayerRva.current())};
     const auto slot = read<uint8_t>(frame.body + eightEHotbarSlotOffset + attachedSlot - 1);
     if (!slot)
         return {};
     if (model)
         return attachmentLocation(frame, slot, item);
-    const auto* definition = row(image, eightEHotbarSlotsRva, slot - 1, hotbarSlotStride);
+    const auto* definition = row(image, familyHotbarSlotsRva.current(), slot - 1, hotbarSlotStride);
     return definition ? text(read<OdinString>(definition)) : std::string_view{};
 }
 
@@ -1152,7 +1152,7 @@ std::array<uint32_t, 23> nativePlayerWornItems(const unsigned char* image) noexc
     std::array<uint32_t, 23> result{};
     if (!image || (!f95Layout() && !eightELayout()))
         return result;
-    const auto* body = image + (eightELayout() ? eightEPlayerRva : f95PlayerRva);
+    const auto* body = image + (eightELayout() ? familyPlayerRva.current() : f95PlayerRva);
     const auto owner = nativePlayerInventory(image);
     const auto add = [&](uint32_t item, auto& next) {
         if (belongsTo(image, item, owner) && std::find(result.begin(), next, item) == next)
@@ -1177,7 +1177,7 @@ bool setNativePlayerEquipment(const unsigned char* image, void* context, uint32_
     const bool canEquip = !item || (eightE ? nativeInventoryContains(image, inventory, item) : belongsTo(image, item, inventory));
     if (!canEquip)
         return false;
-    const Frame frame{image, context, const_cast<unsigned char*>(image + (eightE ? eightEPlayerRva : f95PlayerRva))};
+    const Frame frame{image, context, const_cast<unsigned char*>(image + (eightE ? familyPlayerRva.current() : f95PlayerRva))};
     if (slot == PlayerEquipment::RemoveWorn) {
         if (item && clearWorn(frame, [item](uint32_t current) { return item == current; }))
             updateEquipment(frame);
@@ -1186,19 +1186,19 @@ bool setNativePlayerEquipment(const unsigned char* image, void* context, uint32_
     uint32_t mode = slot == PlayerEquipment::Secondary ? secondaryMode : primaryMode;
     if (slot == PlayerEquipment::Worn) {
         const auto definition = itemDefinition(frame, item);
-        const auto definitions = eightE ? eightEItemDefinitionsRva : f95ItemDefinitionsRva;
+        const auto definitions = eightE ? familyItemDefinitionsRva.current() : f95ItemDefinitionsRva;
         const auto* record = definition ? row(image, definitions, *definition, itemDefinitionStride) : nullptr;
         if (!record)
             return false;
         using FindMode = uint8_t (*)(const unsigned char*, void*);
-        mode = reinterpret_cast<FindMode>(image + (eightE ? eightEEquipModeRva : f95EquipModeRva))(record, context);
+        mode = reinterpret_cast<FindMode>(image + (eightE ? familyEquipModeRva.current() : f95EquipModeRva))(record, context);
         if (mode < firstWornMode || mode > garmentMode)
             return false;
     } else if (item && item == nativePlayerHand(image, slot == PlayerEquipment::Primary)) {
         mode = linkedHandsMode;
     }
     using Equip = void (*)(unsigned char*, uint32_t, uint32_t, void*);
-    reinterpret_cast<Equip>(image + (eightE ? eightEEquipItemRva : f95EquipItemRva))(frame.body, item, mode, context);
+    reinterpret_cast<Equip>(image + (eightE ? familyEquipItemRva.current() : f95EquipItemRva))(frame.body, item, mode, context);
     updateEquipment(frame);
     return slot == PlayerEquipment::Worn ? isWorn(frame.body, item) :
         nativePlayerHand(image, slot == PlayerEquipment::Secondary) == item;
@@ -1215,8 +1215,8 @@ bool queueNativeHotbarEquipment(const unsigned char* image, void* context, uint3
     const uint32_t mode = held ? 0 : twoHands ? linkedHandsMode : primary ? primaryMode : secondaryMode;
     // The native inventory defers mode zero for unequip, and modes one through three for equip.
     using Queue = void (*)(unsigned char*, uint32_t, uint32_t, void*);
-    const auto address = eightE ? eightEQueueEquipRva : f95QueueEquipRva;
-    reinterpret_cast<Queue>(image + address)(const_cast<unsigned char*>(image + (eightE ? eightEPlayerRva : f95PlayerRva)),
+    const auto address = eightE ? familyQueueEquipRva.current() : f95QueueEquipRva;
+    reinterpret_cast<Queue>(image + address)(const_cast<unsigned char*>(image + (eightE ? familyPlayerRva.current() : f95PlayerRva)),
         item, mode, context);
     return true;
 }
@@ -1231,7 +1231,7 @@ bool changeNativePlayerAttachment(const unsigned char* image, void* context, uin
     const auto owner = nativePlayerInventory(image);
     if (!remove && (location.empty() || !belongsTo(image, item, owner)))
         return false;
-    const auto player = eightE ? eightEPlayerRva : f95PlayerRva;
+    const auto player = eightE ? familyPlayerRva.current() : f95PlayerRva;
     const auto slots = eightE ? eightEHotbarSlotOffset : hotbarSlotOffset;
     const auto items = eightE ? deb8HotbarItemOffset : hotbarItemOffset;
     const Frame frame{image, context, const_cast<unsigned char*>(image + player)};
@@ -1239,7 +1239,7 @@ bool changeNativePlayerAttachment(const unsigned char* image, void* context, uin
     if (!readable(frame.body + items, sizeof(Attached), true))
         return false;
     using Refresh = void (*)(unsigned char*, void*);
-    reinterpret_cast<Refresh>(image + (eightE ? eightERefreshHotbarRva : f95RefreshHotbarRva))(frame.body, context);
+    reinterpret_cast<Refresh>(image + (eightE ? familyRefreshHotbarRva.current() : f95RefreshHotbarRva))(frame.body, context);
     auto attached = read<Attached>(frame.body + items);
     if (remove) {
         if (std::find(attached.begin(), attached.end(), item) != attached.end()) {
@@ -1258,7 +1258,7 @@ bool changeNativePlayerAttachment(const unsigned char* image, void* context, uin
         if (!attachedLocationMatches(frame, slot, item, location))
             continue;
         using Attachable = bool (*)(const unsigned char*, uint64_t, uint32_t, void*);
-        const auto fits = reinterpret_cast<Attachable>(image + (eightE ? eightEAttachableRva : f95AttachableRva));
+        const auto fits = reinterpret_cast<Attachable>(image + (eightE ? familyAttachableRva.current() : f95AttachableRva));
         if (!fits(frame.body, index, item, context))
             continue;
         auto hands = read<std::array<uint32_t, 2>>(frame.body + primaryHandOffset);
@@ -1281,11 +1281,25 @@ bool changeNativePlayerAttachment(const unsigned char* image, void* context, uin
     return false;
 }
 
+std::array<uint32_t, 10> nativePlayerAttachments(const unsigned char* image, void* context) noexcept
+{
+    if (!eightELayout() || !image || !context)
+        return {};
+    const Frame frame{image, context, const_cast<unsigned char*>(image + familyPlayerRva.current())};
+    const auto count = read<uint8_t>(frame.body + eightEHotbarCountOffset);
+    auto items = read<std::array<uint32_t, 10>>(frame.body + deb8HotbarItemOffset);
+    if (count > items.size()) return {};
+    const auto owner = inventoryId(frame);
+    for (size_t i = 0; i < items.size(); ++i)
+        if (i >= count || !belongsTo(image, items[i], owner)) items[i] = 0;
+    return items;
+}
+
 uint32_t nativePlayerAttachment(const unsigned char* image, void* context, std::string_view location) noexcept
 {
     if ((!f95Layout() && !eightELayout()) || !image || !context || location.empty())
         return 0;
-    const auto player = eightELayout() ? eightEPlayerRva : f95PlayerRva;
+    const auto player = eightELayout() ? familyPlayerRva.current() : f95PlayerRva;
     return attachedItemInLocation({image, context, const_cast<unsigned char*>(image + player)}, location);
 }
 
@@ -1301,7 +1315,7 @@ bool nativeInventoryMove(const unsigned char* image, void* context, uint32_t ite
     if (!allowJavaInventoryTransfer(image, context, source, destination))
         return false;
     using Move = void (*)(uint32_t, uint32_t, void*);
-    const auto move = eightELayout() ? eightEMoveItemRva : f95Layout() ? f95MoveItemRva :
+    const auto move = eightELayout() ? familyMoveItemRva.current() : f95Layout() ? f95MoveItemRva :
         fiveAcLayout() ? fiveAcMoveItemRva : deb8Layout() ? deb8MoveItemRva : moveItemRva;
     reinterpret_cast<Move>(image + move)(item, destination, context);
     const auto after = nativeInventoryItem(image, item);
@@ -1318,7 +1332,7 @@ bool nativeInventoryDelete(const unsigned char* image, void* context, uint32_t i
         !nativeInventoryWritableContainer(image, owner) || !nativeInventoryContains(image, owner, item))
         return false;
     using Delete = void (*)(uint32_t, void*);
-    const auto remove = eightELayout() ? eightEDeleteItemRva : f95Layout() ? f95DeleteItemRva :
+    const auto remove = eightELayout() ? familyDeleteItemRva.current() : f95Layout() ? f95DeleteItemRva :
         fiveAcLayout() ? fiveAcDeleteItemRva : deb8Layout() ? deb8DeleteItemRva : deleteItemRva;
     reinterpret_cast<Delete>(image + remove)(item, context);
     if (nativeInventoryItem(image, item))

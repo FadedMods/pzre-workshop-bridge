@@ -151,8 +151,11 @@ public:
     int changePlayerEquipment(lua_State* l, PlayerEquipment slot) const;
     int changePlayerAttachment(lua_State* l, bool remove) const;
     int pushPlayerAttachment(lua_State* l) const;
+    int pushPlayerAttachments(lua_State* l) const;
     int removePlayerHeldItem(lua_State* l) const;
     void pushItemById(lua_State* l, uint32_t id) const;
+    // Reserve a native handle so adding an instanced item can preserve its Lua identity.
+    static void newDetachedItem(lua_State* l);
     std::optional<uint32_t> liveItemId(lua_State* l, int index) const noexcept;
     void pushItemSnapshot(lua_State* l, const NativeInventoryItemSnapshot& snapshot) const;
     void pushScriptItemDisplayName(lua_State* l, std::string_view item) const;
@@ -172,6 +175,7 @@ public:
     bool playerItemEquipped(lua_State* l, int index) const noexcept;
 
 private:
+    void bindDetachedItem(lua_State* l, int index, uint32_t id) const;
     const ItemEdits& items;
     const UiText& text;
     const LuaGrid& grid;

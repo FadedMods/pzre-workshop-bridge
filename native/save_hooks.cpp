@@ -37,6 +37,7 @@ constexpr SaveLayout deb8Save{0x192f00, 0x191b80, 0x2c51bd0, 0x2c51be0, 0x2c51b7
 constexpr SaveLayout fiveAcSave{0xd2500, 0xd1100, 0xf3fae8, 0xf3faf8, 0xf3fa90, 0xf3fa40, 0xc11ed0};
 constexpr SaveLayout f95Save{0x1c6260, 0x1c5d60, 0x11a52d0, 0x11a52e0, 0x11a5278, 0x11a5228, 0xe77508};
 constexpr SaveLayout eightESave{0x6a4f10, 0x6a3b10, 0x2f59818, 0x2f59828, 0x2f597c0, 0x2f59770, 0x2c2b9f0};
+constexpr SaveLayout d4Save{0x232b0, 0x21eb0, 0x2c780d8, 0x2c780e8, 0x2c78080, 0x2c78030, 0x294a288};
 
 const SaveLayout& saveLayout() noexcept
 {
@@ -47,7 +48,7 @@ const SaveLayout& saveLayout() noexcept
     if (f95Layout())
         return f95Save;
     if (eightELayout())
-        return eightESave;
+        return pzre::d4Layout() ? d4Save : eightESave;
     if (deb8Layout())
         return deb8Save;
     return de755WorldLayout() ? de755Save : legacySave;

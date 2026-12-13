@@ -17,6 +17,7 @@ class LuaInventory;
 class LuaMapObjects;
 class LuaGrid {
 public:
+    void prepareVehicleItems(const Config& config);
     void expose(lua_State* l, LuaInventory& inventory, LuaAnimals& animals, int (*localPlayer)(lua_State*));
     void beginFrame(const unsigned char* image, void* context, int64_t generation, const PlayerState* player) noexcept;
     void refreshPlayerTile() noexcept;
@@ -40,9 +41,11 @@ public:
     bool isWindowObjectType(lua_State* l, int index, std::string_view type);
     void queuePlayerWindow(lua_State* l, int index, uint64_t world, bool frame);
     enum WalkFlag : unsigned char { Blocked = 1, NorthWall = 2, WestWall = 4 };
-    unsigned char animalWalkFlags(int x, int y, int z);
+    unsigned char walkFlags(int x, int y, int z);
+    void advanceZombiePaths(lua_State* l, float seconds);
     // Stock IsoObject answers for a class that is not a fire object (the metatable on top of the stack).
     static void exposeNonFireObjectMethods(lua_State* l);
+    static void addVehicleExtents(lua_State* l, const unsigned char* image, uint16_t definition);
 
 private:
     friend class LuaMapObjects;
@@ -55,9 +58,15 @@ private:
     uint64_t zombieMutation = 0;
     std::vector<std::pair<uint64_t, size_t>> zombiesByTile;
     bool zombieTilesIndexed = false;
+    TownRoomIndex roomIndex;
     std::optional<uint64_t> playerTile;
     const PlayerState* playerPosition = nullptr;
     std::vector<VehicleState> vehicles;
+    std::unordered_map<uint32_t,int64_t> scriptVehicles;
+    unsigned placedThisFrame = 0;
+    struct PartCapacity { float maximum; bool scales; };
+    std::unordered_map<uint16_t, PartCapacity> vehicleItemCapacities;
+    float partCapacity(const NativeVehiclePart& part) const noexcept;
     bool vehiclesLoaded = false;
     // Each vehicle's parts, read once per frame like `vehicles` (Lua has no part setters on these builds).
     std::unordered_map<uint32_t, std::vector<std::optional<NativeVehiclePart>>> vehiclePartCache;
@@ -114,6 +123,9 @@ private:
     static int zombieList(lua_State* l);
     static int zombieListSize(lua_State* l);
     static int zombieListGet(lua_State* l);
+    static int createZombie(lua_State* l);
+    static int editZombie(lua_State* l);
+    static int zombiePath(lua_State* l);
     static int zombieModData(lua_State* l);
     static int zombieValue(lua_State* l);
     static int zombieAttachments(lua_State* l);
@@ -186,6 +198,9 @@ private:
 
     static int locationDefinition(lua_State* l);
     static int roomName(lua_State* l);
+    static int roomBounds(lua_State* l);
+    static int freeTile(lua_State* l);
+    static int metaIntersections(lua_State* l);
     static int roomBuilding(lua_State* l);
     static int buildingBounds(lua_State* l);
     static int buildingRooms(lua_State* l);

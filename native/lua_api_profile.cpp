@@ -17,6 +17,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <windows.h>
 
@@ -42,6 +43,65 @@ struct Profile {
 
 Profile* profile = nullptr;
 lua_Hook budgetHook = nullptr;
+// Optional, process-local evidence. Record each distinct caller and target on
+// entry and normal return. Never log arguments, chat, or save data. A return
+// from a compatibility stub is deliberately distinct from an implementation.
+struct Site {
+    const Instruction* pc;
+    const TString* source;
+    uintptr_t target;
+    int event;
+    bool operator==(const Site& other) const noexcept {
+        return pc == other.pc && source == other.source && target == other.target && event == other.event;
+    }
+};
+struct SiteHash {
+    size_t operator()(const Site& s) const noexcept {
+        return std::hash<const void*>{}(s.pc) ^ (s.target << 1) ^ s.event;
+    }
+};
+FILE* trace = nullptr;
+std::unordered_set<Site, SiteHash> observed;
+constexpr size_t maxSites = 1500000;
+
+void traceCall(lua_State* l, lua_Debug* ar)
+{
+    const auto* ci = ar->i_ci;
+    const auto* parent = ci->previous;
+    if (!parent || !isLua(parent) || observed.size() >= maxSites)
+        return;
+    const auto* source = clLvalue(s2v(parent->func.p))->p->source;
+    if (!source || getstr(source)[0] != '@')
+        return;
+    const auto* fn = s2v(ci->func.p);
+    const auto address = ttisLclosure(fn) ? reinterpret_cast<uintptr_t>(clLvalue(fn)->p) :
+        ttislcf(fn) ? reinterpret_cast<uintptr_t>(fvalue(fn)) :
+        ttisCclosure(fn) ? reinterpret_cast<uintptr_t>(clCvalue(fn)->f) : 0;
+    if (!observed.insert({parent->u.l.savedpc, source, address, ar->event}).second)
+        return;
+    lua_Debug caller{};
+    if (!lua_getstack(l, 1, &caller) || !lua_getinfo(l, "Sl", &caller) || caller.currentline < 1 ||
+        !lua_getinfo(l, "Snf", ar))
+        return;
+    const bool stub = isStockFallbackStub(l, -1);
+    lua_pop(l, 1);
+    const auto field = [](const char* s) {
+        return s && !std::strpbrk(s, "\t\r\n") ? s : "?";
+    };
+    const auto* kind = stub ? "fallback" : ar->what[0] == 'C' ? "native" : "lua";
+    const auto* event = ar->event == LUA_HOOKRET ? "return" : ar->event == LUA_HOOKTAILCALL ? "tail" : "call";
+    fprintf(trace, "%s\t%d\t%s\t%s\t%s\t%s\t%d\n", field(caller.source + 1), caller.currentline,
+        event, kind, field(ar->name), ar->source && *ar->source == '@' ? field(ar->source + 1) : "-", ar->linedefined);
+    if (observed.size() == maxSites)
+        fputs("!truncated\n", trace);
+    if ((observed.size() & 4095) == 0)
+        fflush(trace);
+}
+
+int hookMask() noexcept
+{
+    return profile || trace ? LUA_MASKCALL | LUA_MASKRET : 0;
+}
 constexpr int64_t windowSeconds = 5;
 constexpr size_t reportRows = 40;
 
@@ -87,6 +147,8 @@ void hook(lua_State* l, lua_Debug* ar)
             budgetHook(l, ar);
         return;
     }
+    if (trace)
+        traceCall(l, ar);
     if (!profile)
         return;
     const auto time = now();
@@ -139,17 +201,37 @@ void hook(lua_State* l, lua_Debug* ar)
 
 void setInstructionHook(lua_State* l, lua_Hook budget, int count) noexcept
 {
-    if (!profile) {
+    if (!hookMask()) {
         lua_sethook(l, budget, budget ? LUA_MASKCOUNT : 0, budget ? count : 0);
         return;
     }
     // Lua keeps one hook per state, so the budget shares the profiler's.
     budgetHook = budget;
-    lua_sethook(l, hook, LUA_MASKCALL | LUA_MASKRET | (budget ? LUA_MASKCOUNT : 0), budget ? count : 0);
+    lua_sethook(l, hook, hookMask() | (budget ? LUA_MASKCOUNT : 0), budget ? count : 0);
+}
+
+void finishLuaApiTrace() noexcept
+{
+    if (trace) {
+        std::fclose(trace);
+        trace = nullptr;
+        observed.clear();
+    }
 }
 
 void installLuaApiProfile(lua_State* l) noexcept
 {
+    wchar_t path[1024]{};
+    const auto count = GetEnvironmentVariableW(L"PZRE_WORKSHOP_LUA_TRACE", path, 1024);
+    if (count && count < 1024) {
+        observed.clear();
+        if (trace || _wfopen_s(&trace, path, L"wbx") == 0) {
+            lua_sethook(l, hook, hookMask(), 0);
+            log("Lua call tracing enabled", "PZRE_WORKSHOP_LUA_TRACE");
+        } else {
+            log("Cannot create new Lua trace", "Use a new output path for each process");
+        }
+    }
     wchar_t flag[2]{};
     if (GetEnvironmentVariableW(L"PZRE_WORKSHOP_LUA_API_PROFILE", flag, 2) != 1 || flag[0] != L'1')
         return;

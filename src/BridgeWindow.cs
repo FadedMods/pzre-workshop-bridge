@@ -123,7 +123,7 @@ namespace PzreWorkshopBridge
             replaceNativeUi.BackColor = Ink;
             replaceNativeUi.Margin = new Padding(8, 8, 0, 0);
             actions.Controls.Add(replaceNativeUi, 5, 0);
-            tips.SetToolTip(replaceNativeUi, "Use the selected mods' interface during gameplay and on the title and pause screens on deb8f98f7, 5ac21e1a8, f95f254a1, and 8e26fe268. The fork interface returns when the mods have nothing to draw.");
+            tips.SetToolTip(replaceNativeUi, "Use the selected mods' interface during gameplay and on the title and pause screens on deb8f98f7, 5ac21e1a8, f95f254a1, 8e26fe268, and d4f04ee7b. The fork interface returns when the mods have nothing to draw.");
             actions.Controls.Add(Caption("Stock"), 7, 0);
             version.Margin = new Padding(8, 2, 0, 0);
             actions.Controls.Add(Wrap(version), 8, 0);
@@ -159,7 +159,7 @@ namespace PzreWorkshopBridge
             tips.SetToolTip(launch, "Save the checked mods and start PZ: RE with that selection.");
             tips.SetToolTip(load, "Save the checked mods. A new item bake can take up to 7 minutes, and crafting up to 4. A saved bake is reused.");
             details.Text = "Check the mods you want to use, then click Launch. Load mods saves the selection for later.";
-            status.Text = "Looking for PZ: RE…";
+            status.Text = "Looking for PZ: REâ€¦";
             LoadArtwork();
             Shown += async (sender, args) => await RefreshList();
         }
@@ -276,7 +276,8 @@ namespace PzreWorkshopBridge
             var mod = grid.CurrentRow == null ? null : grid.CurrentRow.Tag as WorkshopMod;
             if (mod == null)
                 return;
-            details.Text = mod.Id + "  ·  " + mod.ContentVersion + "  ·  " + mod.Detail +
+            details.Text = mod.Id + "  Â·  " + mod.ContentVersion + "  Â·  " + mod.Detail +
+                (mod.RuntimeBlocker == null ? "" : Environment.NewLine + mod.RuntimeBlocker) +
                 (mod.Requires.Length == 0 ? "" : Environment.NewLine + "Requires " + string.Join(", ", mod.Requires)) +
                 Environment.NewLine + mod.Folder;
         }
@@ -284,7 +285,7 @@ namespace PzreWorkshopBridge
         private async Task PrepareSelection(bool start)
         {
             grid.EndEdit();
-            await Work("Reading Workshop and local mods…", async () =>
+            await Work("Reading Workshop and local modsâ€¦", async () =>
             {
                 string root = await FindFork();
                 if (root.Length == 0)
@@ -415,7 +416,7 @@ namespace PzreWorkshopBridge
                     else if (!ok)
                         luaFail++;
                     if (!ok && problems.Count < 8)
-                        problems.Add(part[1] + " — " + description);
+                        problems.Add(part[1] + " â€” " + description);
                 }
                 else if (part[0] == "file")
                 {
@@ -432,18 +433,18 @@ namespace PzreWorkshopBridge
                     {
                         javaFail++;
                         string name = Path.IsPathRooted(part[1]) ? Path.GetFileName(part[1]) : part[1];
-                        problems.Add(name + " — " + description);
+                        problems.Add(name + " â€” " + description);
                     }
                 }
                 else if (part[0] == "java-skip")
                 {
                     javaSkipped++;
-                    problems.Add(part[1] + " — " + description);
+                    problems.Add(part[1] + " â€” " + description);
                 }
                 else if (part[0] == "runtime" && !ok)
                 {
                     runtimeErrors++;
-                    problems.Add(part[1] + " — " + description);
+                    problems.Add(part[1] + " â€” " + description);
                 }
             }
             int failures = luaFail + javaFail + runtimeErrors;
@@ -457,7 +458,7 @@ namespace PzreWorkshopBridge
         private async Task RefreshList()
         {
             grid.EndEdit();
-            await Work("Reading Workshop and local mods…", async () =>
+            await Work("Reading Workshop and local modsâ€¦", async () =>
             {
                 string root = await FindFork();
                 string[] selected = CurrentSelection(root);
@@ -489,9 +490,8 @@ namespace PzreWorkshopBridge
             grid.Rows.Clear();
             foreach (var mod in catalog.Mods)
             {
-                bool allowed = WorkshopMod.CanTryRuntime(mod);
-                string compatibility = allowed && mod.Status != "Legacy Java candidate" && mod.LuaSources.Length > 0 &&
-                    mod.BridgeJavaArchives.Length == 0 ? "Lua startup candidate" : mod.Status;
+                bool allowed = WorkshopMod.CanTryRuntime(mod) && mod.RuntimeBlocker == null;
+                string compatibility = mod.RuntimeBlocker == null ? mod.Status : "Dependency blocked";
                 int index = grid.Rows.Add(allowed && checkedIds.Remove(mod.Id), mod.Name, compatibility,
                     mod.WorkshopId ?? (mod.WorkshopDraft ? "Workshop draft" : "Local"));
                 var row = grid.Rows[index];
@@ -516,7 +516,7 @@ namespace PzreWorkshopBridge
 
         private async Task Restore()
         {
-            await Work("Clearing the runtime profile…", async () =>
+            await Work("Clearing the runtime profileâ€¦", async () =>
             {
                 StopWatchingReport();
                 string root = await FindFork();

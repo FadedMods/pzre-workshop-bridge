@@ -8,6 +8,7 @@
 #include <cstring>
 #include <iterator>
 #include <string>
+#include <type_traits>
 
 namespace pzre {
 namespace {
@@ -17,6 +18,7 @@ constexpr char itemTypeClass[] = "pzre.ItemType";
 constexpr char locationClass[] = "pzre.ItemBodyLocation";
 constexpr char flagClass[] = "pzre.IsoFlagType";
 constexpr char traitClass[] = "pzre.CharacterTrait";
+constexpr char professionClass[] = "pzre.CharacterProfession";
 constexpr char moodleClass[] = "pzre.MoodleType";
 
 struct StockEntry {
@@ -24,6 +26,14 @@ struct StockEntry {
     const char* id;
 };
 #include "stock_registries.inc"
+struct StockLabel {
+    const char* field;
+    const char* id;
+    const char* label;
+};
+#include "stock_registry_labels.inc"
+#include "stock_properties.inc"
+constexpr char propertyClass[] = "pzre.IsoPropertyType";
 
 constexpr struct ItemTypeEntry {
     const char* field;
@@ -108,6 +118,11 @@ std::string resourceId(lua_State* l, int index)
 
 void push(lua_State* l, const char* type, std::string_view id, bool create)
 {
+    // Both spellings occur in B42 scripts. Keep one identity per trait.
+    if (std::string_view(type) == traitClass) {
+        if (id == "base:out_of_shape") id = "base:out of shape";
+        if (id == "base:very_underweight") id = "base:very underweight";
+    }
     luaL_getmetatable(l, type);
     lua_getfield(l, -1, "__entries");
     lua_pushlstring(l, id.data(), id.size());
@@ -150,11 +165,24 @@ int resourcePart(lua_State* l)
     return 1;
 }
 
-int traitName(lua_State* l)
+int registryName(lua_State* l)
 {
-    const auto id = checked(l, 1, traitClass);
+    const auto id = checked(l, 1, lua_tostring(l, lua_upvalueindex(1)));
     const auto name = id.substr(id.find(':') + 1);
     lua_pushlstring(l, name.data(), name.size());
+    return 1;
+}
+
+int translationName(lua_State* l)
+{
+    const char* type = lua_tostring(l, lua_upvalueindex(1));
+    const auto id = checked(l, 1, type);
+    luaL_getmetatable(l, type);
+    lua_getfield(l, -1, "__labels");
+    lua_pushvalue(l, 1);
+    lua_rawget(l, -2);
+    if (lua_isnil(l, -1))
+        lua_pushlstring(l, id.data(), id.size());
     return 1;
 }
 
@@ -163,7 +191,16 @@ int registerValue(lua_State* l)
     const auto id = resourceId(l, 1);
     if (id.compare(0, 5, "base:") == 0)
         return luaL_argerror(l, 1, "custom registrations require a mod namespace");
-    push(l, lua_tostring(l, lua_upvalueindex(1)), id, true);
+    const char* type = lua_tostring(l, lua_upvalueindex(1));
+    push(l, type, id, true);
+    luaL_getmetatable(l, type);
+    lua_getfield(l, -1, "__labels");
+    if (lua_istable(l, -1)) {
+        lua_pushvalue(l, -3);
+        lua_pushvalue(l, 1);
+        lua_rawset(l, -3);
+    }
+    lua_pop(l, 2);
     return 1;
 }
 
@@ -218,6 +255,40 @@ int flagFromString(lua_State* l)
     return 1;
 }
 
+void exposeIsoProperties(lua_State* l)
+{
+    createType(l,propertyClass,"IsoPropertyType");
+    lua_newtable(l);
+    addMethod(l,"getName",formatResource,propertyClass);
+    lua_pushcfunction(l,[](lua_State* state) {
+        const auto id=checked(state,1,propertyClass);
+        lua_pushboolean(state,id==luaL_checkstring(state,2));
+        return 1;
+    });
+    lua_setfield(l,-2,"isProperty");
+    lua_setfield(l,-2,"__index");
+    lua_pop(l,1);
+    lua_newtable(l);
+    for (const auto& entry : stockPropertyTypes) {
+        push(l,propertyClass,entry.id,true);
+        lua_setfield(l,-2,entry.field);
+    }
+    lua_pushcfunction(l,[](lua_State* state) {
+        const auto* name=luaL_checkstring(state,1);
+        push(state,propertyClass,name,false);
+        if (lua_isnil(state,-1)) return luaL_error(state,"Unknown IsoPropertyType %s",name);
+        return 1;
+    });
+    lua_setfield(l,-2,"lookup");
+    lua_pushcfunction(l,[](lua_State* state) {
+        luaL_checkstring(state,1);
+        lua_pushvalue(state,1);
+        return 1;
+    });
+    lua_setfield(l,-2,"lookupOrDefaultStr");
+    lua_setglobal(l,"IsoPropertyType");
+}
+
 void exposeIsoFlags(lua_State* l)
 {
     createType(l, flagClass, "IsoFlagType");
@@ -245,6 +316,25 @@ template <class Entry, size_t Size>
 void createRegistry(lua_State* l, const char* type, const char* name, const Entry (&stock)[Size])
 {
     createType(l, type, name);
+    if constexpr (std::is_same_v<Entry, StockLabel>) {
+        const bool labels = type == tagClass || type == locationClass;
+        lua_newtable(l);
+        if (labels)
+            addMethod(l, "getTranslationName", translationName, type);
+        else
+            addMethod(l, "getName", registryName, type);
+        addMethod(l, "toString", formatResource, type);
+        lua_setfield(l, -2, "__index");
+        if (labels) {
+            lua_createtable(l, 0, static_cast<int>(Size));
+            for (const auto& entry : stock) {
+                push(l, type, entry.id, true);
+                lua_pushstring(l, entry.label);
+                lua_rawset(l, -3);
+            }
+            lua_setfield(l, -2, "__labels");
+        }
+    }
     lua_pop(l, 1);
     lua_createtable(l, 0, static_cast<int>(Size) + 2);
     addMethod(l, "register", registerValue, type);
@@ -387,6 +477,7 @@ void pushBodyLocation(lua_State* l, std::string_view id)
 
 std::string_view checkIsoFlag(lua_State* l, int argument)
 {
+    if (luaL_testudata(l,argument,propertyClass)) return checked(l,argument,propertyClass);
     return checked(l, argument, flagClass);
 }
 
@@ -432,21 +523,23 @@ void exposeRegistries(lua_State* l)
     lua_pushcfunction(l, ofResource);
     lua_setfield(l, -2, "of");
     lua_setglobal(l, "ResourceLocation");
-    createRegistry(l, tagClass, "ItemTag", stockItemTag);
+    createRegistry(l, tagClass, "ItemTag", currentItemTag);
     exposeItemTypes(l);
-    createRegistry(l, locationClass, "ItemBodyLocation", stockItemBodyLocation);
+    createRegistry(l, locationClass, "ItemBodyLocation", currentItemBodyLocation);
     exposeIsoFlags(l);
+    exposeIsoProperties(l);
     if (ef4Layout() || bridgeLayout() || f95Layout() || eightELayout())
         exposeMoodleRegistry(l);
     if (bridgeLayout() || eightELayout()) {
-        createRegistry(l, traitClass, "CharacterTrait", stockCharacterTrait);
-        luaL_getmetatable(l, traitClass);
-        lua_newtable(l);
-        lua_pushcfunction(l, traitName);
-        lua_setfield(l, -2, "getName");
-        addMethod(l, "toString", formatResource, traitClass);
-        lua_setfield(l, -2, "__index");
+        createRegistry(l, traitClass, "CharacterTrait", currentCharacterTrait);
+        // Some mods key tables by this legacy trait even on builds without a
+        // matching trait definition. Membership still requires a native bit.
+        lua_getglobal(l, "CharacterTrait");
+        pushCharacterTrait(l, "base:motionsensitive");
+        lua_setfield(l, -2, "MOTION_SENSITIVE");
         lua_pop(l, 1);
+        if (eightELayout())
+            createRegistry(l, professionClass, "CharacterProfession", currentCharacterProfession);
     }
 }
 }

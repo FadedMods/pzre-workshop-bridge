@@ -33,10 +33,11 @@ constexpr Field fields[]{
 
 const unsigned char* activeWeather() noexcept
 {
-    if (!ef4Layout())
+    if (!ef4Layout() && !eightELayout())
         return nullptr;
     const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
-    return image && image[weatherRva + simulation] != 0 ? image + weatherRva : nullptr;
+    const auto clock = eightELayout() ? FamilyRva{0xbe3be0,0xbe52a0}.current() : weatherRva;
+    return image && image[clock + simulation] != 0 ? image + clock : nullptr;
 }
 
 float value(const unsigned char* weather, size_t offset) noexcept
@@ -100,7 +101,12 @@ void exposeClimate(lua_State* state)
     lua_pushinteger(state, 2);
     lua_pushcclosure(state, luaPrecipitationKind, 1);
     lua_setfield(state, -2, "isSnowing");
-    lua_pushcfunction(state, [](lua_State* current) { lua_pushnumber(current, 22); return 1; });
+    lua_pushcfunction(state, [](lua_State* current) {
+        // Ambient reading. Clothing and indoor heat sources are not included.
+        const auto temperature=value(activeWeather(),fields[0].offset);
+        lua_pushnumber(current, std::isfinite(temperature) ? temperature : 22);
+        return 1;
+    });
     lua_setfield(state, -2, "getAirTemperatureForCharacter");
 
     lua_pushcclosure(state, [](lua_State* l) -> int {

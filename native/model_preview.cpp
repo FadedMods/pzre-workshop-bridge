@@ -27,7 +27,7 @@ constexpr int previewTargets = 16;
 constexpr uintptr_t deb8WindowTargetRva = 0x2cffb18;
 constexpr uintptr_t fiveAcWindowTargetRva = 0xbf8608;
 constexpr uintptr_t f95WindowTargetRva = 0x1254f68;
-constexpr uintptr_t eightEWindowTargetRva = 0x290b5d8;
+constexpr FamilyRva familyWindowTargetRva{0x290b5d8, 0xc02e90};
 constexpr uint32_t worldTexture = 1;
 constexpr uint64_t clipCommand = 0;
 constexpr uint64_t imageCommand = 3;
@@ -53,14 +53,18 @@ constexpr PreviewLayout f95Preview{
     0x12545d8, 0x12545e0, 0x12545f0, 0xe776e0, 0x58da70, 0x407060, 0x419d20, 0x46c410
 };
 constexpr PreviewLayout eightEPreview{
-    eightEPlayerRva, 0x35d380, 0x63da0, 0x2c15810, 0x2c191e0, 0x295dd50, 0x2967418,
+    familyPlayerRva.eightE, 0x35d380, 0x63da0, 0x2c15810, 0x2c191e0, 0x295dd50, 0x2967418,
     0x290ac48, 0x290ac50, 0x290ac60, 0x2c2bbe8, 0x1964d0, 0x142d20, 0x1559e0, 0x3a6a00
+};
+constexpr PreviewLayout d4Preview{
+    familyPlayerRva.d4, 0x1166c0, 0x9f740, 0x29340a0, 0x2937a70, 0xc07b78, 0xc11240,
+    0xc024e8, 0xc024f0, 0xc02500, 0x294a480, 0x72e630, 0x6af5b0, 0x6c2270, 0x37b990
 };
 
 const PreviewLayout& previewLayout() noexcept
 {
     if (eightELayout())
-        return eightEPreview;
+        return pzre::d4Layout() ? d4Preview : eightEPreview;
     if (f95Layout())
         return f95Preview;
     if (fiveAcLayout())
@@ -437,7 +441,7 @@ bool drawModUi(NativeUiDraw original, void* command, void* draw, void* viewport,
     // The other renderer call targets the offscreen world surface. Draw only once at window size.
     auto targetRva = deb8WindowTargetRva;
     if (eightELayout())
-        targetRva = eightEWindowTargetRva;
+        targetRva = familyWindowTargetRva.current();
     else if (f95Layout())
         targetRva = f95WindowTargetRva;
     else if (fiveAcLayout())

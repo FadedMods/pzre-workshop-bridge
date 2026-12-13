@@ -604,14 +604,37 @@ local function clearRoots(roots)
   end
 end
 
+local pausePanel
+function pzre.bindWorldScreen()
+  if MainScreen.instance or not ISPanel then return end
+  local core = getCore()
+  local panel = ISPanel:new(0, 0, core:getScreenWidth(), core:getScreenHeight())
+  panel.background, panel.drawBorder, panel.inGame = false, false, true
+  panel:initialise()
+  panel:instantiate()
+  panel.javaObject:setConsumeMouseEvents(false)
+  panel:setVisible(liveUi == uiScenes.pause)
+  addRoot(uiScenes.pause, panel.javaObject)
+  pausePanel, MainScreen.instance = panel, panel
+end
+
 function pzre.selectStockUiScene(scene)
   local roots = assert(uiScenes[scene])
   if liveUi == uiScenes["main-menu"] and scene == "world" then clearRoots(liveUi) end
   liveUi = roots
+  if pausePanel then
+    if roots == uiScenes.pause then
+      pausePanel:setWidth(getCore():getScreenWidth())
+      pausePanel:setHeight(getCore():getScreenHeight())
+    end
+    pausePanel:setVisible(roots == uiScenes.pause)
+  end
   resetPointer()
 end
 
 function pzre.clearStockUi()
+  if pausePanel and MainScreen.instance == pausePanel then MainScreen.instance = nil end
+  pausePanel = nil
   for _, roots in pairs(uiScenes) do clearRoots(roots) end
   local players = rawget(_G, "ISPlayerData")
   if type(players) == "table" then table.wipe(players) end

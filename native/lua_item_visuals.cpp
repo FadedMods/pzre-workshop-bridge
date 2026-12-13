@@ -1,4 +1,5 @@
 #include "lua_item_visuals.hpp"
+#include "lua_inventory.hpp"
 #include "lua_array_list.hpp"
 #include "lua_script_item.hpp"
 #include "lua_wardrobe.hpp"
@@ -219,6 +220,41 @@ int findHat(lua_State* l)
     return 1;
 }
 
+enum DetachedProperty { Script, Category, Weapon, Ranged, TwoHanded, Food, Condition, SetCondition };
+
+int detachedProperty(lua_State* l)
+{
+    const auto operation = lua_tointeger(l, lua_upvalueindex(1));
+    luaL_checkudata(l, 1, detachedClass);
+    lua_getiuservalue(l, 1, 1);
+    const auto id = checkScriptItemName(l, -1);
+    const auto& items = definitions(l);
+    switch (operation) {
+    case Script: return 1;
+    case Category: pushText(l, items.category(id)); break;
+    case Weapon: lua_pushboolean(l, items.itemType(id) == "base:weapon"); break;
+    case Ranged: lua_pushboolean(l, items.hasTag(id, "base:firearm")); break;
+    case Food: lua_pushboolean(l, items.itemType(id) == "base:food"); break;
+    case TwoHanded: {
+        const auto value = items.scriptProperty(id, "twohandweapon");
+        lua_pushboolean(l, value == "true" || value == "1");
+        break;
+    }
+    case Condition:
+        if (lua_getiuservalue(l, 1, 4) != LUA_TNUMBER)
+            lua_pushnumber(l, items.scriptNumber(id, ItemNumberField::ConditionMax).value_or(0));
+        break;
+    case SetCondition: {
+        const auto value = luaL_checkinteger(l, 2);
+        const auto maximum = static_cast<lua_Integer>(items.scriptNumber(id, ItemNumberField::ConditionMax).value_or(255));
+        lua_pushinteger(l, std::clamp<lua_Integer>(value, 0, maximum));
+        lua_setiuservalue(l, 1, 4);
+        return 0;
+    }
+    }
+    return 1;
+}
+
 int detachedValue(lua_State* l)
 {
     luaL_checkudata(l, 1, detachedClass);
@@ -258,21 +294,25 @@ int detachedIndex(lua_State* l)
     return 1;
 }
 
-int instanceItem(lua_State* l)
+}
+
+int instanceVisualItem(lua_State* l)
 {
-    size_t length = 0;
-    const auto* text = luaL_checklstring(l, 1, &length);
     const auto& items = definitions(l);
-    const auto canonical = items.name({text, length});
+    const auto canonical = items.name(checkItemFactoryArgument(l, 1));
     if (!canonical) {
         lua_pushnil(l);
         return 1;
     }
-    lua_newuserdatauv(l, 0, 2);
-    luaL_setmetatable(l, detachedClass);
+    LuaInventory::newDetachedItem(l);
     const int object = lua_gettop(l);
     pushScriptItem(l, *canonical);
     lua_setiuservalue(l, object, 1);
+    if (eightELayout()) {
+        lua_newtable(l);
+        items.applyModDefaults(l, *canonical);
+        lua_setiuservalue(l, object, 3);
+    }
     if (const auto clothing = items.clothingName(*canonical); !clothing.empty()) {
         pushAsset(l, clothing);
         if (const auto* asset = static_cast<const WardrobeItem*>(luaL_testudata(l, -1, clothingClass))) {
@@ -288,6 +328,7 @@ int instanceItem(lua_State* l)
     return 1;
 }
 
+namespace {
 void beginClass(lua_State* l, const char* key, const char* name)
 {
     luaL_newmetatable(l, key);
@@ -349,6 +390,29 @@ void exposeItemVisuals(lua_State* l, const ItemEdits& items)
     lua_pop(l, 1);
 
     beginClass(l, detachedClass, "InventoryItem");
+    if (eightELayout()) {
+        method(l, "getScriptItem", detachedProperty, Script);
+        method(l, "getCategory", detachedProperty, Category);
+        method(l, "IsWeapon", detachedProperty, Weapon);
+        method(l, "isWeapon", detachedProperty, Weapon);
+        method(l, "isRanged", detachedProperty, Ranged);
+        method(l, "isAimedFirearm", detachedProperty, Ranged);
+        method(l, "isTwoHandWeapon", detachedProperty, TwoHanded);
+        method(l, "isFood", detachedProperty, Food);
+        method(l, "getCondition", detachedProperty, Condition);
+        method(l, "setCondition", detachedProperty, SetCondition);
+        method(l, "setConditionNoSound", detachedProperty, SetCondition);
+    }
+    method(l, "getModData", [](lua_State* current) {
+        luaL_checkudata(current, 1, detachedClass);
+        if (lua_getiuservalue(current, 1, 3) != LUA_TTABLE) {
+            lua_pop(current, 1);
+            lua_newtable(current);
+            lua_pushvalue(current, -1);
+            lua_setiuservalue(current, 1, 3);
+        }
+        return 1;
+    });
     // Mods also take an instanced item's icon (InventoryItem.getTex / getTexture / getIcon) and display name.
     for (const auto& entry : {std::pair{"getType", "getName"}, {"getFullType", "getFullName"},
         {"getModule", "getModuleName"}, {"getName", "getDisplayName"}, {"getDisplayName", "getDisplayName"},
@@ -357,6 +421,23 @@ void exposeItemVisuals(lua_State* l, const ItemEdits& items)
         lua_pushstring(l, entry.second);
         lua_pushcclosure(l, detachedValue, 1);
         lua_setfield(l, -2, entry.first);
+    }
+    if (eightELayout()) {
+        for (const char* key : {"getBloodClothingType", "getCanHaveHoles"}) {
+            lua_pushstring(l, key);
+            lua_pushcclosure(l, detachedValue, 1);
+            lua_setfield(l, -2, key);
+        }
+        lua_pushcfunction(l, [](lua_State* state) {
+            luaL_checkudata(state, 1, detachedClass);
+            lua_getiuservalue(state, 1, 1);
+            callScript(state, "getCapacity");
+            // InventoryItem defaults to -1 when its script is not a container.
+            if (lua_isnil(state, -1))
+                lua_pushinteger(state, -1);
+            return 1;
+        });
+        lua_setfield(l, -2, "getMaxCapacity");
     }
     lua_pushnil(l);
     lua_pushcclosure(l, detachedValue, 1);
@@ -368,8 +449,11 @@ void exposeItemVisuals(lua_State* l, const ItemEdits& items)
     luaL_getmetatable(l, "pzre.ItemVisuals");
     method(l, "findHat", findHat);
     lua_pop(l, 1);
-    lua_pushcfunction(l, instanceItem);
+    lua_pushcfunction(l, instanceVisualItem);
     lua_setglobal(l, "instanceItem");
+    lua_newtable(l);
+    method(l, "CreateItem", instanceVisualItem);
+    lua_setglobal(l, "InventoryItemFactory");
 }
 
 void registerWardrobeItem(lua_State* l, WardrobeItem item)

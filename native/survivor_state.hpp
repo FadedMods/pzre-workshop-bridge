@@ -21,6 +21,8 @@ int readNativeMoodleLevel(const unsigned char* image, const unsigned char* actor
     void* context, int index) noexcept;
 float readNativeCharacterStat(const unsigned char* actor, int field) noexcept;
 bool writeNativeCharacterStat(unsigned char* actor, int field, float value) noexcept;
+float nativeSmokeTime(const unsigned char* actor) noexcept;
+bool setNativeSmokeTime(unsigned char* actor, float value) noexcept;
 double readNativeNutrition(const unsigned char* player, NutritionField field) noexcept;
 bool writeNativeNutrition(unsigned char* player, NutritionField field, double value) noexcept;
 std::optional<uint8_t> readEightESkillLevel(const unsigned char* actor, uint8_t id) noexcept;

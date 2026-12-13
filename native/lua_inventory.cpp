@@ -73,12 +73,17 @@ constexpr InventoryLayout f95Inventory{
     0x363220, 0x3619c0, 0x70ffd0
 };
 // Offsets within world_items and world_containers come from pz_item.odin.
-constexpr uintptr_t eightEItems = 0x2c2cbf8;
-constexpr uintptr_t eightEContainers = 0x2c2cd40;
+constexpr FamilyRva familyItems{0x2c2cbf8, 0x294b4b8};
+constexpr FamilyRva familyContainers{0x2c2cd40, 0x294b600};
 constexpr InventoryLayout eightEInventory{
-    eightEPlayerRva, eightEContainers + 0xa0, eightEContainers + 0x28,
-    eightEItems, eightEItems + 0x28, eightEItems + 0x50, eightEItems + 0x78, eightEItems + 0xa0,
-    eightEItems + 0x120, 0x2c2cb20, 0x65e190, 0x65da70, 0x71fdf0
+    familyPlayerRva.eightE, familyContainers.eightE + 0xa0, familyContainers.eightE + 0x28,
+    familyItems.eightE, familyItems.eightE + 0x28, familyItems.eightE + 0x50, familyItems.eightE + 0x78, familyItems.eightE + 0xa0,
+    familyItems.eightE + 0x120, 0x2c2cb20, 0x65e190, 0x65da70, 0x71fdf0
+};
+constexpr InventoryLayout d4Inventory{
+    familyPlayerRva.d4, familyContainers.d4 + 0xa0, familyContainers.d4 + 0x28,
+    familyItems.d4, familyItems.d4 + 0x28, familyItems.d4 + 0x50, familyItems.d4 + 0x78, familyItems.d4 + 0xa0,
+    familyItems.d4 + 0x120, 0x294b3e0, 0x2f74d0, 0x2f6db0, 0x102500
 };
 
 const InventoryLayout& layout() noexcept
@@ -90,7 +95,7 @@ const InventoryLayout& layout() noexcept
     if (f95Layout())
         return f95Inventory;
     if (eightELayout())
-        return eightEInventory;
+        return pzre::d4Layout() ? d4Inventory : eightEInventory;
     if (deb8Layout())
         return deb8Inventory;
     return de755WorldLayout() ? de755Inventory : legacyInventory;
@@ -124,14 +129,16 @@ constexpr InventoryOperations deb8Operations{0x1e1970, 0x1e26e0, 0x46cb40, 0x292
 constexpr InventoryOperations fiveAcOperations{0x5b1210, 0x5b1f80, 0x791140, 0xc13288, 0xc13350};
 constexpr InventoryOperations f95Operations{0x35ed60, 0x35fad0, 0x23d030, 0xe78870, 0xe78938};
 constexpr InventoryOperations eightEOperations{
-    0x659a00, 0x65a770, 0x284c40, eightEContainers + 0x78, eightEContainers + 0x140};
+    0x659a00, 0x65a770, 0x284c40, familyContainers.eightE + 0x78, familyContainers.eightE + 0x140};
+constexpr InventoryOperations d4Operations{
+    0x2f2d40, 0x2f3ab0, 0x7a62e0, familyContainers.d4 + 0x78, familyContainers.d4 + 0x140};
 
 const InventoryOperations& inventoryOperations() noexcept
 {
     if (f95Layout())
         return f95Operations;
     if (eightELayout())
-        return eightEOperations;
+        return pzre::d4Layout() ? d4Operations : eightEOperations;
     if (fiveAcLayout())
         return fiveAcOperations;
     return deb8Layout() ? deb8Operations : ef4Operations;
@@ -180,9 +187,12 @@ constexpr TownInventoryAddresses f95TownInventory{
     0xe78988, 0xe65b00, 0xe787f8, 0xe788e8, 0xe787a8, 0x6a3a60, 0x6a6540,
     0xe65a88, 0xe788c0, 0, 0, 0xe65d40};
 constexpr TownInventoryAddresses eightETownInventory{
-    0x2c2ced0, 0x2c194d0, eightEContainers, eightEContainers + 0xf0, eightEItems + 0xf8, 0x47e890, 0x481370,
-    0x2c19458, eightEContainers + 0xc8, 0, 0x294d0};
-constexpr uintptr_t eightEContainerTypeNames = 0x2c19478;
+    0x2c2ced0, 0x2c194d0, familyContainers.eightE, familyContainers.eightE + 0xf0, familyItems.eightE + 0xf8, 0x47e890, 0x481370,
+    0x2c19458, familyContainers.eightE + 0xc8, 0, 0x294d0};
+constexpr TownInventoryAddresses d4TownInventory{
+    0x294b790, 0x2937d60, familyContainers.d4, familyContainers.d4 + 0xf0, familyItems.d4 + 0xf8, 0x361ba0, 0x364680,
+    0x2937ce8, familyContainers.d4 + 0xc8, 0, 0x43b7b0};
+constexpr FamilyRva familyContainerTypeNames{0x2c19478, 0x2937d08};
 
 bool stockInventoryViewsAvailable() noexcept
 {
@@ -198,7 +208,7 @@ const TownInventoryAddresses& townAddresses() noexcept
     if (f95Layout())
         return f95TownInventory;
     if (eightELayout())
-        return eightETownInventory;
+        return pzre::d4Layout() ? d4TownInventory : eightETownInventory;
     if (deb8Layout())
         return deb8TownInventory;
     return ef4Layout() ? ef4TownInventory : de755TownInventory;
@@ -214,8 +224,8 @@ constexpr uint32_t suspendedHolder = 0x80000000;
 constexpr int maxContainerCapacity = 10000;
 constexpr uintptr_t fiveAcContainerWeightReductions = 0xc13260;
 constexpr uintptr_t f95EnsureFloorContainerRva = 0x368660;
-constexpr uintptr_t eightEEnsureFloorContainerRva = 0x663320;
-constexpr uintptr_t eightENewContainerRva = 0x659f90;
+constexpr FamilyRva familyEnsureFloorContainerRva{0x663320, 0x2fc660};
+constexpr FamilyRva familyNewContainerRva{0x659f90, 0x2f32d0};
 constexpr float eightEPlayerInventoryCapacity = 50.f;
 
 struct Array {
@@ -463,13 +473,13 @@ uint32_t containerForAdd(const unsigned char* image, void* context, uint32_t han
         return 0;
 
     // pz_item.odin: player_inventory creates a Player row using Player.who as its holder.
-    const auto* player = image + eightEPlayerRva;
+    const auto* player = image + familyPlayerRva.current();
     const auto holder = read<uint16_t>(player);
     auto* inventory = const_cast<unsigned char*>(player + playerInventoryOffset);
     if (!holder || !readable(inventory, sizeof(uint32_t), true))
         return 0;
     using NewContainer = uint32_t (*)(uint8_t, float, uint8_t, uint32_t, void*);
-    const auto allocate = reinterpret_cast<NewContainer>(image + eightENewContainerRva);
+    const auto allocate = reinterpret_cast<NewContainer>(image + familyNewContainerRva.current());
     const auto id = allocate(playerContainerKind, eightEPlayerInventoryCapacity, 0, *holder, context);
     if (id)
         std::memcpy(inventory, &id, sizeof id);
@@ -768,7 +778,7 @@ std::string_view nativeContainerType(const unsigned char* image, uint32_t id) no
     if (!type)
         return {};
     if (eightELayout()) {
-        const auto name = entry<String>(image, eightEContainerTypeNames, *type);
+        const auto name = entry<String>(image, familyContainerTypeNames.current(), *type);
         return name ? nativeText(*name) : std::string_view{};
     }
     const auto names = inventoryMap<String, uint16_t>(image, town.registeredTypeNames);
@@ -810,7 +820,7 @@ uint32_t floorContainer(const unsigned char* image, const TilePosition& tile) no
 uint32_t ensureFloorContainer(const unsigned char* image, void* context, const TilePosition& tile) noexcept
 {
     using Ensure = uint32_t (*)(const TilePosition*, void*);
-    const auto address = eightELayout() ? eightEEnsureFloorContainerRva : f95EnsureFloorContainerRva;
+    const auto address = eightELayout() ? familyEnsureFloorContainerRva.current() : f95EnsureFloorContainerRva;
     const auto id = reinterpret_cast<Ensure>(image + address)(&tile, context);
     return id && entry<uint8_t>(image, townAddresses().containerKinds, id - 1) == floorKind ? id : 0;
 }
@@ -860,7 +870,7 @@ void pushHandle(lua_State* l, const char* type, int64_t generation, uint32_t id,
         int uservalues = 0;
         if (type == containerClass && inventoryOperationsAvailable())
             uservalues = stockInventoryViewsAvailable() ? 3 : 1;
-        else if (type == itemClass && f95Layout())
+        else if (type == itemClass && (f95Layout() || eightELayout()))
             uservalues = 1;
         auto* value = static_cast<Handle*>(lua_newuserdatauv(l, sizeof(Handle), uservalues));
         *value = {generation, id, floorOwner};
@@ -903,6 +913,20 @@ std::string inventoryItemDataKey(uint32_t id, std::string_view type)
     return ("item:" + std::to_string(id) + ":").append(type);
 }
 
+// Visual instances wrap a script Item. Other builds use its canonical name directly.
+void pushItemArgument(lua_State* l, int index)
+{
+    if (!luaL_testudata(l, index, "pzre.DetachedInventoryItem")) {
+        lua_pushvalue(l, index);
+        return;
+    }
+    if (lua_getiuservalue(l, index, 1) == LUA_TUSERDATA) {
+        const auto name = checkScriptItemName(l, -1);
+        lua_pushlstring(l, name.data(), name.size());
+        lua_remove(l, -2);
+    }
+}
+
 std::string itemPreferenceKey(lua_State* l, const ItemEdits& items, uint32_t id, std::string_view type)
 {
     peekObjectModData(l, inventoryItemDataKey(id, type));
@@ -936,6 +960,16 @@ std::string_view displayName(const UiText& text, const std::string& id, std::str
     return label;
 }
 
+std::string scriptDisplayName(const ItemEdits& items, const UiText& text, const std::string& id,
+                              std::string_view label)
+{
+    const auto edit=items.scriptProperty(id,"displayname");
+    if (edit.empty()) return std::string(displayName(text,id,label));
+    if (edit.compare(0,9,"ItemName_")==0)
+        if (const auto translated=text.itemName(edit)) return std::string(*translated);
+    return edit;
+}
+
 int missingInventoryCall(lua_State* l)
 {
     lua_pushnil(l);
@@ -963,11 +997,12 @@ int capturedInventoryProperty(lua_State* l)
 }
 
 enum class ListOp { Size, Empty, Get, Contains };
-enum class Selection { All, FullType, Count, Contains, First, FirstTag, FirstTagRecursive, TagEval, TagEvalRecursive };
+enum class Selection { All, FullType, Count, Contains, ContainsRecursive, Id, IdRecursive, First,
+    FirstTag, FirstTagRecursive, TagEval, TagEvalRecursive };
 enum CollectionFilter { FilterTag = 1, FilterType = 2, FilterPredicate = 4, IncludeBags = 8, FilterCategory = 16 };
 enum class Property { Type, Category, DisplayCategory, BodyLocation, Module, FullType, Name, Id, Weight, HotbarWeight,
     Parent, Contents, ItemType, IsItemType, Icon, IsFood, Equipped, AttachedSlot, Favorite, SetFavorite,
-    ModData, Condition, ConditionMax,
+    ModData, BloodClothing, CanHaveHoles, Condition, ConditionMax,
     Broken, WorldItem, Unwanted, SetUnwanted, ScriptItem, DeviceData, DoubleClickRecipe, Tooltip };
 enum class HotbarProperty { Type, Provided, Replacement, Slot, SlotType, Model, TwoHanded, Weapon };
 enum class WorldProperty { Item, Square, Index, X, Y, Z, OffX, OffY, WorldX, WorldY, SquareIndex, Sprite, Container, ModData, HasModData };
@@ -1594,7 +1629,7 @@ std::optional<uint8_t> nativeBagWeightReduction(const unsigned char* image, uint
     const auto item = holder ? details(image, *holder) : std::nullopt;
     if (!item || item->contents != owner)
         return std::nullopt;
-    const auto reductions = eightELayout() ? eightEContainers + 0x50 : fiveAcContainerWeightReductions;
+    const auto reductions = eightELayout() ? familyContainers.current() + 0x50 : fiveAcContainerWeightReductions;
     return entry<uint8_t>(image, reductions, owner - 1);
 }
 
@@ -1710,6 +1745,12 @@ void LuaInventory::expose(lua_State* l)
     add("getItemFromType", containerSelect, static_cast<int>(Selection::First));
     add("getItemCount", containerSelect, static_cast<int>(Selection::Count));
     add("contains", containerSelect, static_cast<int>(Selection::Contains));
+    if (eightELayout()) {
+        add("containsRecursive", containerSelect, static_cast<int>(Selection::ContainsRecursive));
+        add("getItemWithID", containerSelect, static_cast<int>(Selection::Id));
+        add("getItemWithIDRecursiv", containerSelect, static_cast<int>(Selection::IdRecursive));
+        add("getItemWithIDRecursive", containerSelect, static_cast<int>(Selection::IdRecursive));
+    }
     const auto addContainsMethods = [&] {
         add("containsType", containerHasItems);
         add("containsTypeRecurse", containerHasItems, IncludeBags);
@@ -1888,12 +1929,16 @@ void LuaInventory::expose(lua_State* l)
         add("setAttachedSlot", itemHotbarProperty, -static_cast<int>(HotbarProperty::Slot));
         add("setAttachedSlotType", itemHotbarProperty, -static_cast<int>(HotbarProperty::SlotType));
         add("setAttachedToModel", itemHotbarProperty, -static_cast<int>(HotbarProperty::Model));
+    }
+    if (f95Layout() || eightELayout()) {
         add("getJobDelta", itemJobProperty, 1);
         add("setJobDelta", itemJobProperty, -1);
         add("getJobType", itemJobProperty, 2);
         add("setJobType", itemJobProperty, -2);
         add("getIsCraftingConsumed", itemJobProperty, 3);
         add("setIsCraftingConsumed", itemJobProperty, -3);
+    }
+    if (f95Layout()) {
         add("isOnGroundOrInsideBagOnSquare", itemOnSquare);
         add("isHumanCorpse", [](lua_State* current) {
             const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(current, lua_upvalueindex(1)));
@@ -1908,6 +1953,10 @@ void LuaInventory::expose(lua_State* l)
         add("getEquippedWeight", itemProperty, static_cast<int>(Property::HotbarWeight));
     }
     add("getModData", itemProperty, static_cast<int>(Property::ModData));
+    if (eightELayout()) {
+        add("getBloodClothingType", itemProperty, static_cast<int>(Property::BloodClothing));
+        add("getCanHaveHoles", itemProperty, static_cast<int>(Property::CanHaveHoles));
+    }
     add("isUnwanted", itemProperty, static_cast<int>(Property::Unwanted));
     add("setUnwanted", itemProperty, static_cast<int>(Property::SetUnwanted));
     add("getCondition", itemProperty, static_cast<int>(Property::Condition));
@@ -2045,6 +2094,26 @@ int LuaInventory::pushPlayerAttachment(lua_State* l) const
     return 1;
 }
 
+int LuaInventory::pushPlayerAttachments(lua_State* l) const
+{
+    lua_createtable(l, 10, 0);
+    int index = 0;
+    const auto attached = nativePlayerAttachments(image, context);
+    for (size_t slot = 0; slot < attached.size(); ++slot) {
+        if (!attached[slot]) continue;
+        const auto location = nativeItemAttachmentText(image, context, attached[slot], static_cast<int>(slot + 1), true);
+        lua_createtable(l, 0, 2);
+        pushItemById(l, attached[slot]);
+        lua_setfield(l, -2, "item");
+        if (!location.empty()) {
+            lua_pushlstring(l, location.data(), location.size());
+            lua_setfield(l, -2, "location");
+        }
+        lua_rawseti(l, -2, ++index);
+    }
+    return 1;
+}
+
 int LuaInventory::removePlayerHeldItem(lua_State* l) const
 {
     const auto item = liveItemId(l, 2);
@@ -2064,7 +2133,7 @@ std::vector<LuaInventory::FilledContainer> LuaInventory::takeFilledContainers(st
     std::vector<FilledContainer> filled;
     if (!image || !eightELayout())
         return filled;
-    const auto kinds = read<Array>(image + eightEContainers);
+    const auto kinds = read<Array>(image + familyContainers.current());
     if (!kinds || kinds->size < 0)
         return filled;
     const auto count = static_cast<size_t>(kinds->size);
@@ -2073,8 +2142,8 @@ std::vector<LuaInventory::FilledContainer> LuaInventory::takeFilledContainers(st
         return filled;
     }
     for (size_t row = *seen; row < count; ++row) {
-        const auto kind = entry<uint8_t>(image, eightEContainers, row);
-        const auto square = entry<std::array<int32_t, 3>>(image, eightEContainers + 0xf0, row);
+        const auto kind = entry<uint8_t>(image, familyContainers.current(), row);
+        const auto square = entry<std::array<int32_t, 3>>(image, familyContainers.current() + 0xf0, row);
         if (!kind || *kind != objectKind || !square)
             continue;
         const auto id = static_cast<uint32_t>(row + 1);
@@ -2128,6 +2197,42 @@ void LuaInventory::pushItemById(lua_State* l, uint32_t id) const
         lua_pushnil(l);
 }
 
+void LuaInventory::newDetachedItem(lua_State* l)
+{
+    auto* value = static_cast<Handle*>(lua_newuserdatauv(l, sizeof(Handle), 4));
+    *value = {};
+    luaL_setmetatable(l, "pzre.DetachedInventoryItem");
+}
+
+void LuaInventory::bindDetachedItem(lua_State* l, int index, uint32_t id) const
+{
+    auto* handle = static_cast<Handle*>(luaL_testudata(l, index, "pzre.DetachedInventoryItem"));
+    if (!handle || lua_rawlen(l, index) != sizeof(Handle) || !id)
+        return;
+    const auto info = details(image, id);
+    if (!info)
+        return;
+    // Keep the very same ModData table even if a mod retained it before AddItem.
+    if (lua_getiuservalue(l, index, 3) == LUA_TTABLE)
+        setObjectModData(l, inventoryItemDataKey(id, info->type), -1);
+    lua_pop(l, 1);
+    if (eightELayout()) {
+        if (lua_getiuservalue(l, index, 4) == LUA_TNUMBER)
+            nativeInventorySetCondition(image, context, id, lua_tointeger(l, -1));
+        lua_pop(l, 1);
+    }
+    *handle = {generation, id, 0};
+    lua_pushnil(l);
+    lua_setiuservalue(l, index, 1);
+    luaL_getmetatable(l, itemClass);
+    lua_pushvalue(l, -1);
+    lua_setmetatable(l, index);
+    lua_getfield(l, -1, "__bridge_instances");
+    lua_pushvalue(l, index);
+    lua_rawseti(l, -2, id);
+    lua_pop(l, 2);
+}
+
 std::optional<uint32_t> LuaInventory::liveItemId(lua_State* l, int index) const noexcept
 {
     const auto* handle = static_cast<const Handle*>(luaL_testudata(l, index, itemClass));
@@ -2159,7 +2264,7 @@ void LuaInventory::pushItemSnapshot(lua_State* l, const NativeInventoryItemSnaps
     field("getType", items.typeName(snapshot.type));
     field("getModule", items.moduleName(snapshot.type));
     field("getFullType", itemType);
-    const auto name = displayName(text, itemType, snapshot.displayName);
+    const auto name = scriptDisplayName(items, text, itemType, snapshot.displayName);
     field("getName", name);
     field("getDisplayName", name);
     if (snapshot.condition) {
@@ -2257,10 +2362,7 @@ int LuaInventory::addWorldInventoryItem(lua_State* l, int x, int y, int z) const
         }
         source = info->owner;
     } else {
-        if (luaL_testudata(l, 2, "pzre.DetachedInventoryItem"))
-            lua_getiuservalue(l, 2, 1);
-        else
-            lua_pushvalue(l, 2);
+        pushItemArgument(l, 2);
         size_t length = 0;
         const auto* key = lua_tolstring(l, -1, &length);
         if (key) {
@@ -2287,6 +2389,7 @@ int LuaInventory::addWorldInventoryItem(lua_State* l, int x, int y, int z) const
         }
     } else {
         item = nativeInventoryAdd(image, context, owner, *definition);
+        bindDetachedItem(l, 2, item);
     }
     if (item) {
         // item_move initializes the native placement. The Lua call supplies the two horizontal offsets.
@@ -2756,7 +2859,7 @@ int LuaInventory::containerProperty(lua_State* l)
             return 1;
         if (container && kind == bagContainerKind) {
             if (const auto item = details(api.image, container->containingItem)) {
-                pushText(l, displayName(api.text, fullType(api.items, item->type), item->displayName));
+                pushText(l, scriptDisplayName(api.items, api.text, fullType(api.items, item->type), item->displayName));
                 return 1;
             }
         }
@@ -2854,16 +2957,14 @@ int LuaInventory::containerAddItem(lua_State* l)
             lua_pushnil(l);
         return 1;
     }
-    if (luaL_testudata(l, 2, "pzre.DetachedInventoryItem")) {
-        lua_getiuservalue(l, 2, 1);
-        lua_replace(l, 2);
-    }
+    pushItemArgument(l, 2);
     size_t length = 0;
-    const char* name = luaL_checklstring(l, 2, &length);
+    const char* name = luaL_checklstring(l, -1, &length);
     const auto type = api.items.name(std::string_view(name, length));
     const auto definition = type ? nativeInventoryDefinition(api.image, *type) : std::nullopt;
     const auto owner = definition ? containerForAdd(api.image, api.context, container.id) : 0;
     const auto item = definition ? nativeInventoryAdd(api.image, api.context, owner, *definition) : 0;
+    api.bindDetachedItem(l, 2, item);
     api.pushItemById(l, item);
     return 1;
 }
@@ -3191,7 +3292,14 @@ int LuaInventory::containerSelect(lua_State* l)
     const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(l, lua_upvalueindex(1)));
     const auto inventory = checked(l, containerClass, api.image, api.generation);
     const auto operation = static_cast<Selection>(lua_tointeger(l, lua_upvalueindex(2)));
-    const auto* item = operation == Selection::Contains
+    const bool contains = operation == Selection::Contains || operation == Selection::ContainsRecursive;
+    const bool byId = operation == Selection::Id || operation == Selection::IdRecursive;
+    const auto requestedId = byId ? luaL_checkinteger(l, 2) : 0;
+    if (contains && luaL_testudata(l, 2, "pzre.DetachedInventoryItem")) {
+        lua_pushboolean(l, 0);
+        return 1;
+    }
+    const auto* item = contains
         ? static_cast<const Handle*>(luaL_testudata(l, 2, itemClass)) : nullptr;
     const bool byTag = operation >= Selection::FirstTag;
     const bool eval = operation == Selection::TagEval || operation == Selection::TagEvalRecursive;
@@ -3200,7 +3308,7 @@ int LuaInventory::containerSelect(lua_State* l)
     std::string_view requested;
     if (byTag) {
         requested = checkItemTag(l, 2);
-    } else if (!item) {
+    } else if (!item && !byId) {
         size_t length = 0;
         const char* type = luaL_checklstring(l, 2, &length);
         requested = {type, length};
@@ -3208,8 +3316,8 @@ int LuaInventory::containerSelect(lua_State* l)
     const auto dot = requested.rfind('.');
     const bool qualified = dot != std::string_view::npos;
     const bool recurse = byTag ? operation == Selection::FirstTagRecursive || operation == Selection::TagEvalRecursive
-        : lua_toboolean(l, 3) != 0;
-    const bool first = byTag || operation == Selection::First || operation == Selection::Contains;
+        : operation == Selection::ContainsRecursive || operation == Selection::IdRecursive || lua_toboolean(l, 3) != 0;
+    const bool first = byTag || byId || operation == Selection::First || contains;
     std::vector<uint32_t> matches;
     std::unordered_set<uint32_t> visited;
     const auto collect = [&](auto&& visit, uint32_t container, unsigned depth) -> bool {
@@ -3224,6 +3332,7 @@ int LuaInventory::containerSelect(lua_State* l)
             if (!row)
                 continue;
             bool same = item ? item->generation == api.generation && item->id == ids[i]
+                : byId ? requestedId == static_cast<int32_t>(ids[i])
                 : byTag ? api.items.hasTag(row->type, requested)
                 : qualified ? api.items.typeName(row->type) == requested.substr(dot + 1) &&
                     api.items.moduleName(row->type) == requested.substr(0, dot)
@@ -3247,7 +3356,7 @@ int LuaInventory::containerSelect(lua_State* l)
     };
     if (operation != Selection::FullType || qualified)
         collect(collect, containerId(api.image, inventory.id), 0);
-    if (operation == Selection::Contains) {
+    if (contains) {
         lua_pushboolean(l, !matches.empty());
     } else if (operation == Selection::Count) {
         lua_pushinteger(l, static_cast<lua_Integer>(matches.size()));
@@ -3654,7 +3763,7 @@ int LuaInventory::itemProperty(lua_State* l)
                 definitionStride, sizeof(String));
             if (!nativeName)
                 return luaL_error(l, "Inventory item no longer exists");
-            pushText(l, displayName(api.text, fullType(api.items, type), nativeText(*nativeName)));
+            pushText(l, scriptDisplayName(api.items, api.text, fullType(api.items, type), nativeText(*nativeName)));
             break;
         }
         case Property::Id: lua_pushinteger(l, static_cast<int32_t>(item.id)); break;
@@ -3746,8 +3855,16 @@ int LuaInventory::itemProperty(lua_State* l)
                 nativeInventoryTouch(api.image, api.context, *owner);
             return 0;
         }
+        case Property::BloodClothing: return pushBloodClothing(l, api.items, type);
+        case Property::CanHaveHoles: return pushCanHaveHoles(l, api.items, type);
         case Property::ModData: {
-            pushObjectModData(l, inventoryItemDataKey(item.id, type));
+            const auto key = inventoryItemDataKey(item.id, type);
+            peekObjectModData(l, key);
+            if (lua_isnil(l, -1)) {
+                lua_pop(l, 1);
+                pushObjectModData(l, key);
+                if (eightELayout()) api.items.applyModDefaults(l, type);
+            }
             break;
         }
         case Property::Unwanted:
@@ -3835,6 +3952,6 @@ int LuaInventory::translatedName(lua_State* l)
 void LuaInventory::pushScriptItemDisplayName(lua_State* l, std::string_view item) const
 {
     const auto full = fullType(items, item);
-    pushText(l, displayName(text, full, items.displayName(item).value_or(std::string_view{})));
+    pushText(l, scriptDisplayName(items, text, full, items.displayName(item).value_or(std::string_view{})));
 }
 }

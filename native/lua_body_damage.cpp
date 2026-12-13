@@ -58,14 +58,18 @@ constexpr BodyLayout f95Body{
     0x483a90, 0x485bc0, 0x2e8280, 0x2f5110, 0x6ef2b0, 0x2f2d90, 0x2e05d0, 0x2e5650
 };
 constexpr BodyLayout eightEBody{
-    eightEPlayerRva + nativeBodyDamageOffset, 0x2c2cb20, 0x65a770, 0x3c10a0, 0x3becb0,
+    familyPlayerRva.eightE + nativeBodyDamageOffset, 0x2c2cb20, 0x65a770, 0x3c10a0, 0x3becb0,
     0x3bcce0, 0x3bee10, 0x3da960, 0x3e74c0, 0x6fd400, 0x3e4790, 0x3d2cb0, 0x3d7960
+};
+constexpr BodyLayout d4Body{
+    familyPlayerRva.d4 + nativeBodyDamageOffset, 0x294b3e0, 0x2f3ab0, 0x396050, 0x393c60,
+    0x391c90, 0x393dc0, 0x67b750, 0x6882b0, 0xdfb10, 0x685580, 0x673aa0, 0x678750
 };
 
 const BodyLayout& bodyLayout() noexcept
 {
     if (eightELayout())
-        return eightEBody;
+        return pzre::d4Layout() ? d4Body : eightEBody;
     if (f95Layout())
         return f95Body;
     if (fiveAcLayout())

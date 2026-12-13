@@ -1,5 +1,6 @@
 #pragma once
 
+#include "runtime.hpp"
 #include <cstddef>
 #include <cstdint>
 
@@ -9,12 +10,14 @@ inline constexpr size_t ef4PlayerMovingOffset = 0x16a0;
 inline constexpr size_t ef4PlayerDeadOffset = 0x2170;
 inline constexpr size_t ef4PlayerAsleepOffset = 0xa888;
 inline constexpr size_t ef4PlayerStateOffset = 0xa480;
+inline constexpr size_t ef4IgnoreMovementOffset = 0xa598;
+inline constexpr size_t ef4BlockMovementOffset = 0xa599;
 inline constexpr size_t ef4PlayerItemActionCountOffset = 0x15d4;
 inline constexpr size_t ef4PlayerTraversalActionOffset = 0xa608;
 inline constexpr uintptr_t deb8PlayerRva = 0xbd17b8;
 inline constexpr uintptr_t fiveAcPlayerRva = 0xbd14f8;
 inline constexpr uintptr_t f95PlayerRva = 0xb9bdd0;
-inline constexpr uintptr_t eightEPlayerRva = 0xbe6188;
+inline constexpr FamilyRva familyPlayerRva{0xbe6188, 0xbe7848};
 inline constexpr size_t deb8PlayerStateOffset = 0xa478;
 inline constexpr size_t deb8PlayerAsleepOffset = 0xa880;
 
@@ -61,7 +64,8 @@ inline uint32_t readNativeActorStatus(const unsigned char* actor) noexcept
         {0x1689, Flag::Aiming}, {0x2308 - OffsetAdjustment, Flag::AimAtFloor},
         {0x21ca - OffsetAdjustment, Flag::AttackStarted}, {0x21c8 - OffsetAdjustment, Flag::DoShove},
         {0x2488 - OffsetAdjustment, Flag::RangedWeaponEmpty}, {0xa684 - OffsetAdjustment, Flag::Falling},
-        {0xa599 - OffsetAdjustment, Flag::BlockMovement}, {0xa598 - OffsetAdjustment, Flag::IgnoreMovement},
+        {ef4BlockMovementOffset - OffsetAdjustment, Flag::BlockMovement},
+        {ef4IgnoreMovementOffset - OffsetAdjustment, Flag::IgnoreMovement},
         {ef4PlayerMovingOffset, Flag::Moving},
         {0x16a1, Flag::Running}, {0x16a2, Flag::Sprinting}, {0x1688, Flag::Sneaking},
     };

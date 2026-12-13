@@ -20,8 +20,8 @@ constexpr uintptr_t ef4AvatarFrame = 0x70dd40;
 constexpr uintptr_t ef4AvatarDragging = 0x2fbe7c4;
 constexpr uintptr_t f95AvatarFrame = 0x72ad60;
 constexpr uintptr_t f95AvatarDragging = 0x2fc1674;
-constexpr uintptr_t eightEAvatarFrame = 0x35d380;
-constexpr uintptr_t eightEAvatarDragging = 0x2967454;
+constexpr FamilyRva familyAvatarFrame{0x35d380, 0x1166c0};
+constexpr FamilyRva familyAvatarDragging{0x2967454, 0xc1127c};
 constexpr double nativeRadiansPerPixel = 0.012;
 constexpr double fullTurn = 6.28318530717958647692;
 
@@ -245,8 +245,8 @@ extern "C" __declspec(dllexport) uint64_t PzreEf4CharacterPreview(const pzre::Pr
     const bool current = pzre::f95Layout();
     const bool eightE = pzre::eightELayout();
     const auto draw = reinterpret_cast<pzre::Ef4AvatarFrame>(
-        image + (eightE ? pzre::eightEAvatarFrame : current ? pzre::f95AvatarFrame : pzre::ef4AvatarFrame));
-    const auto draggingRva = eightE ? pzre::eightEAvatarDragging :
+        image + (eightE ? pzre::familyAvatarFrame.current() : current ? pzre::f95AvatarFrame : pzre::ef4AvatarFrame));
+    const auto draggingRva = eightE ? pzre::familyAvatarDragging.current() :
         current ? pzre::f95AvatarDragging : pzre::ef4AvatarDragging;
     const bool dragging = image[draggingRva] != 0;
     return draw(rect, layers, appearance, lane, pzre::adjustPreview(yaw, dragging), motion, seconds, target, context);

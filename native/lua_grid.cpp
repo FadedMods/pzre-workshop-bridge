@@ -183,13 +183,14 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
         method("getRoomList", emptyObjectList);
     }
     if (eightELayout()) {
+        method("getFreeTile", freeTile);
         // No snow cover is read from the fork yet: the cell reports none.
         lua_pushcfunction(l, [](lua_State* state) { lua_pushnumber(state, 0); return 1; });
         lua_setfield(l, -2, "getSnowTarget");
     }
     method("getDrag", cellDrag);
     method("setDrag", cellDrag, 1);
-    if (ef4Layout() || bridgeLayout() || f95Layout())
+    if (ef4Layout() || bridgeLayout() || f95Layout() || eightELayout())
         method("getSpriteManager", spriteManager);
     if (townFrameLayout() || f95Layout() || eightELayout())
         method("getZombieList", zombieList);
@@ -210,6 +211,45 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
     lua_pushcclosure(l, cell, 1);
     lua_setglobal(l, "getCell");
 
+    if (eightELayout()) {
+        lua_newtable(l);
+        method("lineClear", [](lua_State* state) {
+            const auto& world = api(state);
+            int p[6]{};
+            for (int i = 0; i < 6; ++i) {
+                const auto value = luaL_checknumber(state, 2 + i);
+                const bool level = i % 3 == 2;
+                if (!(value >= (level ? -32 : 0) && value < (level ? 32 : mapEdge))) {
+                    lua_pushliteral(state, "Blocked");
+                    return 1;
+                }
+                p[i] = static_cast<int>(std::floor(value));
+            }
+            // Step through resident tiles. Honor closed doors and solid edges
+            // using the same native collision query as isBlockedTo.
+            int x = p[0], y = p[1], z = p[2];
+            const int dx = std::abs(p[3]-x), dy = std::abs(p[4]-y);
+            const int sx = x < p[3] ? 1 : -1, sy = y < p[4] ? 1 : -1;
+            auto* image = world.tileImage();
+            bool clear = image && world.context && p[5] == z && dx <= 256 && dy <= 256 &&
+                townGridSquareExists(image, x, y, z, world.context);
+            int error = dx-dy;
+            while (clear && (x != p[3] || y != p[4])) {
+                int nextX = x, nextY = y;
+                const int twice = 2 * error;
+                if (twice > -dy) { error -= dy; nextX += sx; }
+                if (twice < dx) { error += dx; nextY += sy; }
+                clear = townGridSquareExists(image, nextX, nextY, z, world.context) &&
+                    !townBlockedBetween(image, world.context, x, y, nextX, nextY, z);
+                x = nextX;
+                y = nextY;
+            }
+            lua_pushstring(state, clear ? "Clear" : "Blocked");
+            return 1;
+        });
+        lua_setglobal(l, "LosUtil");
+    }
+
     if (ef4Layout() || bridgeLayout() || f95Layout() || eightELayout()) {
         lua_newtable(l);
         method("getCell", cell);
@@ -221,6 +261,14 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
         }
         if (bridgeLayout() || eightELayout()) {
             method("getRandomizedWorldBase", randomizedWorldBase);
+            if (eightELayout()) {
+                luaL_newmetatable(l, "pzre.MetaGrid");
+                lua_pushvalue(l, -1);
+                lua_setfield(l, -2, "__index");
+                method("getRoomsIntersecting", metaIntersections, RoomDef);
+                method("getBuildingsIntersecting", metaIntersections, BuildingDef);
+                lua_pop(l, 1);
+            }
             method("getMetaGrid", metaGrid);
         }
         lua_rawsetp(l, LUA_REGISTRYINDEX, &worldKey);
@@ -239,7 +287,7 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
     method("getAdjacentSquare", adjacent);
     method("isSolidFloor", floor);
     method("TreatAsSolidFloor", floor);
-    if (fiveAcLayout())
+    if (fiveAcLayout() || eightELayout())
         method("isOutside", exterior);
     if (bridgeLayout()) {
         method("getLightLevel", [](lua_State* state) { lua_pushnumber(state, 0); return 1; });
@@ -256,11 +304,13 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
         method("haveBlood", [](lua_State* state) { lua_pushboolean(state, 0); return 1; });
     }
     method("Is", hasFlag);
-    if (ef4Layout() || bridgeLayout() || f95Layout())
+    if (ef4Layout() || bridgeLayout() || f95Layout() || eightELayout())
         method("has", hasFlag);
     method("getModData", modData);
     if (townGridReadsAvailable()) {
         method("getRoom", squareLocation, Room);
+        if (eightELayout())
+            method("getRoomDef", squareLocation, RoomDef);
         method("getBuilding", squareLocation, Building);
         method("getBuildingDef", squareLocation, BuildingDef);
         method("getChunk", chunk);
@@ -327,6 +377,17 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
         locationClass(RoomDef, "RoomDef");
         method("getName", roomName, RoomDef);
         method("getBuilding", roomBuilding, RoomDef);
+        if (eightELayout()) {
+            method("getX", roomBounds, 0);
+            method("getY", roomBounds, 1);
+            method("getW", roomBounds, 2);
+            method("getH", roomBounds, 3);
+            method("getZ", roomBounds, 4);
+            method("getRects", roomBounds, 5);
+            method("getID", roomBounds, 6);
+            method("getX2", roomBounds, 7);
+            method("getY2", roomBounds, 8);
+        }
         lua_pop(l, 1);
 
         locationClass(Building, "IsoBuilding");
@@ -338,6 +399,8 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
         method("getY", buildingBounds, 1);
         method("getW", buildingBounds, 2);
         method("getH", buildingBounds, 3);
+        method("getX2", buildingBounds, 4);
+        method("getY2", buildingBounds, 5);
         method("getRooms", buildingRooms);
         lua_pop(l, 1);
 
@@ -356,12 +419,12 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
 
 int LuaGrid::hasFlag(lua_State* l)
 {
-    const bool useSpriteProperties = ef4Layout() || bridgeLayout() || f95Layout();
+    const bool useSpriteProperties = ef4Layout() || bridgeLayout() || f95Layout() || eightELayout();
     const auto key = lua_type(l, 2) == LUA_TSTRING && useSpriteProperties ? std::string_view(lua_tostring(l, 2)) :
         checkIsoFlag(l, 2);
     if (key == "solidfloor")
         return floor(l);
-    if (key == "exterior" && fiveAcLayout())
+    if (key == "exterior" && (fiveAcLayout() || eightELayout()))
         return exterior(l);
     if (!useSpriteProperties)
         return luaL_error(l, "This tile flag has no native terrain binding");
@@ -386,6 +449,11 @@ void LuaGrid::beginFrame(const unsigned char* gameImage, void* gameContext, int6
     image = deb8Layout() ? nullptr : gameImage;
     zombieImage = gameImage;
     context = gameContext;
+    if (generation != playerGeneration) {
+        roomIndex.rooms.clear();
+        scriptVehicles.clear();
+    }
+    placedThisFrame = 0;
     generation = playerGeneration;
     playerPosition = player;
     zombiesLoaded = false;
@@ -705,7 +773,7 @@ int LuaGrid::squareLocation(lua_State* l)
     const auto& square = checkedSquare(l, world.tileImage(), world.generation);
     const auto kind = locationKind(l);
     const auto id = de755TileRoom(world.tileImage(), square.x, square.y, square.z, world.context);
-    if (id && kind != Room) {
+    if (id && (kind == Building || kind == BuildingDef)) {
         const auto room = de755Room(world.tileImage(), *id);
         pushLocation(l, kind, room ? room->building : -1, world.generation);
     } else {
@@ -942,6 +1010,103 @@ std::string LuaGrid::roomNameAt(int x, int y, int z) const
     return room ? std::string(room->name) : std::string{};
 }
 
+int LuaGrid::metaIntersections(lua_State* l)
+{
+    auto& world = api(l);
+    if (!world.tileImage() || !isArrayList(l, 6))
+        return 0;
+    int box[4]{};
+    for (int i = 0; i < 4; ++i) {
+        const auto n = luaL_checknumber(l, 2 + i);
+        if (!std::isfinite(n) || n < INT32_MIN || n > INT32_MAX)
+            return 0;
+        box[i] = static_cast<int>(std::floor(n));
+    }
+    const auto kind = locationKind(l);
+    world.roomIndex.build(world.tileImage());
+    const auto ids = world.roomIndex.intersect(world.tileImage(), box[0], box[1], box[2], box[3], kind == BuildingDef);
+    for (const auto id : ids) {
+        pushLocation(l, kind, id, world.generation);
+        appendArrayList(l, 6, -1);
+        lua_pop(l, 1);
+    }
+    return 0;
+}
+
+int LuaGrid::roomBounds(lua_State* l)
+{
+    const auto& world = api(l);
+    const auto id = checkedLocation(l, RoomDef, world.tileImage(), world.generation);
+    const auto room = de755Room(world.tileImage(), id);
+    if (!room || !room->rectCount) {
+        lua_pushnil(l);
+        return 1;
+    }
+    const auto property = lua_tointeger(l, lua_upvalueindex(2));
+    if (property == 4 || property == 6) {
+        lua_pushinteger(l, property == 4 ? room->z : id);
+        return 1;
+    }
+    if (property == 5)
+        pushArrayList(l);
+    int64_t x = INT64_MAX, y = INT64_MAX, right = INT64_MIN, bottom = INT64_MIN;
+    for (size_t i = 0; i < room->rectCount; ++i) {
+        const auto& rect = room->rects[i];
+        if (property == 5) {
+            lua_createtable(l, 0, 4);
+            const int values[]{rect.x, rect.y, rect.w, rect.h};
+            constexpr const char* names[]{"getX", "getY", "getW", "getH"};
+            for (int k = 0; k < 4; ++k) {
+                lua_pushinteger(l, values[k]);
+                lua_pushcclosure(l, [](lua_State* state) {
+                    lua_pushvalue(state, lua_upvalueindex(1));
+                    return 1;
+                }, 1);
+                lua_setfield(l, -2, names[k]);
+            }
+            appendArrayList(l, -2, -1);
+            lua_pop(l, 1);
+        } else {
+            x = std::min<int64_t>(x, rect.x);
+            y = std::min<int64_t>(y, rect.y);
+            right = std::max(right, static_cast<int64_t>(rect.x) + rect.w);
+            bottom = std::max(bottom, static_cast<int64_t>(rect.y) + rect.h);
+        }
+    }
+    if (property != 5) {
+        const int64_t bounds[]{x, y, right - x, bottom - y};
+        lua_pushinteger(l, property == 7 ? right : property == 8 ? bottom : bounds[property]);
+    }
+    return 1;
+}
+
+int LuaGrid::freeTile(lua_State* l)
+{
+    auto& world = api(l);
+    const auto kind = luaL_testudata(l, 2, locationClasses[Room]) ? Room : RoomDef;
+    const auto* handle = static_cast<const LocationHandle*>(luaL_checkudata(l, 2, locationClasses[kind]));
+    const auto room = handle->generation == world.generation ?
+        de755Room(world.tileImage(), handle->id) : std::nullopt;
+    if (room && world.context) {
+        for (size_t i = 0; i < room->rectCount; ++i) {
+            const auto& r = room->rects[i];
+            if (r.x < 0 || r.y < 0 || r.w <= 0 || r.h <= 0 || r.w > 65536 - r.x || r.h > 65536 - r.y)
+                continue;
+            for (int y = r.y; y < r.y + r.h; ++y) {
+                for (int x = r.x; x < r.x + r.w; ++x) {
+                    if (de755TileRoom(world.tileImage(), x, y, room->z, world.context) == handle->id &&
+                        !(world.walkFlags(x, y, room->z) & Blocked) && !world.hasTileOccupants(x, y, room->z)) {
+                        world.pushSquare(l, x, y, room->z);
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+    lua_pushnil(l);
+    return 1;
+}
+
 int LuaGrid::roomName(lua_State* l)
 {
     const auto& world = api(l);
@@ -973,7 +1138,8 @@ int LuaGrid::buildingBounds(lua_State* l)
         lua_pushnil(l);
         return 1;
     }
-    const int64_t values[] = {bounds->x, bounds->y, bounds->w, bounds->h};
+    const int64_t values[] = {bounds->x, bounds->y, bounds->w, bounds->h,
+        static_cast<int64_t>(bounds->x) + bounds->w, static_cast<int64_t>(bounds->y) + bounds->h};
     lua_pushinteger(l, values[lua_tointeger(l, lua_upvalueindex(2))]);
     return 1;
 }

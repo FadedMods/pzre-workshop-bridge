@@ -35,6 +35,13 @@
 #include "lua_registries.hpp"
 #include "lua_sandbox.hpp"
 #include "lua_stock_fallback.hpp"
+#include "lua_zombie_gear.hpp"
+#include "lua_player_support.hpp"
+#include "lua_legacy_skills.hpp"
+#include "lua_tile_edges.hpp"
+#include "lua_tile_overlays.hpp"
+#include "item_model_render.hpp"
+#include "lua_vehicle_control.hpp"
 #include "lua_skills.hpp"
 #include "lua_text_files.hpp"
 #include "lua_traits.hpp"
@@ -200,6 +207,27 @@ public:
             installSpeedControls(l);
         installHotbarApi(l);
         exposeArrayList(l);
+        if (eightELayout()) {
+            exposeBloodClothing(l);
+            animationLookup = makeAnimationLookup(config);
+            lua_pushcfunction(l, [](lua_State* current) {
+                const auto* model = luaL_checkstring(current, 1);
+                try {
+                    const auto names = host(current).animationLookup(model);
+                    pushArrayList(current);
+                    for (const auto& name : names) {
+                        lua_pushlstring(current, name.data(), name.size());
+                        appendArrayList(current, -2, -1);
+                        lua_pop(current, 1);
+                    }
+                    return 1;
+                } catch (const std::exception& error) {
+                    lua_pushstring(current, error.what());
+                }
+                return lua_error(current);
+            });
+            lua_setglobal(l, "__modelClips");
+        }
         if (nativeZombieAppearanceAvailable())
             exposeItemVisuals(l, items);
         exposeModData(l, modDataNames);
@@ -241,6 +269,11 @@ public:
         lua_setfield(l, -2, "__index");
         method(l, "getX", playerX);
         method(l, "getY", playerY);
+        if (eightELayout()) {
+            method(l, "getForwardDirectionX", playerFacing<-1>);
+            method(l, "getForwardDirectionY", playerFacing<1>);
+            method(l, "getForwardDirection", playerFacing<0>);
+        }
         method(l, "getZ", playerZ);
         method(l, "DistToSquared", playerDistanceSquared);
         method(l, "getPlayerNum", playerNumber);
@@ -273,6 +306,11 @@ public:
             method(l, "setAttachedItem", playerAttachment<false>);
             method(l, "removeAttachedItem", playerAttachment<true>);
             method(l, "getAttachedItem", playerAttachedItem);
+            if (eightELayout())
+                method(l, "__attachedItems", [](lua_State* current) {
+                    checkedPlayer(current);
+                    return host(current).inventory.pushPlayerAttachments(current);
+                });
             method(l, "hasTrait", playerHasTrait);
         }
         // Stock ISPlayerDataObject hides the animal designation zones while it builds the player's UI.
@@ -353,19 +391,45 @@ public:
         if (bridgeLayout() || f95Layout() || eightELayout())
             method(l, "getCharacterTraits", playerTraits);
         if (eightELayout()) {
+            method(l, "setIgnoreMovement", setPlayerMovementLock<ef4IgnoreMovementOffset>);
+            method(l, "setBlockMovement", setPlayerMovementLock<ef4BlockMovementOffset>);
             // Single player has no account; mods key per-player data by this name.
+            const auto fork = config.profilePath.parent_path().parent_path().parent_path();
+            traits.loadProfessions(fork / L"data" / L"skills" / L"skills.txt");
+            method(l, "__skillRecipes", [](lua_State* state) {
+                checkedPlayer(state);
+                return host(state).traits.pushSkillRecipes(state);
+            });
+            method(l, "getProfessionId", [](lua_State* state) {
+                checkedPlayer(state);
+                return host(state).traits.pushProfessionId(state);
+            });
             method(l, "getUsername", [](lua_State* state) { lua_pushliteral(state, "Player"); return 1; });
+            method(l, "getZombieKills", [](lua_State* state) {
+                checkedPlayer(state);
+                const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+                // Player.kills follows corpse and immediately precedes born.
+                uint32_t count = 0;
+                std::memcpy(&count,image+familyPlayerRva.current()+0x2184,sizeof(count));
+                lua_pushinteger(state,count);
+                return 1;
+            });
+            method(l, "isFemale", [](lua_State* state) {
+                checkedPlayer(state);
+                const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+                // Player.look follows the u16 player slot. Player_Look starts with female.
+                lua_pushboolean(state, image[familyPlayerRva.current()+2] != 0);
+                return 1;
+            });
         }
-        // 8e26fe268 reads the same actor status and clock. Pages read and the descriptor's profession are
-        // placeholders the bridge does not read from the fork yet.
+        // Pages read and torch strength are still placeholders.
         if (bridgeLayout() || eightELayout()) {
             method(l, "isClimbing", playerHasStatus<ActorStatusFlag::Climbing>);
             method(l, "getHoursSurvived", getHoursSurvived);
             method(l, "modifyTraitXPBoost", modifyTraitXPBoost);
             method(l, "getAlreadyReadPages", [](lua_State* state) { lua_pushinteger(state, 0); return 1; });
             method(l, "getTorchStrength", [](lua_State* state) { lua_pushnumber(state, 0); return 1; });
-            // Its forename, profession and sex are not read from the fork; on 8e26fe268 mods fall back to their own
-            // defaults when the descriptor is absent (ClearView UI shows "Survivor").
+            // Older layouts retain their original descriptor.
             if (bridgeLayout()) method(l, "getDescriptor", [](lua_State* state) {
                 lua_newtable(state);
                 lua_pushcfunction(state, [](lua_State* current) {
@@ -501,6 +565,12 @@ public:
         method(l, "getWorldAgeDaysSinceBegin", getWorldAgeDays);
         method(l, "getHour", getHour);
         method(l, "getMinutes", getMinutes);
+        if (eightELayout()) {
+            method(l, "getYear", calendar<0>);
+            method(l, "getMonth", calendar<1>);
+            method(l, "getDay", calendar<2>);
+            method(l, "getDayPlusOne", calendar<3>);
+        }
         method(l, "getNightsSurvived", getNightsSurvived);
         method(l, "getMinutesStamp", getMinutesStamp);
         if (nativeWorldLifecycle()) {
@@ -508,7 +578,7 @@ public:
             method(l, "getGameWorldSecondsSinceLastUpdate", getWorldFrameSeconds);
             method(l, "getTimeDelta", getWorldFrameSeconds);
         }
-        if (bridgeLayout())
+        if (bridgeLayout() || eightELayout())
             method(l, "getMultiplier", gameTimeMultiplier);
         method(l, "getModData", gameTimeModData);
         lua_rawsetp(l, LUA_REGISTRYINDEX, &clockKey);
@@ -557,16 +627,17 @@ public:
             bodyDamage.expose(l, items);
             vitals.expose(l);
         }
-        if (ef4Layout() || fiveAcLayout())
+        if (ef4Layout() || fiveAcLayout() || eightELayout())
             exposeCraftRecipe(l, inventory);
         if (ef4Layout() || bridgeLayout() || f95Layout())
             exposeUiSound(l);
-        if (ef4Layout() || bridgeLayout())
+        if (ef4Layout() || bridgeLayout() || eightELayout())
             exposeClimate(l);
         uiAssets.expose(l, config, stockLuaRoot.parent_path());
         if (!nativeZombieAppearanceAvailable())
             exposeDetachedItems(l);
         inventory.expose(l);
+        if (eightELayout()) grid.prepareVehicleItems(config);
         grid.expose(l, inventory, animals, playerInstance);
         if (fiveAcLayout() || eightELayout())
             mapObjects.expose(l, grid, invokeMapObject);
@@ -588,6 +659,14 @@ public:
         method(l, "getName", getName);
         method(l, "getDisplayName", getItemDisplayName);
         method(l, "getDisplayCategory", getItemDisplayCategory);
+        if (eightELayout()) {
+            method(l, "getBloodClothingType", [](lua_State* state) {
+                return pushBloodClothing(state, host(state).items, itemId(state));
+            });
+            method(l, "getCanHaveHoles", [](lua_State* state) {
+                return pushCanHaveHoles(state, host(state).items, itemId(state));
+            });
+        }
         if (fiveAcLayout() || nativeZombieAppearanceAvailable() || eightELayout())
             method(l, "getBodyLocation", [](lua_State* current) {
                 const auto overrideLocation = host(current).items.scriptProperty(itemId(current), "bodylocation");
@@ -625,6 +704,8 @@ public:
             method(l, "setKeepOnDeplete", setKeepOnDeplete);
             method(l, "isKeepOnDeplete", isKeepOnDeplete);
             method(l, "getStaticModel", getStaticModel);
+            method(l, "getWorldStaticModel", [](lua_State* state) { return pushScriptTextProperty(state,"worldstaticmodel"); });
+            method(l, "getIcon", [](lua_State* state) { return pushScriptTextProperty(state,"icon"); });
             method(l, "getAttachmentType", getAttachmentType);
             method(l, "getNormalTexture", [](lua_State* current) {
                 return host(current).uiAssets.pushItemIcon(current, itemId(current));
@@ -678,7 +759,7 @@ public:
         for (size_t index = 0; index < eventNames.size(); ++index) {
             if (index >= PreDistribution && index <= InitWorld && !loot)
                 continue;
-            if (index == ZombieUpdate && !ef4Layout())
+            if (index == ZombieUpdate && !ef4Layout() && !eightELayout())
                 continue;
             createEvent(l, eventNames[index]);
             lua_pop(l, 1);
@@ -696,11 +777,59 @@ public:
         lua_pop(l, 1);
         installMenu(l);
         installEngineStubs(l);
+        if (eightELayout() && nativeUiHooksAvailable()) {
+            // In a direct world launch there is no character-creation screen.
+            // The stock initWorld callback checks MainScreen.instance before
+            // using a menu descriptor. Publish the instance only in play.
+            if (luaL_dostring(l, R"lua(
+MainScreen = MainScreen or {}
+do
+    -- Map panels still need real UIElement layout and parent/child state.
+    -- Keep the existing map data fallback separate from the panel itself.
+    local newApi=UIWorldMap.new
+    function UIWorldMap.new(widget)
+        local panel=UIElement.new(widget)
+        local api=newApi()
+        function panel:getAPIv1() return api end
+        panel.getAPIv2=panel.getAPIv1
+        panel.getAPIv3=panel.getAPIv1
+        return panel
+    end
+end
+)lua") != LUA_OK) {
+                log("Cannot install world map widget", lua_tostring(l, -1));
+                lua_pop(l, 1);
+            }
+        }
         // Pure Lua stand-ins (ServerOptions, IsoObjectType, Capability ...); none reads build memory.
         if (bridgeLayout() || eightELayout())
             exposeBridgeCatalog(l);
         if (luaL_dostring(l, classMetatables) != LUA_OK) {
             log("Cannot install __classmetatables", lua_tostring(l, -1));
+            lua_pop(l, 1);
+        }
+        if (eightELayout() && luaL_dostring(l, tileEdgeApi) != LUA_OK) {
+            log("Cannot install tile edge queries", lua_tostring(l, -1));
+            lua_pop(l, 1);
+        }
+        if (eightELayout() && luaL_dostring(l, tileOverlayApi) != LUA_OK) {
+            log("Cannot install tile overlay registry", lua_tostring(l, -1));
+            lua_pop(l, 1);
+        }
+        if (eightELayout() && luaL_dostring(l, playerSupportApi) != LUA_OK) {
+            log("Cannot install player support", lua_tostring(l, -1));
+            lua_pop(l, 1);
+        }
+        if (eightELayout() && luaL_dostring(l, legacySkillApi) != LUA_OK) {
+            log("Cannot install Lua recipe and trait support", lua_tostring(l, -1));
+            lua_pop(l, 1);
+        }
+        if (eightELayout() && luaL_dostring(l, zombieGearApi) != LUA_OK) {
+            log("Cannot install zombie inventory", lua_tostring(l, -1));
+            lua_pop(l, 1);
+        }
+        if (eightELayout() && luaL_dostring(l, vehicleControlApi) != LUA_OK) {
+            log("Cannot install vehicle control", lua_tostring(l, -1));
             lua_pop(l, 1);
         }
         if (townWorldLayout() || fiveAcLayout() || f95Layout() || eightELayout())
@@ -750,10 +879,24 @@ public:
             // Stock loads all of its shared definitions before any mod; mods extend this one without a require.
             if (bridgeLayout() || eightELayout())
                 loadStockAtStartup("Definitions/MakeUpDefinitions");
+            // Stock fills the shared symbol tabs before mods add custom icons.
+            // The stock button layout expects each tab to have complete rows.
+            if (eightELayout() && nativeUiHooksAvailable())
+                loadStockAtStartup("Definitions/MapSymbolDefinitions");
+            if (eightELayout()) {
+                loadStockAtStartup("Definitions/ClothingSelectionDefinitions");
+                loadStockAtStartup("Items/OnBreak");
+                loadStockAtStartup("Foraging/forageSystem");
+                loadStockAtStartup("Definitions/animal/AnimalGenomeDefinitions");
+                loadStockAtStartup("Definitions/animal/AnimalAvatarDefinition");
+                loadStockAtStartup("Definitions/animal/AnimalPartsDefinitions");
+            }
             loadStockAtStartup("FeedingTrough/Definitions/FeedingTroughDefinitions");
             activePhase = LuaPhase::Client;
             loadStockAtStartup("PZAPI/ModOptions");
             if (eightELayout()) {
+                loadStockAtStartup("ISUI/ISPanel");
+                loadStockAtStartup("ISUI/Animal/ISAnimalContextMenu");
                 loadStockAtStartup("ISUI/ISButton");
                 loadStockAtStartup("ISUI/ISResizeableButton");
                 loadStockAtStartup("ISUI/ISScrollBar");
@@ -781,8 +924,10 @@ public:
             loadStockAtStartup("XpSystem/XpSystem_text");
             activePhase = LuaPhase::Registry;
         }
-        if (LuaAnimals::supported()) {
-            animals.readRanches(wardrobeFile.parent_path().parent_path() / L"town" / L"zones.txt");
+        if (LuaAnimals::supported() || (eightELayout() && !plan.empty())) {
+            // Registration is pure stock Lua. Native ranch access is layout-specific.
+            if (LuaAnimals::supported())
+                animals.readRanches(wardrobeFile.parent_path().parent_path() / L"town" / L"zones.txt");
             activePhase = LuaPhase::Shared;
             constexpr const char* animalModules[] = {
                 "Definitions/animal/ChickenDefinitions", "Definitions/animal/CowDefinitions",
@@ -798,6 +943,16 @@ public:
         }
         if (loot) {
             activePhase = LuaPhase::Server;
+            if (eightELayout()) {
+                loadStockAtStartup("Items/WorldFiller");
+                for (const auto* module : {"Items/ApplianceOverlays", "Items/CounterOverlays",
+                    "Items/FixturesOverlays", "Items/FloorStreetOverlays", "Items/FloorTileOverlays",
+                    "Items/FloorWoodOverlays", "Items/FurnitureOfficeOverlays", "Items/SeatingOverlays",
+                    "Items/StorageOverlays", "Items/TileOverlays", "Items/TileOverlaysSmooth",
+                    "Items/WallsBrickOverlays"})
+                    loadStockAtStartup(module);
+                loadStockAtStartup("RandomizedWorldContent/StoryClutter/StoryClutter_Definitions");
+            }
             constexpr const char* clutterModules[] = {
                 "Items/Distribution_BinJunk", "Items/Distribution_ClosetJunk",
                 "Items/Distribution_CounterJunk", "Items/Distribution_DeskJunk",
@@ -1050,6 +1205,13 @@ public:
                 if (newWorld)
                     dispatch(NewGame);
             }
+            if (eightELayout() && nativeUiHooksAvailable()) {
+                auto* l = state.get();
+                if (luaL_dostring(l, "pzre.bindWorldScreen()") != LUA_OK) {
+                    log("Cannot install world pause panel", lua_tostring(l, -1));
+                    lua_pop(l, 1);
+                }
+            }
             for (const Event event : {CreatePlayer, GameStart, Load}) {
                 log("Dispatching native Lua event", eventNames[event]);
                 dispatch(event);
@@ -1094,6 +1256,8 @@ public:
                     dispatch(PlayerStateChange, (change.previous << 8) | change.current);
                 }
             }
+            if (eightELayout() && !nativeGamePaused())
+                grid.advanceZombiePaths(state.get(), worldFrameSeconds * nativeGameSpeedMultiplier());
             if (zombieUpdates && !zombieUpdates->empty()) {
                 if (javaLua && wantsJavaZombieUpdates()) {
                     std::vector<jint> ids;
@@ -2277,6 +2441,7 @@ private:
     std::optional<size_t> containerRowsSeen;
     double derivedSeconds = 0;
     double lastDerivedSwing = -1;
+    double lastPlayerAttack = -1;
 
     void resetDerivedEvents()
     {
@@ -2285,6 +2450,7 @@ private:
         derivedHands[0].reset();
         derivedHands[1].reset();
         lastDerivedSwing = -1;
+        lastPlayerAttack = -1;
         containerRowsSeen.reset();
     }
 
@@ -2333,11 +2499,18 @@ private:
 
     void fireDerivedZombieEvents()
     {
+        // A-Life can change nearby zombie health while the local player is
+        // completely idle. Only attribute a change to a recent player action.
+        // Keep a short interval for hits observed just after the animation.
+        if (player && (player->actorStatus & (actorStatusBit(ActorStatusFlag::Attacking) |
+                actorStatusBit(ActorStatusFlag::AttackStarted))))
+            lastPlayerAttack = derivedSeconds;
         constexpr std::string_view watched[] = {"OnZombieCreate", "OnZombieDead", "OnCharacterDeath", "OnHitZombie",
             "OnWeaponHitCharacter", "OnWeaponSwing", "OnWeaponSwingHitPoint"};
         if (!player || std::none_of(std::begin(watched), std::end(watched), [this](std::string_view name) {
                 return listening(name);
             })) {
+            clearWorkshopRetirements();
             zombieMemos.clear();
             zombieMemosPrimed = false;
             return;
@@ -2373,7 +2546,7 @@ private:
         for (auto it = zombieMemos.begin(); it != zombieMemos.end();) {
             // Zombies do not unload next to the player: one that vanishes there was killed and became a corpse.
             if (it->second.pass != zombieMemoPass) {
-                if (zombieMemosPrimed && !it->second.dead && within(it->second.last, 8.f)) {
+                if (zombieMemosPrimed && !it->second.dead && !workshopZombieRetired(it->first) && within(it->second.last, 8.f)) {
                     hits.push_back({it->second.last, std::max(it->second.last.health, 0.f)});
                     died.push_back(it->second.last);
                 }
@@ -2382,6 +2555,7 @@ private:
                 ++it;
             }
         }
+        clearWorkshopRetirements();
         zombieMemosPrimed = true;
 
         for (const auto& zombie : created)
@@ -2395,18 +2569,25 @@ private:
             return 2;
         };
         for (const auto& hit : hits) {
-            if (derivedSeconds - lastDerivedSwing > 0.4) {
+            if (eightELayout() && (lastPlayerAttack < 0 || derivedSeconds - lastPlayerAttack > 0.4))
+                continue;
+            const auto hasHandItem = [this]() { return !eightELayout() || inventory.playerHandId(false) != 0; };
+            if (hasHandItem() && derivedSeconds - lastDerivedSwing > 0.4) {
                 lastDerivedSwing = derivedSeconds;
                 fire("OnWeaponSwing", playerAndWeapon);
-                fire("OnWeaponSwingHitPoint", playerAndWeapon);
+                // An earlier callback can clear the slot before the next event.
+                if (hasHandItem())
+                    fire("OnWeaponSwingHitPoint", playerAndWeapon);
             }
-            fire("OnWeaponHitCharacter", [this, &hit](lua_State* l) {
-                playerInstance(l);
-                grid.pushZombie(l, hit.zombie);
-                inventory.pushPlayerHand(l, false);
-                lua_pushnumber(l, hit.damage);
-                return 4;
-            });
+            if (hasHandItem()) {
+                fire("OnWeaponHitCharacter", [this, &hit](lua_State* l) {
+                    playerInstance(l);
+                    grid.pushZombie(l, hit.zombie);
+                    inventory.pushPlayerHand(l, false);
+                    lua_pushnumber(l, hit.damage);
+                    return 4;
+                });
+            }
             fire("OnHitZombie", [this, &hit](lua_State* l) {
                 grid.pushZombie(l, hit.zombie);
                 playerInstance(l);
@@ -2447,8 +2628,11 @@ private:
                     registered = listeners->second;
                     revision = callbacksRevision;
                 }
-                if (const auto* zombie = grid.findUpdatedZombie(id, batch.collection))
-                    dispatchTo(ZombieUpdate, registered, revision, 0, zombie);
+                if (const auto* zombie = grid.findUpdatedZombie(id, batch.collection)) {
+                    // A listener may add/remove actors and invalidate the roster before the next listener.
+                    const auto snapshot = *zombie;
+                    dispatchTo(ZombieUpdate, registered, revision, 0, &snapshot);
+                }
             }
         }
     }
@@ -2793,6 +2977,21 @@ private:
         checkedPlayer(l);
         lua_pushnumber(l, host(l).bodyDamage.timedActionTimeModifier());
         return 1;
+    }
+
+    // Both December layouts share the status fields read by fork_world.cpp.
+    // Update the current snapshot as well so a second action sees the change
+    // within the same tick. These two controls are independent in the engine.
+    template<size_t Offset>
+    static int setPlayerMovementLock(lua_State* l)
+    {
+        static_assert(Offset == ef4IgnoreMovementOffset || Offset == ef4BlockMovementOffset);
+        checkedPlayer(l);
+        luaL_checktype(l, 2, LUA_TBOOLEAN);
+        auto* actor = reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr)) + familyPlayerRva.current();
+        actor[Offset - 8] = lua_toboolean(l, 2) != 0;
+        host(l).player->actorStatus = readNativeActorStatus<8>(actor);
+        return 0;
     }
 
     template<Ef4PlayerMovement flag>
@@ -3214,6 +3413,8 @@ private:
             lua_pushlightuserdata(l, &fallingClimbToken);
             lua_setfield(l, -2, "CLIMBING");
             lua_pop(l, 1);
+        }
+        if (ef4Layout() || eightELayout()) {
             for (const char* name : {"ZombieIdleState", "WalkTowardState", "PathFindState", "LungeState",
                 "AttackState"})
                 add(-1, name);
@@ -3286,7 +3487,16 @@ private:
     static int playerFacing(lua_State* l)
     {
         checkedPlayer(l);
-        const auto facing = ef4PlayerFacing(worldSaveState().revision);
+        std::optional<Ef4ActorFacing> facing;
+        if (eightELayout()) {
+            const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+            Ef4ActorFacing direction{};
+            std::memcpy(&direction, image + familyPlayerRva.current() + 0x1674, sizeof direction);
+            if (std::isfinite(direction.x) && std::isfinite(direction.y))
+                facing = direction;
+        } else {
+            facing = ef4PlayerFacing(worldSaveState().revision);
+        }
         if (!facing) {
             lua_pushnil(l);
         } else if constexpr (axis == 0) {
@@ -3401,6 +3611,11 @@ private:
             host(l).inventory.pushPlayerWorn(l);
         lua_pushcfunction(l, wornSize);
         lua_setfield(l, -2, "size");
+        lua_pushcfunction(l, [](lua_State* state) {
+            lua_pushboolean(state,lua_rawlen(state,1)==0);
+            return 1;
+        });
+        lua_setfield(l, -2, "isEmpty");
         lua_pushcfunction(l, wornItem<false>);
         lua_setfield(l, -2, "getItemByIndex");
         lua_pushcfunction(l, eightELayout() ? wornItem<true> : wornItem<false>);
@@ -3684,6 +3899,32 @@ private:
         return 0;
     }
     static int getHour(lua_State* l) { lua_pushinteger(l, static_cast<int>(checkedClock(l).timeOfDay)); return 1; }
+    template<int part>
+    static int calendar(lua_State* l)
+    {
+        // climate_start_date uses the sandbox's one-based month and day in 1993.
+        // Kahlua's GameTime exposes zero-based calendar fields.
+        const auto& clock = checkedClock(l);
+        const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+        const auto* sandbox = image + FamilyRva{0x2f59548, 0x2c77e08}.current();
+        SYSTEMTIME date{};
+        date.wYear = 1993;
+        date.wMonth = sandbox[0x15] >= 1 && sandbox[0x15] <= 12 ? sandbox[0x15] : 7;
+        date.wDay = 1;
+        FILETIME file{};
+        if (clock.day > 9000000 || !SystemTimeToFileTime(&date, &file))
+            return luaL_error(l, "Invalid world calendar");
+        ULARGE_INTEGER stamp{};
+        stamp.LowPart = file.dwLowDateTime;
+        stamp.HighPart = file.dwHighDateTime;
+        stamp.QuadPart += (clock.day + (sandbox[0x16] ? sandbox[0x16] : 9) - 1) * 864000000000ULL;
+        file = {stamp.LowPart, stamp.HighPart};
+        if (!FileTimeToSystemTime(&file, &date))
+            return luaL_error(l, "World date is outside the supported calendar");
+        lua_pushinteger(l, part == 0 ? date.wYear : part == 1 ? date.wMonth - 1 :
+            part == 2 ? date.wDay - 1 : date.wDay);
+        return 1;
+    }
     static int getMinutes(lua_State* l) { lua_pushinteger(l, minuteOfHour(checkedClock(l))); return 1; }
     static int getNightsSurvived(lua_State* l)
     {
@@ -3893,7 +4134,7 @@ private:
             method(l, "getVehicleTemplate", [](lua_State* state) { lua_pushnil(state); return 1; });
             method(l, "getAllGameEntities", [](lua_State* state) { pushArrayList(state); return 1; });
         }
-        if (ef4Layout() || fiveAcLayout())
+        if (ef4Layout() || fiveAcLayout() || eightELayout())
             addCraftRecipeLookup(l);
         // On 8e26fe268 no fluid definitions are mapped, so every lookup answers nil, as stock does for a
         // name it does not know.
@@ -3907,8 +4148,9 @@ private:
         const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
         pushArrayList(l);
         const int result = lua_gettop(l);
-        for (const auto name : nativeVehicleScriptNames(image)) {
+        for (const auto& [definition, name] : nativeVehicleScriptNames(image)) {
             lua_createtable(l, 0, 1);
+            LuaGrid::addVehicleExtents(l, image, definition);
             if (name.find('.') == std::string_view::npos) {
                 lua_pushliteral(l, "Base.");
                 lua_pushlstring(l, name.data(), name.size());
@@ -3966,24 +4208,21 @@ private:
         const auto id = itemId(l);
         lua_pushlstring(l, id.data(), id.size());
         lua_replace(l, 1);
-        return makeDetachedItem(l);
+        return nativeZombieAppearanceAvailable() ? instanceVisualItem(l) : makeDetachedItem(l);
     }
 
     static int makeDetachedItem(lua_State* l)
     {
-        size_t length = 0;
-        const char* requested = luaL_checklstring(l, 1, &length);
-        const auto name = host(l).items.name(std::string_view(requested, length));
+        const auto name = host(l).items.name(checkItemFactoryArgument(l, 1));
         if (!name) {
             lua_pushnil(l);
             return 1;
         }
-        lua_newuserdatauv(l, 0, 2);
-        luaL_setmetatable(l, detachedItemClass);
+        LuaInventory::newDetachedItem(l);
         lua_pushlstring(l, name->data(), name->size());
         lua_setiuservalue(l, -2, 1);
         lua_newtable(l);
-        lua_setiuservalue(l, -2, 2);
+        lua_setiuservalue(l, -2, 3);
         return 1;
     }
 
@@ -4101,7 +4340,7 @@ private:
         });
         method(l, "getModData", [](lua_State* current) {
             luaL_checkudata(current, 1, detachedItemClass);
-            lua_getiuservalue(current, 1, 2);
+            lua_getiuservalue(current, 1, 3);
             return 1;
         });
         lua_pop(l, 1);
@@ -4495,6 +4734,8 @@ private:
     static const char* storeScriptParameter(lua_State* l, std::string_view parameter, std::string_view value)
     {
         auto& items = host(l).items;
+        if (eightELayout() && !items.acceptsScriptProperty(parameter))
+            return items.setModDefault(itemId(l), parameter, trim(value)) ? nullptr : "outside";
         if ((!fiveAcLayout() && !eightELayout()) || !items.acceptsScriptProperty(parameter))
             return "outside";
         return items.setScriptProperty(std::string(itemId(l)), parameter, trim(value)) ? nullptr : "rejected";
@@ -4749,6 +4990,32 @@ private:
             std::find(event->second.begin(), event->second.end(), callback) != event->second.end();
     }
 
+    static void ensureMainScreenInstance(lua_State* l)
+    {
+        lua_getglobal(l, "MainScreen");
+        if (lua_istable(l, -1)) {
+            lua_getfield(l, -1, "instance");
+            if (!lua_istable(l, -1)) {
+                lua_pop(l, 1);
+                lua_newtable(l);
+                lua_pushboolean(l, 1);
+                lua_setfield(l, -2, "inGame");
+                lua_pushcfunction(l, [](lua_State* current) -> int {
+                    lua_pushboolean(current, host(current).stockUiScene == UiScene::MainMenu ||
+                        host(current).stockUiScene == UiScene::Pause);
+                    return 1;
+                });
+                lua_pushvalue(l, -1);
+                lua_setfield(l, -3, "isVisible");
+                lua_setfield(l, -2, "getIsVisible");
+                lua_setfield(l, -2, "instance");
+            } else {
+                lua_pop(l, 1);
+            }
+        }
+        lua_pop(l, 1);
+    }
+
     static int triggerEvent(lua_State* l)
     {
         const int arguments = lua_gettop(l) - 1;
@@ -4759,28 +5026,8 @@ private:
         if (!lua_checkstack(l, arguments + 1))
             return luaL_error(l, "Lua event has too many arguments");
         try {
-            lua_getglobal(l, "MainScreen");
-            if (lua_istable(l, -1)) {
-                lua_getfield(l, -1, "instance");
-                if (!lua_istable(l, -1)) {
-                    lua_pop(l, 1);
-                    lua_newtable(l);
-                    lua_pushboolean(l, 1);
-                    lua_setfield(l, -2, "inGame");
-                    lua_pushcfunction(l, [](lua_State* current) -> int {
-                        lua_pushboolean(current, host(current).stockUiScene == UiScene::MainMenu ||
-                            host(current).stockUiScene == UiScene::Pause);
-                        return 1;
-                    });
-                    lua_pushvalue(l, -1);
-                    lua_setfield(l, -3, "isVisible");
-                    lua_setfield(l, -2, "getIsVisible");
-                    lua_setfield(l, -2, "instance");
-                } else {
-                    lua_pop(l, 1);
-                }
-            }
-            lua_pop(l, 1);
+            if (!eightELayout() || !nativeUiHooksAvailable())
+                ensureMainScreenInstance(l);
             auto event = bridge.events.find(name);
             if (event == bridge.events.end()) {
                 addEventType(l);
@@ -5732,10 +5979,21 @@ end
                 }
             }
             const LuaSource* source = bridge.moduleSource(module);
+            if (!source && module.rfind("TimedAction/", 0) == 0)
+                source = bridge.moduleSource("TimedActions/" + module.substr(12));
             if (!source && module == "ISUI/ISVehicleMenu")
                 source = bridge.moduleSource("Vehicles/ISUI/ISVehicleMenu");
             if (!source && module == "TimedActions/ISWalkToTimedAction")
                 source = bridge.moduleSource("TimedActions/WalkToTimedAction");
+            if (!source && !module.empty() && module.front() != '/' && module.find('\0') == std::string::npos) {
+                // Some packages require "Name" or "TimedActions/Name" from a deeper
+                // directory. Resolve only a unique suffix, then use the original
+                // path, phase and load cache so the script runs at most once.
+                bridge.getStockUiModules();
+                const auto match = bridge.moduleSuffixes.find(module);
+                if (match != bridge.moduleSuffixes.end() && !match->second.empty())
+                    source = bridge.moduleSource(match->second);
+            }
             if (!source && module.rfind("FadedFarmFish/", 0) == 0) {
                 lua_pushboolean(l, 1);
                 return 1;
@@ -5904,6 +6162,7 @@ end
         const char* text = lua_tolstring(l, 2, &nameLength);
         const std::string_view name(text, nameLength);
         constexpr std::pair<std::string_view, const char*> classes[] = {
+            {"VehicleUtils", "Vehicles/Vehicles"}, {"Vehicles", "Vehicles/Vehicles"},
             {"ISInventoryPage", "ISUI/ISInventoryPage"}, {"ISInventoryPane", "ISUI/ISInventoryPane"},
             {"ISPlayerDataObject", "ISUI/PlayerData/ISPlayerDataObject"},
             {"ISCollapsableWindow", "ISUI/ISCollapsableWindow"}, {"ISCollapsableWindowJoypad", "ISUI/ISCollapsableWindowJoypad"},
@@ -6162,7 +6421,7 @@ end })
                 "AmmoType", "AttachedLocations", "ISTabPanel", "ISUI3DModel",
                 "ISScrollingListBox", "ISCollapsableWindowJoypad", "UIWorldMap", "MapItem", "HaloTextHelper", "SyncXp"}) {
             const std::string_view type(name);
-            if (bridgeLayout() && (type == "ISTabPanel" || type == "ISScrollingListBox" || type == "ISCollapsableWindowJoypad"))
+            if ((bridgeLayout() || eightELayout()) && (type == "ISTabPanel" || type == "ISScrollingListBox" || type == "ISCollapsableWindowJoypad"))
                 continue;
             lua_getglobal(l, name);
             const bool exists = !lua_isnil(l, -1);
@@ -6644,6 +6903,14 @@ private:
             if (!inserted && entry->second != module)
                 entry->second.clear();
         };
+        const auto addSuffixes = [&](const std::string& module) {
+            for (auto slash = module.find('/'); slash != std::string::npos; slash = module.find('/', slash + 1))
+                index(moduleSuffixes, module.substr(slash + 1), module);
+        };
+        for (const auto& source : sources)
+            addSuffixes(source.first);
+        if (stockLuaRoot.empty())
+            return modules;
         for (const auto* phase : {L"shared", L"client", L"server"}) {
             const auto root = stockLuaRoot / phase;
             std::error_code error;
@@ -6655,6 +6922,7 @@ private:
                 auto relative = path.lexically_relative(root);
                 relative.replace_extension();
                 const auto module = relative.generic_u8string();
+                addSuffixes(module);
                 const auto name = path.stem().u8string();
                 if (name.size() > 2 && name.compare(0, 2, "IS") == 0)
                     index(modules, name, module);
@@ -7009,6 +7277,7 @@ private:
     fs::path luaCacheRoot;
     UiText uiText;
     LuaUiAssets uiAssets;
+    AnimationLookup animationLookup;
     LuaKeyboard keyboard;
     LuaGrid grid;
     LuaMapObjects mapObjects;
@@ -7029,6 +7298,7 @@ private:
     std::unordered_map<std::string, const LuaSource*> sources;
     std::unordered_map<std::string, std::optional<LuaSource>> stockSources;
     std::optional<std::unordered_map<std::string, std::string>> stockUiModules;
+    std::unordered_map<std::string, std::string> moduleSuffixes;
     std::unordered_map<std::string, int> loaded;
     std::vector<std::string> loadedThisCall;
     std::unordered_set<std::string> current;
@@ -7246,6 +7516,7 @@ void closeLua()
     }
     if (session) {
         session.reset();
+        finishLuaApiTrace();
         log("Lua session closed after the final save");
     }
     sessionInputs.reset();

@@ -18,10 +18,10 @@ constexpr uintptr_t stepRva = 0x004e0c40;
 constexpr uintptr_t deb8StepRva = 0x000e1360;
 constexpr uintptr_t fiveAcStepRva = 0x338280;
 constexpr uintptr_t f95StepRva = 0x548a00;
-constexpr uintptr_t eightEStepRva = 0x1c2b60;
+constexpr FamilyRva familyStepRva{0x1c2b60, 0x292470};
 constexpr uintptr_t deb8SetStateRva = 0x000f4a50;
 constexpr uintptr_t f95SetStateRva = 0x55a780;
-constexpr uintptr_t eightESetStateRva = 0x1d62c0;
+constexpr FamilyRva familySetStateRva{0x1d62c0, 0x2a5bd0};
 constexpr size_t idsOffset = 0x28;
 constexpr size_t statesOffset = 0xa0;
 
@@ -163,7 +163,7 @@ extern "C" __declspec(dllexport) void PzreDeb8WakeFakeDeadZombie(void* collectio
     using SetState = void (*)(void*, int64_t, uint8_t, void*);
     static const auto original = reinterpret_cast<SetState>(
         reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) +
-        (pzre::eightELayout() ? pzre::eightESetStateRva : pzre::f95Layout() ? pzre::f95SetStateRva : pzre::deb8SetStateRva));
+        (pzre::eightELayout() ? pzre::familySetStateRva.current() : pzre::f95Layout() ? pzre::f95SetStateRva : pzre::deb8SetStateRva));
     original(collection, row, mode, context);
 }
 
@@ -214,9 +214,11 @@ extern "C" __declspec(dllexport) void PzreEightEStepZombies(void* collection, co
     // 8e retains Zombies.lod.step at +0x3c0. Only a native row step advances it.
     const auto before = ticket ? pzre::ef4ZombieLodStep(collection) : 0;
     using Step = void (*)(void*, const void*, float, uint8_t, void*);
-    static const auto original = reinterpret_cast<Step>(
-        reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) + pzre::eightEStepRva);
+    static const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    static const auto original = reinterpret_cast<Step>(image + pzre::familyStepRva.current());
     original(collection, players, delta, worldLater, context);
+    if (!worldLater)
+        pzre::finishWorkshopZombieStep(image, collection, context);
     if (ticket && pzre::ef4ZombieLodStep(collection) != before)
         pzre::captureRows(ticket, collection);
 }

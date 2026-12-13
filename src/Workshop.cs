@@ -39,6 +39,7 @@ namespace PzreWorkshopBridge
         public LuaAsset[] LuaSources { get; set; }
         public int LuaFiles { get; set; }
         public string Status { get; set; }
+        public string RuntimeBlocker { get; set; }
         public string Detail { get; set; }
         public List<ItemWeight> Changes { get; set; }
         internal KeyValuePair<string, string>[] CraftingSources { get; set; }
@@ -49,7 +50,7 @@ namespace PzreWorkshopBridge
         internal KeyValuePair<string, string>[] WardrobeSources { get; set; }
         internal KeyValuePair<string, string>[] AnimationSources { get; set; }
 
-        public bool Supported { get { return Status == "Ready" || Status == "Metadata only"; } }
+        public bool Supported { get { return Status == "Ready" || Status == "Metadata only" || Status == "Lua startup candidate"; } }
 
         internal static bool CanTryRuntime(WorkshopMod mod)
         {
@@ -151,6 +152,23 @@ namespace PzreWorkshopBridge
                 keptMods.Add(choice);
             }
             result.Mods = keptMods.OrderBy(mod => mod.Name, PathComparer).ThenBy(mod => mod.Folder, PathComparer).ToList();
+            // Reuse launch resolution, including the embedded loader exceptions.
+            // Report incompatible dependencies before the user starts a lengthy bake.
+            var byId = result.Mods.ToLookup(mod => mod.Id, StringComparer.Ordinal);
+            var complete = new HashSet<string>(StringComparer.Ordinal);
+            var resolved = new List<WorkshopMod>();
+            foreach (var mod in result.Mods.Where(WorkshopMod.CanTryRuntime))
+            {
+                try
+                {
+                    Visit(mod.Id, byId, new HashSet<string>(StringComparer.Ordinal), complete, resolved,
+                        "Selection", WorkshopMod.CanTryRuntime, true);
+                }
+                catch (InvalidOperationException error)
+                {
+                    mod.RuntimeBlocker = error.Message;
+                }
+            }
             return result;
         }
 
@@ -371,7 +389,9 @@ namespace PzreWorkshopBridge
             if (!WithinBounds(mod, target))
             {
                 mod.Status = "Wrong stock build";
-                mod.Detail = "mod.info version bounds exclude " + target + ".";
+                mod.Detail = "Stock " + target + " is outside the mod.info range" +
+                    (mod.VersionMin.Length == 0 ? "" : " (versionMin=" + mod.VersionMin + ")") +
+                    (mod.VersionMax.Length == 0 ? "" : " (versionMax=" + mod.VersionMax + ")") + ".";
                 return mod;
             }
             if (mod.JavaLoaders.Length > 0 || mod.JavaArchives.Length > 0 ||
@@ -432,7 +452,7 @@ namespace PzreWorkshopBridge
                     : "Files are present, but none are scripts the runtime starts.";
                 return mod;
             }
-            mod.Status = "Metadata only";
+            mod.Status = mod.LuaSources.Length == 0 ? "Metadata only" : "Lua startup candidate";
             mod.Detail = mod.LuaSources.Length + " startup script(s).";
             return mod;
         }

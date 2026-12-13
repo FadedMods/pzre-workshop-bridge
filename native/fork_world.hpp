@@ -78,7 +78,25 @@ struct NativeVehiclePart {
     uint8_t condition;
     float amount;
     std::string_view area;
+    float capacity = 0.f;
+    bool open = false;
+    bool locked = false;
 };
+
+struct WorkshopSeat {
+    std::array<float, 3> inside, outside;
+    std::string_view door;
+};
+std::optional<WorkshopSeat> workshopSeat(const unsigned char* image, const VehicleState& vehicle, int seat) noexcept;
+enum class PartEdit { Condition, Amount, Open, Locked, Repair };
+bool editVehiclePart(const unsigned char* image, const VehicleState& vehicle, int64_t index, PartEdit op, float value, float capacity) noexcept;
+std::optional<std::array<float,4>> vehicleScriptArea(const unsigned char* image, uint16_t id, std::string_view name) noexcept;
+std::optional<float> vehicleScriptForce(const unsigned char* image, uint16_t id) noexcept;
+uint32_t placeScriptVehicle(const unsigned char* image, void* context, std::string_view name,
+                            float x, float y, float z, float degrees, int skin) noexcept;
+enum class VehicleEdit { Position, Remove, Awake, Headlights, Engine };
+bool editScriptVehicle(const unsigned char* image, void* context, const VehicleState& vehicle,
+                       VehicleEdit edit, float x, float y, float angle) noexcept;
 
 struct NativeVehicleDashboard {
     uint32_t keyId;
@@ -90,6 +108,8 @@ struct NativeVehicleDashboard {
     bool regulator;
     bool ignition;
     bool hotwired;
+    uint8_t quality;
+    float power;
 };
 
 struct NativeVehicleScript {
@@ -112,9 +132,24 @@ struct VehicleOccupancy {
 
 using VehiclePassengerPlayers = std::array<int32_t, 8>;
 
+struct TownRoomRect {
+    int32_t x, y, w, h;
+};
+
 struct TownRoom {
     int32_t building;
     std::string_view name;
+    int32_t z;
+    const TownRoomRect* rects;
+    size_t rectCount;
+};
+
+struct TownRoomIndex {
+    static constexpr int bucket = 128;
+    static constexpr int columns = 65536 / bucket;
+    std::unordered_map<int, std::vector<int32_t>> rooms;
+    void build(const unsigned char* image);
+    std::vector<int32_t> intersect(const unsigned char* image, int x, int y, int w, int h, bool buildings) const;
 };
 
 struct TownRoomIds {
@@ -170,6 +205,16 @@ std::optional<TownRoom> de755Room(const unsigned char* image, int32_t id) noexce
 TownRoomIds de755BuildingRooms(const unsigned char* image, int32_t id) noexcept;
 std::optional<TownBounds> de755BuildingBounds(const unsigned char* image, int32_t id) noexcept;
 void readDe755Zombies(const unsigned char* image, void* context, std::vector<ZombieState>& zombies);
+std::optional<uint32_t> createWorkshopZombie(const unsigned char* image, void* context, float x, float y,
+    float z, float facingX, float facingY) noexcept;
+enum class ZombieEdit { X, Y, Z, Facing, Health, Female, Useless, ClearTarget, Remove };
+bool editWorkshopZombie(const unsigned char* image, void* context, ZombieState& actor, ZombieEdit edit,
+    float value, float second = 0.f) noexcept;
+void finishWorkshopZombieStep(const unsigned char* image, void* collection, void* context) noexcept;
+void resetWorkshopZombies() noexcept;
+bool workshopZombieControlled(uint32_t id) noexcept;
+bool workshopZombieRetired(uint32_t id) noexcept;
+void clearWorkshopRetirements() noexcept;
 std::optional<uint32_t> createFiveAcZombie(const unsigned char* image, void* context, float x, float y,
     float z, float facingX, float facingY) noexcept;
 bool removeFiveAcZombie(const unsigned char* image, void* context, uint32_t id) noexcept;
@@ -195,7 +240,8 @@ void readNativeVehicles(const unsigned char* image, std::vector<VehicleState>& v
 bool ef4PointUnderVehicle(const unsigned char* image, void* context, const std::vector<VehicleState>& vehicles,
     float x, float y, float z) noexcept;
 std::string_view nativeVehicleScriptName(const unsigned char* image, uint16_t definition) noexcept;
-std::vector<std::string_view> nativeVehicleScriptNames(const unsigned char* image);
+std::vector<std::pair<uint16_t, std::string_view>> nativeVehicleScriptNames(const unsigned char* image);
+std::optional<std::array<float, 3>> nativeVehicleExtents(const unsigned char* image, uint16_t definition) noexcept;
 std::optional<NativeVehicleScript> nativeVehicleScript(const unsigned char* image, uint32_t id) noexcept;
 std::optional<float> nativeVehicleSpeedKmHour(const unsigned char* image, uint32_t id) noexcept;
 bool vehicleIntersectsTile(const VehicleState& vehicle, int x, int y, int z) noexcept;

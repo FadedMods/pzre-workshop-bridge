@@ -66,6 +66,14 @@ uint8_t nativeGameSpeed() noexcept
 
 float nativeGameSpeedMultiplier() noexcept
 {
+    if (eightELayout()) {
+        const auto* base=reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+        const auto current=base[FamilyRva{0xbf27bc,0xbf3e7c}.current()];
+        if (current>maxSpeed) return 1.f;
+        float multiplier;
+        std::memcpy(&multiplier,base+FamilyRva{0x998188,0x8f3a48}.current()+sizeof(float)*current,sizeof(float));
+        return multiplier;
+    }
     const auto* image = speedImage();
     float value = 1.f;
     if (image)

@@ -1,4 +1,5 @@
 #include "lua_grid.hpp"
+#include "lua_array_list.hpp"
 #include "java_values.hpp"
 #include "lua_game_entities.hpp"
 #include "lua_inventory.hpp"
@@ -17,6 +18,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <set>
 
 namespace pzre {
 std::string tileObjectDataKey(int x, int y, int z, uint32_t id, std::string_view sprite,
@@ -58,7 +60,7 @@ enum class FluidMethod { Container, ObjectAmount, ObjectCapacity, Tainted, Amoun
 enum class SquareMethod { Add, AddSpecial, AddNamed, AddFloor, Remove, Recalc, SpecialObjects };
 enum class WindowLookup { Pane, Frame, Thumpable, IsWindow, Hoppable, IsDoor };
 enum class WindowQuery { North, IsWindow, Open, Smashed, Barricaded, Climbable, Attached };
-enum class TerrainQuery { Free, FreeOrMidair, Stairs, StairsNorth, StairsWest, Floor, Water, Sloped, Direction, HeightMin, HeightMax, ApparentZ };
+enum class TerrainQuery { Free, FreeOrMidair, Stairs, StairsNorth, StairsWest, Floor, Water, Sloped, Direction, HeightMin, HeightMax, ApparentZ, Solid, SolidTrans };
 enum class EdgeQuery { Blocked, Structure, Reachable };
 
 struct Slope {
@@ -300,9 +302,15 @@ TileDefinitions readTileProperties()
     return properties;
 }
 
-const SpriteProperties* propertiesOf(std::string_view name)
+const TileDefinitions& tileDefinitions()
 {
     static const auto definitions = readTileProperties();
+    return definitions;
+}
+
+const SpriteProperties* propertiesOf(std::string_view name)
+{
+    const auto& definitions = tileDefinitions();
     const auto tile = definitions.find(name);
     return tile == definitions.end() ? nullptr : &tile->second;
 }
@@ -454,6 +462,7 @@ void LuaGrid::exposeTileObjects(lua_State* l)
     method("getName", tileObjectValue, ObjectMethod::Name);
     method("getObjectName", tileObjectValue, ObjectMethod::TypeName);
     method("getTextureName", tileObjectValue, ObjectMethod::TextureName);
+    method("getSpriteName", tileObjectValue, ObjectMethod::TextureName);
     exposeNonFireObjectMethods(l);
     if (ef4Layout() || fiveAcLayout()) {
         method("setName", tileObjectValue, ObjectMethod::SetName);
@@ -494,20 +503,31 @@ void LuaGrid::exposeTileObjects(lua_State* l)
         exposeWorldFluidValues(l);
     }
 
-    if (eightELayout()) {
-        // Stock ISInventoryPage asks canReachTo while building the player's loot view.
-        luaL_getmetatable(l, luaTileSquareClass);
-        method("isBlockedTo", squareEdge, EdgeQuery::Blocked);
-        method("canReachTo", squareEdge, EdgeQuery::Reachable);
-        lua_pop(l, 1);
-    }
-    if (ef4Layout() || bridgeLayout() || f95Layout()) {
+    if (ef4Layout() || bridgeLayout() || f95Layout() || eightELayout()) {
         luaL_getmetatable(l, luaTileSquareClass);
         method("isBlockedTo", squareEdge, EdgeQuery::Blocked);
         method("canReachTo", squareEdge, EdgeQuery::Reachable);
         method("HasStairs", squareTerrain, TerrainQuery::Stairs);
         method("HasStairsNorth", squareTerrain, TerrainQuery::StairsNorth);
         method("HasStairsWest", squareTerrain, TerrainQuery::StairsWest);
+        lua_pop(l, 1);
+    }
+    // Only the terrain reads use the common town layout. Keep the older
+    // native tile mutation entry points out of the 8e/d4 family.
+    if (ef4Layout() || fiveAcLayout() || eightELayout()) {
+        luaL_getmetatable(l, luaTileSquareClass);
+        method("isFree", squareTerrain, TerrainQuery::Free);
+        method("isFreeOrMidair", squareTerrain, TerrainQuery::FreeOrMidair);
+        method("isSolid", squareTerrain, TerrainQuery::Solid);
+        method("isSolidTrans", squareTerrain, TerrainQuery::SolidTrans);
+        method("getFloor", squareTerrain, TerrainQuery::Floor);
+        if (fiveAcLayout() || eightELayout())
+            method("isWaterSquare", squareTerrain, TerrainQuery::Water);
+        method("hasSlopedSurface", squareTerrain, TerrainQuery::Sloped);
+        method("getSlopedSurfaceDirection", squareTerrain, TerrainQuery::Direction);
+        method("getSlopedSurfaceHeightMin", squareTerrain, TerrainQuery::HeightMin);
+        method("getSlopedSurfaceHeightMax", squareTerrain, TerrainQuery::HeightMax);
+        method("getApparentZ", squareTerrain, TerrainQuery::ApparentZ);
         lua_pop(l, 1);
     }
     if (!ef4Layout() && !fiveAcLayout())
@@ -530,16 +550,6 @@ void LuaGrid::exposeTileObjects(lua_State* l)
         method("isDoorTo", windowBetween, WindowLookup::IsDoor);
         method("isSomethingTo", squareEdge, EdgeQuery::Structure);
     }
-    method("isFree", squareTerrain, TerrainQuery::Free);
-    method("isFreeOrMidair", squareTerrain, TerrainQuery::FreeOrMidair);
-    method("getFloor", squareTerrain, TerrainQuery::Floor);
-    if (fiveAcLayout())
-        method("isWaterSquare", squareTerrain, TerrainQuery::Water);
-    method("hasSlopedSurface", squareTerrain, TerrainQuery::Sloped);
-    method("getSlopedSurfaceDirection", squareTerrain, TerrainQuery::Direction);
-    method("getSlopedSurfaceHeightMin", squareTerrain, TerrainQuery::HeightMin);
-    method("getSlopedSurfaceHeightMax", squareTerrain, TerrainQuery::HeightMax);
-    method("getApparentZ", squareTerrain, TerrainQuery::ApparentZ);
     lua_pop(l, 1);
 
     lua_newtable(l);
@@ -569,8 +579,7 @@ void LuaGrid::exposeTileSprites(lua_State* l)
 
     metatable(spriteClass, "IsoSprite");
     method("getName", spriteValue, SpriteMethod::Name);
-    if (!eightELayout())
-        method("setName", spriteValue, SpriteMethod::SetName);
+    method("setName", spriteValue, SpriteMethod::SetName);
     method("getID", spriteValue, SpriteMethod::Id);
     method("getProperties", spriteValue, SpriteMethod::Properties);
     method("hasProperty", spriteValue, SpriteMethod::HasProperty);
@@ -582,10 +591,8 @@ void LuaGrid::exposeTileSprites(lua_State* l)
     method("Is", spriteValue, SpriteMethod::HasProperty);
     method("get", spriteValue, SpriteMethod::GetProperty);
     method("Val", spriteValue, SpriteMethod::GetProperty);
-    if (!eightELayout()) {
-        method("set", spriteValue, SpriteMethod::SetProperty);
-        method("Set", spriteValue, SpriteMethod::SetProperty);
-    }
+    method("set", spriteValue, SpriteMethod::SetProperty);
+    method("Set", spriteValue, SpriteMethod::SetProperty);
     lua_pushcfunction(l, [](lua_State*) { return 0; });
     lua_setfield(l, -2, "CreateKeySet");
     if (ef4Layout()) {
@@ -598,17 +605,82 @@ void LuaGrid::exposeTileSprites(lua_State* l)
     lua_pushlightuserdata(l, this);
     lua_pushcclosure(l, spriteByName, 1);
     lua_setglobal(l, "getSprite");
+    if (eightELayout()) {
+        // Build the requested value list lazily from the same merged stock and
+        // Workshop tile definitions used for IsoSprite property queries.
+        lua_pushcfunction(l, [](lua_State* state) {
+            const auto* key = luaL_checkstring(state, 1);
+            std::set<std::string_view> values;
+            for (const auto& tile : tileDefinitions()) {
+                const auto it = tile.second.find(key);
+                if (it != tile.second.end()) values.insert(it->second);
+            }
+            if (values.empty()) return 0;
+            pushArrayList(state);
+            for (const auto value : values) {
+                lua_pushlstring(state, value.data(), value.size());
+                appendArrayList(state, -2, -1);
+                lua_pop(state, 1);
+            }
+            return 1;
+        });
+        lua_setglobal(l, "__tilePropertyValues");
+    }
 
-    if (!ef4Layout() && !bridgeLayout())
+    if (!ef4Layout() && !bridgeLayout() && !eightELayout())
         return;
 
     lua_newtable(l);
     lua_pushlightuserdata(l, this);
     lua_pushcclosure(l, spriteByName, 1);
     lua_setfield(l, -2, "getSprite");
-    lua_pushlightuserdata(l, this);
-    lua_pushcclosure(l, addSprite, 1);
-    lua_setfield(l, -2, "AddSprite");
+    lua_pushlightuserdata(l,this);
+    lua_pushcclosure(l,addSprite,1);
+    lua_setfield(l,-2,"AddSprite");
+    // Keep the map live and materialize the full table only when requested.
+    lua_newtable(l);
+    lua_pushlightuserdata(l,this);
+    lua_pushcclosure(l,spriteByName,1);
+    lua_setfield(l,-2,"get");
+    lua_pushlightuserdata(l,this);
+    lua_pushcclosure(l,[](lua_State* state) {
+        auto& world=*static_cast<LuaGrid*>(lua_touserdata(state,lua_upvalueindex(1)));
+        lua_pushboolean(state,world.spriteArgument(state,2).has_value());
+        return 1;
+    },1);
+    lua_setfield(l,-2,"containsKey");
+    lua_pushvalue(l,-1);
+    lua_pushcclosure(l,[](lua_State* state) {lua_pushvalue(state,lua_upvalueindex(1));return 1;},1);
+    lua_setfield(l,-3,"getNamedMap");
+    lua_pushlightuserdata(l,this);
+    lua_pushcclosure(l,[](lua_State* state) {
+        auto& world=*static_cast<LuaGrid*>(lua_touserdata(state,lua_upvalueindex(2)));
+        if (!lua_rawequal(state,1,lua_upvalueindex(1))) {
+            lua_newtable(state);
+            if (lua_istable(state,1)) {
+                lua_pushnil(state);
+                while (lua_next(state,1)) {
+                    lua_pushvalue(state,-2);
+                    lua_pushvalue(state,-2);
+                    lua_rawset(state,-5);
+                    lua_pop(state,1);
+                }
+            }
+            return 1;
+        }
+        // Reuse the validated reverse index and the per-ID userdata cache.
+        // Return a fresh table so edits cannot change the world's registry.
+        world.spriteId("");
+        lua_createtable(state,0,static_cast<int>(world.spriteIds.size()));
+        for (const auto* entries : {&world.spriteIds,&world.syntheticSpriteIds}) {
+            for (const auto& [name,id] : *entries) {
+                pushSprite(state,spriteClass,id);
+                lua_setfield(state,-2,name.c_str());
+            }
+        }
+        return 1;
+    },2);
+    lua_setglobal(l,"transformIntoKahluaTable");
     lua_pushvalue(l, -1);
     lua_rawsetp(l, LUA_REGISTRYINDEX, &spriteManagerKey);
     lua_createtable(l, 0, 1);
@@ -700,7 +772,13 @@ std::optional<LuaGrid::WindowObject> LuaGrid::windowObject(lua_State* l, int ind
 
 bool LuaGrid::isWindowObjectType(lua_State* l, int index, std::string_view type)
 {
-    if (!ef4Layout() || (type != "IsoWindow" && type != "IsoWindowFrame" && type != "IsoThumpable"))
+    if (eightELayout() && (type=="IsoDoor" || type=="IsoThumpable")) {
+        const auto sprite=tileObjectSprite(l,index);
+        if (!sprite) return false;
+        if (type=="IsoDoor") return tileProperty(*sprite,"doorN") || tileProperty(*sprite,"doorW");
+        return tileProperty(*sprite,"IsThumpable").has_value();
+    }
+    if ((!ef4Layout() && !eightELayout()) || (type != "IsoWindow" && type != "IsoWindowFrame" && type != "IsoThumpable"))
         return false;
     const auto object = windowObject(l, index);
     if (!object)
@@ -876,6 +954,12 @@ int LuaGrid::squareTerrain(lua_State* l)
         return luaL_error(l, "This square belongs to an inactive world");
     const auto query = static_cast<TerrainQuery>(lua_tointeger(l, lua_upvalueindex(2)));
     const auto surface = townTileSurface(image, tile.x, tile.y, tile.z, world.context);
+    if (query == TerrainQuery::Solid || query == TerrainQuery::SolidTrans) {
+        const bool solid = query == TerrainQuery::Solid;
+        lua_pushboolean(l, (solid && surface && surface->solid) ||
+            world.tileHasSpriteProperty(tile.x, tile.y, tile.z, solid ? "solid" : "solidtrans"));
+        return 1;
+    }
     if (query == TerrainQuery::Water) {
         lua_pushboolean(l, surface && surface->water);
         return 1;
@@ -1562,7 +1646,7 @@ int LuaGrid::spriteSlope(lua_State* l)
     return 1;
 }
 
-unsigned char LuaGrid::animalWalkFlags(int x, int y, int z)
+unsigned char LuaGrid::walkFlags(int x, int y, int z)
 {
     auto& cached = tileStacks[tileKey(x, y, z)];
     if (cached.walkFlags)
@@ -1629,7 +1713,19 @@ int LuaGrid::addSprite(lua_State* l)
     const char* text = luaL_checklstring(l, nameIndex, &length);
     const std::string name(text, length);
     const auto existing = world.spriteId(name);
-    const auto id = existing ? *existing : world.nextSyntheticSprite++;
+    auto id = existing ? *existing : world.nextSyntheticSprite;
+    if (!existing && lua_isinteger(l,nameIndex+1)) {
+        const auto requested=lua_tointeger(l,nameIndex+1);
+        if (requested<0 || static_cast<uint64_t>(requested)<world.spriteIdCount || requested>UINT32_MAX ||
+            world.syntheticSpriteNames.count(static_cast<uint32_t>(requested))) {
+            lua_pushnil(l);
+            return 1;
+        }
+        id=static_cast<uint32_t>(requested);
+    } else if (!existing) {
+        while (world.syntheticSpriteNames.count(world.nextSyntheticSprite)) ++world.nextSyntheticSprite;
+        id=world.nextSyntheticSprite++;
+    }
     if (!existing) {
         world.syntheticSpriteIds.emplace(name, id);
         world.syntheticSpriteNames.emplace(id, name);
@@ -1641,7 +1737,13 @@ int LuaGrid::addSprite(lua_State* l)
 int LuaGrid::spriteByName(lua_State* l)
 {
     auto& world = *static_cast<LuaGrid*>(lua_touserdata(l, lua_upvalueindex(1)));
-    const auto id = world.spriteArgument(l, lua_istable(l, 1) ? 2 : 1);
+    const int argument=lua_istable(l,1) ? 2 : 1;
+    auto id=world.spriteArgument(l,argument);
+    if (lua_isinteger(l,argument)) {
+        const auto value=lua_tointeger(l,argument);
+        if (value>=0 && value<=UINT32_MAX && !world.spriteName(static_cast<uint32_t>(value)).empty())
+            id=static_cast<uint32_t>(value);
+    }
     if (id)
         pushSprite(l, spriteClass, *id);
     else
@@ -1669,6 +1771,11 @@ int LuaGrid::spriteValue(lua_State* l)
         size_t length = 0;
         const char* text = luaL_checklstring(l, 2, &length);
         std::string name(text, length);
+        if (eightELayout()) {
+            auto current=world.syntheticSpriteNames.find(sprite->id);
+            if (current==world.syntheticSpriteNames.end() || current->second==name || world.spriteId(name)) return 0;
+            world.syntheticSpriteIds.erase(current->second);
+        }
         world.syntheticSpriteNames.insert_or_assign(sprite->id, name);
         world.syntheticSpriteIds.insert_or_assign(std::move(name), sprite->id);
         return 0;

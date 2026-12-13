@@ -1,6 +1,11 @@
 #include "lua_skills.hpp"
 #include "actor_status.hpp"
 #include "lua_array_list.hpp"
+#include "lua_mod_data.hpp"
+#include "script_tokens.hpp"
+#include "animal_animation.hpp"
+#include <charconv>
+#include <new>
 #include "runtime.hpp"
 #include "survivor_state.hpp"
 #include "lua.h"
@@ -39,11 +44,12 @@ constexpr SkillDetails deb8Skills{0x2c51f10, 0xaaa8, 0x3c3ce0};
 constexpr SkillDetails fiveAcSkills{0xf3fe28, 0xaaa8, 0x147f10};
 constexpr SkillDetails f95Skills{0x11a5600, 0xaab0, 0x7045e0};
 constexpr SkillDetails eightESkills{0x2f59b58, 0xaaa8, 0x713070};
+constexpr SkillDetails d4Skills{0x2c78418, 0xaaa8, 0xf5780};
 
 const SkillDetails& skillDetails() noexcept
 {
     if (eightELayout())
-        return eightESkills;
+        return pzre::d4Layout() ? d4Skills : eightESkills;
     if (f95Layout())
         return f95Skills;
     if (fiveAcLayout())
@@ -54,7 +60,7 @@ const SkillDetails& skillDetails() noexcept
 uintptr_t playerOffset() noexcept
 {
     if (eightELayout())
-        return eightEPlayerRva;
+        return familyPlayerRva.current();
     if (f95Layout())
         return f95PlayerRva;
     if (fiveAcLayout())
@@ -64,11 +70,25 @@ uintptr_t playerOffset() noexcept
     return ef4Layout() ? 0xba1910 : 0xb797a8;
 }
 
+struct CustomPerk;
 struct Perk {
     const char* id;
     uint8_t native;
     const char* text = nullptr;
+    const CustomPerk* custom = nullptr;
 };
+
+// The first field has the same representation as a stock perk userdata.
+// IDs, translations and parents are retained as Lua strings in uservalues.
+struct CustomPerk {
+    const Perk* ref;
+    Perk perk;
+    const char* parent;
+    lua_Integer index;
+    bool passive;
+    std::array<int, 10> costs;
+};
+char perkCountKey;
 
 // Vanilla B42.22.2 constructor order mapped to PZ: RE's Skill enum.
 constexpr Perk perks[] = {
@@ -141,7 +161,13 @@ int perkType(lua_State* l)
 
 int perkParent(lua_State* l)
 {
-    const auto id = checkedPerk(l, 1).native;
+    const auto& value = checkedPerk(l, 1);
+    if (value.custom) {
+        lua_getglobal(l, "Perks");
+        lua_getfield(l, -1, value.custom->parent);
+        return 1;
+    }
+    const auto id = value.native;
     const auto parent = id ? skillDefinition(id)[parentOffset] : 0;
     const auto* perk = static_cast<size_t>(parent) < registeredPerks.size() ? registeredPerks[parent] : nullptr;
     lua_getglobal(l, "Perks");
@@ -151,15 +177,17 @@ int perkParent(lua_State* l)
 
 int perkPassive(lua_State* l)
 {
-    const auto id = checkedPerk(l, 1).native;
-    lua_pushboolean(l, id && skillDefinition(id)[passiveOffset]);
+    const auto& perk = checkedPerk(l, 1);
+    lua_pushboolean(l, perk.custom ? perk.custom->passive : perk.native && skillDefinition(perk.native)[passiveOffset]);
     return 1;
 }
 
-int64_t levelCost(uint8_t id, lua_Integer level) noexcept
+int64_t levelCost(const Perk& perk, lua_Integer level) noexcept
 {
     if (level < 1 || level > legacyMaxLevel)
         return -1;
+    if (perk.custom) return perk.custom->costs[static_cast<size_t>(level-1)];
+    const auto id = perk.native;
     int64_t cost = 0;
     if (id)
         std::memcpy(&cost, skillDefinition(id) + (level - 1) * sizeof cost, sizeof cost);
@@ -168,26 +196,30 @@ int64_t levelCost(uint8_t id, lua_Integer level) noexcept
 
 int perkLevelCost(lua_State* l)
 {
-    const auto id = checkedPerk(l, 1).native;
+    const auto& perk = checkedPerk(l, 1);
     const auto level = lua_isinteger(l, lua_upvalueindex(1)) ? lua_tointeger(l, lua_upvalueindex(1)) : luaL_checkinteger(l, 2);
-    lua_pushinteger(l, levelCost(id, level));
+    lua_pushinteger(l, levelCost(perk, level));
     return 1;
 }
 
 int perkTotalCost(lua_State* l)
 {
-    const auto id = checkedPerk(l, 1).native;
+    const auto& perk = checkedPerk(l, 1);
     const auto level = std::min(legacyMaxLevel, luaL_checkinteger(l, 2));
     int64_t total = 0;
     for (lua_Integer i = 1; i <= level; ++i)
-        total += levelCost(id, i);
+        total += levelCost(perk, i);
     lua_pushinteger(l, total);
     return 1;
 }
 
 int perkIndex(lua_State* l)
 {
-    lua_pushinteger(l, &checkedPerk(l, 1) - perks);
+    const auto& perk = checkedPerk(l, 1);
+    if (&perk == &perks[maxIndex])
+        lua_rawgetp(l, LUA_REGISTRYINDEX, &perkCountKey);
+    else
+        lua_pushinteger(l, perk.custom ? perk.custom->index : &perk - perks);
     return 1;
 }
 
@@ -214,6 +246,96 @@ void method(lua_State* l, const char* name, lua_CFunction fn)
 {
     lua_pushcfunction(l, fn);
     lua_setfield(l, -2, name);
+}
+
+lua_Integer registerPerks(lua_State* l)
+{
+    lua_Integer count = maxIndex;
+    if (!eightELayout()) return count;
+    const int byIndex = lua_gettop(l), byName = byIndex - 1;
+    for (const auto& media : modMediaRoots()) {
+        const auto text = readAnimalAsset(media / L"perks.txt");
+        ScriptTokens tokens(text);
+        for (auto token = tokens.next(); !token.empty(); token = tokens.next()) {
+            if (token != "perk") continue;
+            const auto id = tokens.next();
+            if (id.empty() || tokens.next() != "{") break;
+            std::string_view parent = "None", translation = id;
+            std::array<int, 10> costs{};
+            bool passive = false, valid = true, closed = false;
+            for (auto key = tokens.next(); !key.empty(); key = tokens.next()) {
+                if (key == "}") { closed = true; break; }
+                if (key == "," || key == ";") continue;
+                if (tokens.next() != "=") { valid = false; break; }
+                const auto value = tokens.next();
+                if (value.empty()) { valid = false; break; }
+                if (key == "parent") parent = value;
+                else if (key == "translation") translation = value;
+                else if (key == "passive") passive = value == "true";
+                else if (key.substr(0,2) == "xp") {
+                    unsigned n = 0;
+                    const auto k = std::from_chars(key.data()+2,key.data()+key.size(),n);
+                    if (k.ec != std::errc{} || k.ptr != key.data()+key.size() || n < 1 || n > costs.size()) continue;
+                    auto& cost = costs[n-1];
+                    const auto result = std::from_chars(value.data(),value.data()+value.size(),cost);
+                    if (result.ec != std::errc{} || result.ptr != value.data()+value.size() || cost < 0)
+                        valid = false;
+                }
+            }
+            if (!valid || !closed || id.find('\0') != std::string_view::npos) continue;
+            lua_pushlstring(l, id.data(), id.size());
+            const bool exists = lua_rawget(l, byName) != LUA_TNIL;
+            lua_pop(l, 1);
+            if (exists) continue;
+            auto* entry = new(lua_newuserdatauv(l, sizeof(CustomPerk), 3)) CustomPerk{};
+            luaL_setmetatable(l, perkClass);
+            const auto save = [l](std::string_view name, int slot) {
+                const auto* result = lua_pushlstring(l, name.data(), name.size());
+                lua_setiuservalue(l, -2, slot);
+                return result;
+            };
+            entry->perk = {save(id,1), 0, save(translation,2), entry};
+            entry->ref = &entry->perk;
+            entry->index = count++;
+            entry->parent = save(parent,3);
+            entry->passive = passive;
+            entry->costs = costs;
+            lua_pushvalue(l, -1);
+            lua_setfield(l, byName, entry->perk.id);
+            lua_rawseti(l, byIndex, entry->index);
+        }
+    }
+    lua_getfield(l, byName, "MAX");
+    lua_rawseti(l, byIndex, count);
+    return count;
+}
+
+// Custom indices are local to a selection. Persist XP by ID, keeping it
+// separate from the fixed-size native player skill arrays.
+double customXP(lua_State* l, const Perk& perk, double delta = 0)
+{
+    pushObjectModData(l, localPlayerModData);
+    lua_getfield(l, -1, "_workshopPerkXP");
+    double xp = 0;
+    if (lua_istable(l, -1)) {
+        lua_getfield(l, -1, perk.id);
+        xp = lua_tonumber(l, -1);
+        lua_pop(l, 1);
+    } else if (delta != 0) {
+        lua_pop(l, 1);
+        lua_newtable(l);
+        lua_pushvalue(l, -1);
+        lua_setfield(l, -3, "_workshopPerkXP");
+    }
+    if (delta != 0) {
+        double cap = 0;
+        for (auto cost : perk.custom->costs) cap += cost;
+        xp = std::clamp(xp + delta, 0., cap);
+        lua_pushnumber(l, xp);
+        lua_setfield(l, -2, perk.id);
+    }
+    lua_pop(l, 2);
+    return xp;
 }
 
 }
@@ -286,12 +408,15 @@ void LuaSkills::expose(lua_State* l)
         lua_setfield(l, -4, perks[i].id);
         lua_rawseti(l, -2, static_cast<lua_Integer>(i));
     }
+    const auto count = registerPerks(l);
+    lua_pushinteger(l, count);
+    lua_rawsetp(l, LUA_REGISTRYINDEX, &perkCountKey);
     lua_pushcclosure(l, perkFromIndex, 1);
     lua_setfield(l, -2, "fromIndex");
     lua_pushvalue(l, -1);
     lua_pushcclosure(l, perkFromString, 1);
     lua_setfield(l, -2, "FromString");
-    method(l, "getMaxIndex", [](lua_State* state) { lua_pushinteger(state, maxIndex); return 1; });
+    method(l, "getMaxIndex", [](lua_State* state) { lua_rawgetp(state, LUA_REGISTRYINDEX, &perkCountKey); return 1; });
     lua_setglobal(l, "Perks");
 
     lua_newtable(l);
@@ -306,6 +431,13 @@ void LuaSkills::expose(lua_State* l)
             if (!perk)
                 continue;
             lua_getfield(l, byName, perk->id);
+            appendArrayList(l, list, -1);
+            lua_pop(l, 1);
+        }
+        for (auto i = maxIndex; i < count; ++i) {
+            lua_getfield(l, byName, "fromIndex");
+            lua_pushinteger(l, i);
+            lua_call(l, 1, 1);
             appendArrayList(l, list, -1);
             lua_pop(l, 1);
         }
@@ -349,10 +481,22 @@ void LuaSkills::endFrame() noexcept
 
 int LuaSkills::pushLevel(lua_State* l)
 {
-    const auto id = checkedPerk(l, 2).native;
+    const auto& perk = checkedPerk(l, 2);
+    if (perk.custom) {
+        auto xp = customXP(l, perk);
+        int earned = 0;
+        for (auto cost : perk.custom->costs) {
+            if (cost <= 0 || xp < cost) break;
+            xp -= cost;
+            ++earned;
+        }
+        lua_pushinteger(l, earned);
+        return 1;
+    }
+    const auto id = perk.native;
     const auto offset = bridgeLayout() ? deb8LevelOffset : levelOffset;
     const int level = !image || !id ? 0 : eightELayout() ?
-        readEightESkillLevel(image + eightEPlayerRva, id).value_or(0) : image[playerOffset() + offset + id];
+        readEightESkillLevel(image + familyPlayerRva.current(), id).value_or(0) : image[playerOffset() + offset + id];
     lua_pushinteger(l, std::min(level, 10));
     return 1;
 }
@@ -382,10 +526,15 @@ LuaSkills& LuaSkills::checkedXp(lua_State* l)
 int LuaSkills::getXp(lua_State* l)
 {
     auto& skills = checkedXp(l);
-    const auto id = checkedPerk(l, 2).native;
+    const auto& perk = checkedPerk(l, 2);
+    if (perk.custom) {
+        lua_pushnumber(l, customXP(l, perk));
+        return 1;
+    }
+    const auto id = perk.native;
     int64_t xp = 0;
     if (id && eightELayout())
-        xp = readEightESkillXp(skills.image + eightEPlayerRva, id).value_or(0);
+        xp = readEightESkillXp(skills.image + familyPlayerRva.current(), id).value_or(0);
     else if (id)
         std::memcpy(&xp, skills.image + playerOffset() + (bridgeLayout() ? deb8XpOffset : xpOffset) + id * sizeof xp, sizeof xp);
     lua_pushnumber(l, static_cast<lua_Number>(xp));
@@ -422,11 +571,16 @@ int LuaSkills::award(lua_State* l, bool multiplier)
         return luaL_argerror(l, 3, "XP amount is outside the supported range");
     if (networkRole() != NetworkRole::Standalone)
         return luaL_error(l, "XP edits require a single-player world");
-    const auto id = checkedPerk(l, 2).native;
+    const auto& perk = checkedPerk(l, 2);
+    if (perk.custom) {
+        customXP(l, perk, amount);
+        return 0;
+    }
+    const auto id = perk.native;
     if (!id)
         return luaL_argerror(l, 2, "perk has no skill in this fork");
     if (eightELayout()) {
-        if (!awardEightESkillXp(image, const_cast<unsigned char*>(image + eightEPlayerRva), context,
+        if (!awardEightESkillXp(image, const_cast<unsigned char*>(image + familyPlayerRva.current()), context,
                 id, static_cast<float>(amount), multiplier))
             return luaL_error(l, "the native player could not gain XP in this frame");
         return 0;

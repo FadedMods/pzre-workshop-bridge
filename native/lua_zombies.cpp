@@ -1,4 +1,5 @@
 #include "lua_grid.hpp"
+#include "lua_grid_route.hpp"
 #include "actor_status.hpp"
 #include "animation_variables.hpp"
 #include "lua_actor_states.hpp"
@@ -23,6 +24,8 @@ namespace pzre {
 namespace {
 constexpr char listClass[] = "pzre.ZombieList";
 constexpr char zombieClass[] = "pzre.IsoZombie";
+constexpr char pathClass[] = "pzre.ZombiePathFindBehavior2";
+char pathRegistry;
 constexpr char humanVisualClass[] = "pzre.ZombieHumanVisual";
 constexpr char dummyClass[] = "pzre.IsoDummyCameraCharacter";
 constexpr char slotClass[] = "pzre.ZombieAttackSlot";
@@ -31,17 +34,32 @@ constexpr char attachmentListClass[] = "pzre.ZombieAttachedItems";
 constexpr char attachmentClass[] = "pzre.ZombieAttachedItem";
 constexpr char jawLocation[] = "JawStab";
 constexpr char fakeDeathModData[] = "bridge:zombie-fake-deaths";
+constexpr char controlModData[] = "bridge:controlled-zombies";
 char listKey;
 char variableTablesKey;
 
 enum Query { X, Y, Z, Dead, ActionName, Square, Target, TargetKnown, OnFloor, Crawling, Climbing, Falling, FakeDead,
     FacingTarget, KnockedDown, CurrentState, IsCurrentState, UnderVehicle, Female, OutfitId, Health, Skeleton,
-    ReanimatedPlayer, WasFakeDead, UsingWornItems, CanWalk, CrawlerType, Ragdoll, OnlineId };
+    ReanimatedPlayer, WasFakeDead, UsingWornItems, CanWalk, CrawlerType, Ragdoll, OnlineId,
+    Forward, ForwardX, ForwardY, Useless, Exists, IsMoving };
+enum PathMethod { Behavior, PathF, PathTile, Cancel, Reset, Started, Cancelled, TargetX, TargetY, TargetZ,
+    SetSpeed, Speed, SetRunning, Running, SetSprinting, Sprinting };
+struct ZombiePath {
+    uint32_t id = 0;
+    int64_t generation = 0;
+    float x = 0, y = 0, speed = 1;
+    int z = 0;
+    bool active = false, started = false, running = false, sprinting = false;
+    std::vector<GridRoute::Tile> route;
+    size_t waypoint = 0;
+};
+constexpr int pathSlot = 5;
 enum Motion { PathToPlayer, Move, Fence, Window };
 enum Posture { ToggleCrawl, SetCrawler, SetCanWalk };
 enum VariableForm { Slot, Boolean, String, Float };
 enum Variable { Attack, Bite, Moving, Path, Unknown };
-enum SkinMethod { GetSkin, SetSkin };
+enum SkinMethod { GetSkin, SetSkin, SetSkinIndex };
+enum GroomingMethod { HairModel, HairColor, SetHairModel, SetBeardModel, SetHairColor };
 enum AttachmentQuery { AttachmentCount, AttachmentEmpty, AttachmentAt, FindAttachment };
 constexpr int humanVisualSlot = 3;
 constexpr int attachmentListSlot = 4;
@@ -51,6 +69,9 @@ constexpr int visualBodyList = 3;
 struct HumanVisual {
     int32_t skin = -1;
     uint64_t wardrobeRevision = 0;
+    std::optional<int64_t> hair;
+    std::optional<int64_t> beard;
+    std::optional<std::array<float, 3>> hairTint;
 };
 
 struct ZombieHandle {
@@ -415,6 +436,12 @@ void LuaGrid::exposeZombies(lua_State* l)
         method("getBodyVisuals", zombieVisualList, visualBodyList);
         method("getHairModel", zombieHair);
         method("getHairColor", zombieHair, 1);
+        if (eightELayout()) {
+            method("setSkinTextureIndex", zombieSkinTexture, SetSkinIndex);
+            method("setHairModel", zombieHair, SetHairModel);
+            method("setBeardModel", zombieHair, SetBeardModel);
+            method("setHairColor", zombieHair, SetHairColor);
+        }
         finishObject();
         object(attachmentListClass, "AttachedItems");
         method("size", zombieAttachmentList, AttachmentCount);
@@ -444,6 +471,44 @@ void LuaGrid::exposeZombies(lua_State* l)
     method("isDead", zombieValue, Dead);
     if (fiveAcLayout() || eightELayout())
         method("getOnlineID", zombieValue, OnlineId);
+    if (eightELayout()) {
+        lua_pushlightuserdata(l, this);
+        lua_pushcclosure(l, createZombie, 1);
+        lua_setglobal(l, "createZombie");
+        method("getForwardDirection", zombieValue, Forward);
+        method("getForwardDirectionX", zombieValue, ForwardX);
+        method("getForwardDirectionY", zombieValue, ForwardY);
+        method("isUseless", zombieValue, Useless);
+        method("isExistInTheWorld", zombieValue, Exists);
+        method("isMoving", zombieValue, IsMoving);
+        method("getID", zombieValue, OnlineId);
+        method("getCurrentState", zombieValue, CurrentState);
+        method("isCurrentState", zombieValue, IsCurrentState);
+        method("getPathFindBehavior2", zombiePath, Behavior);
+        method("pathToLocationF", zombiePath, PathF);
+        method("pathToLocation", zombiePath, PathTile);
+        method("setSpeedMod", zombiePath, SetSpeed);
+        method("getSpeedMod", zombiePath, Speed);
+        method("setRunning", zombiePath, SetRunning);
+        method("isRunning", zombiePath, Running);
+        method("setSprinting", zombiePath, SetSprinting);
+        method("isSprinting", zombiePath, Sprinting);
+        method("getTarget", zombieValue, Target);
+        method("isTargetLocationKnown", zombieValue, TargetKnown);
+        method("GetVariable", deb8ZombieVariable, String);
+        method("SetVariable", deb8ZombieSetVariable);
+        method("setX", editZombie, static_cast<int>(ZombieEdit::X));
+        method("setY", editZombie, static_cast<int>(ZombieEdit::Y));
+        method("setZ", editZombie, static_cast<int>(ZombieEdit::Z));
+        method("setTargetAndCurrentDirection", editZombie, static_cast<int>(ZombieEdit::Facing));
+        method("setHealth", editZombie, static_cast<int>(ZombieEdit::Health));
+        method("setFemale", editZombie, static_cast<int>(ZombieEdit::Female));
+        method("setFemaleEtc", editZombie, static_cast<int>(ZombieEdit::Female));
+        method("setUseless", editZombie, static_cast<int>(ZombieEdit::Useless));
+        method("setTarget", editZombie, static_cast<int>(ZombieEdit::ClearTarget));
+        method("removeFromWorld", editZombie, static_cast<int>(ZombieEdit::Remove));
+        method("removeFromSquare", editZombie, static_cast<int>(ZombieEdit::Remove));
+    }
     if (nativeZombieAppearanceAvailable()) {
         method("isFemale", zombieValue, Female);
         method("isCrawling", zombieValue, Crawling);
@@ -481,6 +546,19 @@ void LuaGrid::exposeZombies(lua_State* l)
     }
     if (!ef4Layout()) {
         finishObject();
+        if (eightELayout()) {
+            object(pathClass, "PathFindBehavior2", destroy<ZombiePath>);
+            method("pathToLocationF", zombiePath, PathF);
+            method("pathToLocation", zombiePath, PathTile);
+            method("cancel", zombiePath, Cancel);
+            method("reset", zombiePath, Reset);
+            method("hasStartedMoving", zombiePath, Started);
+            method("getIsCancelled", zombiePath, Cancelled);
+            method("getTargetX", zombiePath, TargetX);
+            method("getTargetY", zombiePath, TargetY);
+            method("getTargetZ", zombiePath, TargetZ);
+            finishObject();
+        }
         return;
     }
     method("getActionStateName", zombieValue, ActionName);
@@ -543,6 +621,9 @@ void LuaGrid::exposeZombies(lua_State* l)
 
 void LuaGrid::retireZombies(lua_State* l) noexcept
 {
+    resetWorkshopZombies();
+    lua_pushnil(l);
+    lua_rawsetp(l, LUA_REGISTRYINDEX, &pathRegistry);
     clearEf4ZombieMelee();
     clearEf4ZombieMotion();
     lua_rawgetp(l, LUA_REGISTRYINDEX, &listKey);
@@ -557,6 +638,20 @@ void LuaGrid::retireZombies(lua_State* l) noexcept
 
 void LuaGrid::restoreDeb8ZombieHistory(lua_State* l)
 {
+    resetWorkshopZombies();
+    if (eightELayout()) {
+        peekObjectModData(l, controlModData);
+        if (lua_istable(l, -1)) {
+            loadZombies();
+            for (auto& actor : zombies) {
+                lua_rawgeti(l, -1, actor.id);
+                if (lua_toboolean(l, -1))
+                    editWorkshopZombie(zombieImage, context, actor, ZombieEdit::Useless, 1);
+                lua_pop(l, 1);
+            }
+        }
+        lua_pop(l, 1);
+    }
     lua_pushnil(l);
     lua_rawsetp(l, LUA_REGISTRYINDEX, &variableTablesKey);
     peekObjectModData(l, fakeDeathModData);
@@ -574,6 +669,20 @@ void LuaGrid::restoreDeb8ZombieHistory(lua_State* l)
 
 void LuaGrid::saveDeb8ZombieHistory(lua_State* l)
 {
+    if (eightELayout()) {
+        lua_newtable(l);
+        for (const auto& actor : zombieSnapshot()) {
+            if (!actor.dead && workshopZombieControlled(actor.id)) {
+                lua_pushboolean(l, true);
+                lua_rawseti(l, -2, actor.id);
+            }
+        }
+        if (modDataTableHasEntries(l, -1))
+            setObjectModData(l, controlModData, -1);
+        else
+            removeObjectModData(l, controlModData);
+        lua_pop(l, 1);
+    }
     const auto history = deb8ZombieFakeDeaths();
     if (history.empty()) {
         removeObjectModData(l, fakeDeathModData);
@@ -654,7 +763,8 @@ void LuaGrid::pushZombie(lua_State* l, const ZombieState& zombie) const
     lua_rawgeti(l, -1, zombie.id);
     if (lua_isnil(l, -1)) {
         lua_pop(l, 1);
-        auto* memory = lua_newuserdatauv(l, sizeof(ZombieHandle), nativeZombieAppearanceAvailable() ? attachmentListSlot : 2);
+        auto* memory = lua_newuserdatauv(l, sizeof(ZombieHandle), eightELayout() ? pathSlot :
+            nativeZombieAppearanceAvailable() ? attachmentListSlot : 2);
         new (memory) ZombieHandle{generation, zombie, nullptr, {}, {}};
         luaL_setmetatable(l, zombieClass);
         lua_pushvalue(l, -1);
@@ -745,7 +855,7 @@ int LuaGrid::zombieHumanVisual(lua_State* l)
     if (lua_getiuservalue(l, 1, humanVisualSlot) == LUA_TUSERDATA)
         return 1;
     lua_pop(l, 1);
-    new (lua_newuserdatauv(l, sizeof(HumanVisual), 3)) HumanVisual{};
+    new (lua_newuserdatauv(l, sizeof(HumanVisual), 4)) HumanVisual{};
     luaL_setmetatable(l, humanVisualClass);
     lua_pushvalue(l, 1);
     lua_setiuservalue(l, -2, 1);
@@ -764,19 +874,32 @@ int LuaGrid::zombieSkinTexture(lua_State* l)
     lua_pop(l, 1);
     if (!zombie)
         return luaL_error(l, "The visual belongs to a zombie that is no longer active");
-    if (method == SetSkin) {
+    if (method == SetSkinIndex) {
+        const auto index = luaL_checkinteger(l, 2);
+        if (index < 0 || index > 4)
+            return 0;
+        lua_pushfstring(l, "%sBody0%d", zombie->female ? "Female" : "Male", static_cast<int>(index + 1));
+        lua_replace(l, 2);
+    }
+    if (method == SetSkin || method == SetSkinIndex) {
         if (lua_isnoneornil(l, 2)) {
             assigned = -1;
         } else {
             size_t size = 0;
             const char* name = luaL_checklstring(l, 2, &size);
-            const auto selected = findWardrobeTexture(l, {name, size});
+            auto selected = findWardrobeTexture(l, {name, size});
+            if (!selected && eightELayout())
+                selected = workshopHumanSkin({name, size}, world.context);
             if (!selected)
                 return luaL_argerror(l, 2, "skin texture is unavailable in the native wardrobe");
             assigned = *selected;
         }
+        lua_pushvalue(l, 2);
+        lua_setiuservalue(l, 1, 4);
         return 0;
     }
+    if (assigned >= 0 && lua_getiuservalue(l, 1, 4) == LUA_TSTRING)
+        return 1;
     const auto texture = assigned >= 0 ? std::optional<uint16_t>(static_cast<uint16_t>(assigned)) : deb8ZombieSkin(*zombie);
     if (!texture)
         lua_pushnil(l);
@@ -821,20 +944,43 @@ int LuaGrid::zombieVisualList(lua_State* l)
 int LuaGrid::zombieHair(lua_State* l)
 {
     auto& world = grid(l);
-    luaL_checkudata(l, 1, humanVisualClass);
+    auto& visual = *static_cast<HumanVisual*>(luaL_checkudata(l, 1, humanVisualClass));
     lua_getiuservalue(l, 1, 1);
     const auto* zombie = world.zombieArgument(l, -1);
     lua_pop(l, 1);
     if (!zombie)
         return luaL_error(l, "The visual belongs to a zombie that is no longer active");
+    const auto method = lua_tointeger(l, lua_upvalueindex(2));
+    if (method == SetHairModel || method == SetBeardModel) {
+        const auto style = workshopGroomingStyle(luaL_optstring(l, 2, ""), zombie->female, method == SetBeardModel);
+        if (style)
+            (method == SetBeardModel ? visual.beard : visual.hair) = *style;
+        return 0;
+    }
+    if (method == SetHairColor) {
+        luaL_checktype(l, 2, LUA_TTABLE);
+        std::array<float, 3> tint{};
+        constexpr const char* keys[] = {"r", "g", "b"};
+        for (size_t i = 0; i < tint.size(); ++i) {
+            lua_getfield(l, 2, keys[i]);
+            const auto v = luaL_checknumber(l, -1);
+            luaL_argcheck(l, std::isfinite(v), 2, "hair color must be finite");
+            tint[i] = static_cast<float>(std::clamp(v, 0., 1.));
+            lua_pop(l, 1);
+        }
+        visual.hairTint = tint;
+        return 0;
+    }
     const auto native = deb8ZombieWardrobe(*zombie);
-    if (lua_tointeger(l, lua_upvalueindex(2)) != 0) {
-        if (native)
+    if (method == HairColor) {
+        if (visual.hairTint)
+            pushImmutableColor(l, *visual.hairTint);
+        else if (native)
             pushImmutableColor(l, native->hairTint);
         else
             lua_pushnil(l);
     } else {
-        const auto name = native ? deb8ZombieHairName(native->hair) : std::string_view{};
+        const auto name = deb8ZombieHairName(visual.hair.value_or(native ? native->hair : -1));
         lua_pushlstring(l, name.empty() ? "" : name.data(), name.size());
     }
     return 1;
@@ -862,8 +1008,10 @@ int LuaGrid::zombieResetModel(lua_State* l)
         lua_getiuservalue(l, visual, visualBodyList);
         auto overlays = readItemVisuals(l, lua_gettop(l));
         lua_pop(l, 1);
-        if (!matchingGarments(native->items, items) || !matchingGarments(native->overlays, overlays)) {
-            update = ZombieWardrobe{std::move(items), std::move(overlays), native->hair, native->hairTint, native->revision, {}};
+        if (handle->hair || handle->hairTint || handle->beard || !matchingGarments(native->items, items) ||
+            !matchingGarments(native->overlays, overlays)) {
+            update = ZombieWardrobe{std::move(items), std::move(overlays), handle->hair.value_or(native->hair),
+                handle->hairTint.value_or(native->hairTint), native->revision, {}, handle->beard.value_or(native->beard)};
             separateModeledOverlays(l, *update, zombie->female);
         }
     }
@@ -925,6 +1073,211 @@ void LuaGrid::pushMovingObjects(lua_State* l, int x, int y, int z)
     }
 }
 
+int LuaGrid::zombiePath(lua_State* l)
+{
+    auto& world = grid(l);
+    const auto op = lua_tointeger(l, lua_upvalueindex(2));
+    auto* path = static_cast<ZombiePath*>(luaL_testudata(l, 1, pathClass));
+    if (!path) {
+        auto& handle = checkedZombie(l, 1, world.zombieImage, world.generation);
+        if (lua_getiuservalue(l, 1, pathSlot) != LUA_TUSERDATA) {
+            lua_pop(l, 1);
+            path = new (lua_newuserdatauv(l, sizeof(ZombiePath), 1)) ZombiePath{};
+            path->generation = world.generation;
+            path->id = handle.last.id;
+            luaL_setmetatable(l, pathClass);
+            lua_pushvalue(l, 1);
+            lua_setiuservalue(l, -2, 1);
+            lua_pushvalue(l, -1);
+            lua_setiuservalue(l, 1, pathSlot);
+        } else {
+            path = static_cast<ZombiePath*>(lua_touserdata(l, -1));
+        }
+    } else {
+        lua_pushvalue(l, 1);
+    }
+    if (!world.zombieImage || path->generation != world.generation)
+        return luaL_error(l, "The path belongs to an inactive world");
+    switch (op) {
+    case Behavior: return 1;
+    case Started: lua_pushboolean(l, path->started); return 1;
+    case Cancelled: lua_pushboolean(l, !path->active); return 1;
+    case TargetX: lua_pushnumber(l, path->x); return 1;
+    case TargetY: lua_pushnumber(l, path->y); return 1;
+    case TargetZ: lua_pushinteger(l, path->z); return 1;
+    case Speed: lua_pushnumber(l, path->speed); return 1;
+    case SetSpeed: {
+        const auto speed = static_cast<float>(luaL_checknumber(l, 2));
+        if (std::isfinite(speed))
+            path->speed = std::clamp(speed, 0.f, 5.f);
+        return 0;
+    }
+    case SetRunning: path->running = lua_toboolean(l, 2) != 0; return 0;
+    case Running: lua_pushboolean(l, path->running); return 1;
+    case SetSprinting: path->sprinting = lua_toboolean(l, 2) != 0; return 0;
+    case Sprinting: lua_pushboolean(l, path->sprinting); return 1;
+    }
+    requireAuthority(l, world.context);
+    path->active = path->started = false;
+    path->route.clear();
+    path->waypoint = 0;
+    if (op == Cancel || op == Reset)
+        return 0;
+    const float offset = op == PathTile ? 0.5f : 0.f;
+    const float x = static_cast<float>(luaL_checknumber(l, 2)) + offset;
+    const float y = static_cast<float>(luaL_checknumber(l, 3)) + offset;
+    const float z = static_cast<float>(luaL_checknumber(l, 4));
+    if (!(x >= 0 && y >= 0 && x < 65536 && y < 65536 && z >= -32 && z < 32))
+        return 0;
+    const auto* actor = findZombie(world.zombieSnapshot(), path->id);
+    if (!actor || actor->dead)
+        return 0;
+    path->x = x;
+    path->y = y;
+    path->z = static_cast<int>(std::floor(z));
+    const GridRoute::Tile origin{static_cast<int>(actor->x), static_cast<int>(actor->y),
+        static_cast<int>(std::floor(actor->z))};
+    path->route = GridRoute(world).findRoute(actor->x, actor->y, origin,
+        {static_cast<int>(x), static_cast<int>(y), path->z});
+    if (path->route.empty())
+        return 0;
+    path->active = true;
+    if (lua_rawgetp(l, LUA_REGISTRYINDEX, &pathRegistry) != LUA_TTABLE) {
+        lua_pop(l, 1);
+        lua_newtable(l);
+        lua_pushvalue(l, -1);
+        lua_rawsetp(l, LUA_REGISTRYINDEX, &pathRegistry);
+    }
+    lua_pushvalue(l, -2);
+    lua_rawseti(l, -2, path->id);
+    return 0;
+}
+
+void LuaGrid::advanceZombiePaths(lua_State* l, float seconds)
+{
+    if (!std::isfinite(seconds) || seconds <= 0 || !context || networkRole() != NetworkRole::Standalone)
+        return;
+    if (lua_rawgetp(l, LUA_REGISTRYINDEX, &pathRegistry) != LUA_TTABLE) {
+        lua_pop(l, 1);
+        return;
+    }
+    lua_pushnil(l);
+    while (lua_next(l, -2)) {
+        auto& path = *static_cast<ZombiePath*>(lua_touserdata(l, -1));
+        loadZombies();
+        const auto actor = std::lower_bound(zombies.begin(), zombies.end(), path.id,
+            [](const ZombieState& state, uint32_t id) { return state.id < id; });
+        if (actor == zombies.end() || actor->id != path.id || actor->dead || path.generation != generation ||
+            static_cast<int>(std::floor(actor->z)) != path.z)
+            path.active = false;
+        if (path.active && (actor->mode == ZombieMode::Idle || actor->mode == ZombieMode::Walk ||
+            actor->mode == ZombieMode::Path || actor->mode == ZombieMode::Toward)) {
+            float travel = std::min(seconds, 0.25f) * path.speed *
+                (path.sprinting ? 4.5f : path.running ? 3.f : 1.5f);
+            while (path.active && travel > 0) {
+                const auto tile = path.route[path.waypoint];
+                const bool last = path.waypoint + 1 == path.route.size();
+                const float dx = (last ? path.x : static_cast<float>(tile.x) + 0.5f) - actor->x;
+                const float dy = (last ? path.y : static_cast<float>(tile.y) + 0.5f) - actor->y;
+                const float distance = std::hypot(dx, dy);
+                const float scale = travel >= distance ? 1.f : travel / distance;
+                const float x = actor->x + dx * scale, y = actor->y + dy * scale;
+                const GridRoute::Tile from{static_cast<int>(actor->x), static_cast<int>(actor->y), path.z};
+                const GridRoute::Tile next{static_cast<int>(x), static_cast<int>(y), path.z};
+                if (!(next == from) && !GridRoute(*this).canStep(from, next)) {
+                    path.active = false;
+                    break;
+                }
+                if (distance > 0.0001f) {
+                    if (!editWorkshopZombie(zombieImage, context, *actor, ZombieEdit::X, x) ||
+                        !editWorkshopZombie(zombieImage, context, *actor, ZombieEdit::Y, y)) {
+                        path.active = false;
+                        break;
+                    }
+                    editWorkshopZombie(zombieImage, context, *actor, ZombieEdit::Facing, dx, dy);
+                    path.started = true;
+                    zombieTilesIndexed = false;
+                }
+                travel -= distance;
+                if (travel >= 0 && ++path.waypoint == path.route.size())
+                    path.active = false;
+            }
+        }
+        if (!path.active) {
+            path.started = false;
+            lua_pushnil(l);
+            lua_rawseti(l, -4, path.id);
+        }
+        lua_pop(l, 1);
+    }
+    lua_pop(l, 1);
+}
+
+int LuaGrid::createZombie(lua_State* l)
+{
+    auto& world = grid(l);
+    const auto x = static_cast<float>(luaL_checknumber(l, 1));
+    const auto y = static_cast<float>(luaL_checknumber(l, 2));
+    const auto z = static_cast<float>(luaL_checknumber(l, 3));
+    float dx = 0, dy = 1;
+    if (lua_istable(l, 6)) {
+        lua_getfield(l, 6, "x");
+        lua_getfield(l, 6, "y");
+        dx = static_cast<float>(luaL_optnumber(l, -2, 0));
+        dy = static_cast<float>(luaL_optnumber(l, -1, 1));
+        lua_pop(l, 2);
+    }
+    if (const auto id = createWorkshopZombie(world.zombieImage, world.context, x, y, z, dx, dy)) {
+        world.zombiesLoaded = world.zombieTilesIndexed = false;
+        if (const auto* actor = findZombie(world.zombieSnapshot(), *id)) {
+            world.pushZombie(l, *actor);
+            return 1;
+        }
+    }
+    lua_pushnil(l);
+    return 1;
+}
+
+int LuaGrid::editZombie(lua_State* l)
+{
+    auto& world = grid(l);
+    auto& handle = checkedZombie(l, 1, world.zombieImage, world.generation);
+    requireAuthority(l, world.context);
+    const auto edit = static_cast<ZombieEdit>(lua_tointeger(l, lua_upvalueindex(2)));
+    float value = 0, second = 0;
+    if (edit == ZombieEdit::ClearTarget) {
+        if (!lua_isnoneornil(l, 2))
+            return 0;
+    } else if (edit == ZombieEdit::Useless || edit == ZombieEdit::Female) {
+        luaL_checktype(l, 2, LUA_TBOOLEAN);
+        value = static_cast<float>(lua_toboolean(l, 2));
+    } else if (edit != ZombieEdit::Remove) {
+        value = static_cast<float>(luaL_checknumber(l, 2));
+        if (edit == ZombieEdit::Facing)
+            second = static_cast<float>(luaL_checknumber(l, 3));
+    }
+    world.loadZombies();
+    const auto actor = std::lower_bound(world.zombies.begin(), world.zombies.end(), handle.last.id,
+        [](const ZombieState& state, uint32_t id) { return state.id < id; });
+    if (actor == world.zombies.end() || actor->id != handle.last.id)
+        return 0;
+    if (!editWorkshopZombie(world.zombieImage, world.context, *actor, edit, value, second))
+        return 0;
+    handle.last = *actor;
+    if (edit == ZombieEdit::Remove) {
+        world.zombiesLoaded = false;
+        removeObjectModData(l, "zombie:" + std::to_string(actor->id));
+        if (lua_rawgetp(l, LUA_REGISTRYINDEX, &variableTablesKey) == LUA_TTABLE) {
+            lua_pushnil(l);
+            lua_rawseti(l, -2, actor->id);
+        }
+        lua_pop(l, 1);
+    }
+    if (edit == ZombieEdit::X || edit == ZombieEdit::Y || edit == ZombieEdit::Z || edit == ZombieEdit::Remove)
+        world.zombieTilesIndexed = false;
+    return 0;
+}
+
 int LuaGrid::zombieValue(lua_State* l)
 {
     auto& world = grid(l);
@@ -939,10 +1292,32 @@ int LuaGrid::zombieValue(lua_State* l)
     case Health: lua_pushnumber(l, at.health); break;
     case Dead: lua_pushboolean(l, at.dead); break;
     case OnlineId: lua_pushinteger(l, at.id); break;
+    case Useless: lua_pushboolean(l, alive && workshopZombieControlled(at.id)); break;
+    case Exists: lua_pushboolean(l, findZombie(zombiesNow, at.id) != nullptr); break;
+    case IsMoving: lua_pushboolean(l, alive && nativeAnimationFlag(at, "bmoving").value_or(false)); break;
+    case ForwardX: lua_pushnumber(l, at.facingX); break;
+    case ForwardY: lua_pushnumber(l, at.facingY); break;
+    case Forward:
+        lua_getglobal(l, "Vector2");
+        lua_getfield(l, -1, "new");
+        lua_pushnumber(l, at.facingX);
+        lua_pushnumber(l, at.facingY);
+        lua_call(l, 2, 1);
+        break;
     case Female: lua_pushboolean(l, at.female); break;
     case OutfitId: lua_pushinteger(l, at.outfitId); break;
     case ActionName: lua_pushstring(l, actionName(at)); break;
-    case Square: world.pushSquare(l, at.x, at.y, at.z); break;
+    case Square:
+        // A controlled row can outlive the terrain around it. Its position
+        // and occupants remain authoritative. Ordinary getGridSquare calls
+        // and pathfinding still require the actual chunk to be loaded.
+        if (alive && eightELayout() && workshopZombieControlled(at.id))
+            world.pushKnownSquare(l, at.x, at.y, at.z);
+        else if (eightELayout() && !findZombie(zombiesNow, at.id))
+            lua_pushnil(l);
+        else
+            world.pushSquare(l, at.x, at.y, at.z);
+        break;
     case Target:
         if (alive && at.targetsLocalPlayer)
             return world.localPlayer(l);
@@ -1092,7 +1467,10 @@ int LuaGrid::deb8ZombieVariable(lua_State* l)
     auto& handle = checkedZombie(l, owner, world.zombieImage, world.generation);
     refresh(l, owner, handle, world.zombieSnapshot());
     const auto key = animationVariableKey(luaL_checkstring(l, keyIndex));
-    if (const auto flag = nativeAnimationFlag(handle.last, key)) {
+    if (key == "bpathfind" && eightELayout() && lua_getiuservalue(l, owner, pathSlot) == LUA_TUSERDATA) {
+        const auto* path = static_cast<const ZombiePath*>(lua_touserdata(l, -1));
+        lua_pushboolean(l, path->active || handle.last.mode == ZombieMode::Path);
+    } else if (const auto flag = nativeAnimationFlag(handle.last, key)) {
         lua_pushboolean(l, *flag);
     } else {
         pushVariableTable(l, handle.last.id, false);
@@ -1125,6 +1503,8 @@ int LuaGrid::deb8ZombieSetVariable(lua_State* l)
     auto& handle = checkedZombie(l, owner, world.zombieImage, world.generation);
     refresh(l, owner, handle, world.zombieSnapshot());
     const auto key = animationVariableKey(luaL_checkstring(l, keyIndex));
+    if (eightELayout() && (key == "bpathfind" || key == "bmoving") && workshopZombieControlled(handle.last.id))
+        return 0; // Derived from the running navigation request.
     if (key.empty() || nativeAnimationFlag(handle.last, key).has_value())
         return luaL_error(l, "The animation key requires a writable script variable");
 

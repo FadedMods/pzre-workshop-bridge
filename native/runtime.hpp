@@ -1,4 +1,5 @@
 #pragma once
+struct lua_State;
 
 #include <filesystem>
 #include <cstdint>
@@ -47,6 +48,7 @@ struct Config {
     std::string stockVersion;
     std::vector<std::string> activeMods;
     std::map<fs::path, std::string> modRoots;
+    std::map<std::string, std::string> modVersions;
     std::multimap<std::string, std::string, std::less<>> modStorageAliases;
     std::vector<fs::path> mediaRoots;
     std::vector<LuaSource> lua;
@@ -100,6 +102,8 @@ public:
     bool acceptsScriptProperty(std::string_view key) const;
     std::string scriptProperty(std::string_view id, std::string_view key) const;
     bool setScriptProperty(std::string_view id, std::string_view key, std::string_view value);
+    bool setModDefault(std::string_view id, std::string_view key, std::string_view value);
+    void applyModDefaults(lua_State* l, std::string_view id) const;
     void commit(bool fromLua = false, void* context = nullptr);
     void discard() noexcept;
     void resetLuaEdits(void* context = nullptr);
@@ -219,7 +223,15 @@ bool ef4Layout() noexcept;
 bool deb8Layout() noexcept;
 bool fiveAcLayout() noexcept;
 bool f95Layout() noexcept;
+// The 8e family shares object layouts and runtime capabilities. Each image has its own RVAs.
 bool eightELayout() noexcept;
+bool d4Layout() noexcept;
+
+struct FamilyRva {
+    uintptr_t eightE;
+    uintptr_t d4;
+    uintptr_t current() const noexcept { return d4Layout() ? d4 : eightE; }
+};
 bool bridgeLayout() noexcept;
 bool townWorldLayout() noexcept;
 bool townFrameLayout() noexcept;

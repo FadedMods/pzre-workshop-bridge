@@ -22,8 +22,6 @@ constexpr char animalBehaviorClass[] = "pzre.AnimalBehavior";
 constexpr char saveKey[] = "pzre.animal-world";
 constexpr int saveVersion = 1;
 constexpr int worldEdge = 8192 * 8;
-constexpr unsigned maxRouteNodes = 768;
-constexpr int maxRouteLength = 48;
 char cacheKey, listKey, breedKey, hostKey;
 
 struct Handle {
@@ -546,7 +544,7 @@ bool LuaAnimals::populateRanch(lua_State* l, const Ranch& ranch, int definitions
             const auto y = origin.y + static_cast<int>(nextRandom(seed) % static_cast<uint32_t>(ranch.height));
             const Tile tile{x, y, origin.z};
             if (std::find(used.begin(), used.end(), tile) != used.end() ||
-                (grid.animalWalkFlags(x, y, tile.z) & LuaGrid::Blocked) != 0)
+                (grid.walkFlags(x, y, tile.z) & LuaGrid::Blocked) != 0)
                 continue;
             Animal animal;
             animal.id = nextId;
@@ -894,7 +892,7 @@ int LuaAnimals::set(lua_State* l)
     const auto action = static_cast<Action>(lua_tointeger(l, lua_upvalueindex(2)));
     switch (action) {
         case Action::Add:
-            if (world.grid.animalWalkFlags(static_cast<int>(animal.x), static_cast<int>(animal.y), animal.z) & LuaGrid::Blocked)
+            if (world.grid.walkFlags(static_cast<int>(animal.x), static_cast<int>(animal.y), animal.z) & LuaGrid::Blocked)
                 return luaL_error(l, "Animal needs a loaded, walkable square");
             animal.active = true;
             world.visibleDirty = true;
@@ -1200,105 +1198,6 @@ void LuaAnimals::save(lua_State* l) const
     lua_pop(l, 1);
 }
 
-bool LuaAnimals::canStep(Tile from, Tile to)
-{
-    if (from.z != to.z || !validPosition(to.x, to.y, to.z))
-        return false;
-    const int dx = to.x - from.x;
-    const int dy = to.y - from.y;
-    if (std::abs(dx) > 1 || std::abs(dy) > 1)
-        return false;
-    if (dx && dy) {
-        const Tile horizontal{to.x, from.y, to.z}, vertical{from.x, to.y, to.z};
-        return canStep(from, horizontal) && canStep(horizontal, to) &&
-            canStep(from, vertical) && canStep(vertical, to);
-    }
-    const auto flags = grid.animalWalkFlags(to.x, to.y, to.z);
-    if (flags & LuaGrid::Blocked)
-        return false;
-    if (from == to)
-        return true;
-    if (to.x > from.x) return (flags & LuaGrid::WestWall) == 0;
-    if (to.y > from.y) return (flags & LuaGrid::NorthWall) == 0;
-    const auto start = grid.animalWalkFlags(from.x, from.y, from.z);
-    return (start & (to.x < from.x ? LuaGrid::WestWall : LuaGrid::NorthWall)) == 0;
-}
-
-bool LuaAnimals::clearRoute(float x, float y, Tile from, Tile to)
-{
-    const float dx = static_cast<float>(to.x) + 0.5f - x;
-    const float dy = static_cast<float>(to.y) + 0.5f - y;
-    const int xDirection = dx > 0 ? 1 : -1;
-    const int yDirection = dy > 0 ? 1 : -1;
-    while (!(from == to)) {
-        const float tx = from.x != to.x ? (static_cast<float>(from.x + (xDirection > 0)) - x) / dx : 2.f;
-        const float ty = from.y != to.y ? (static_cast<float>(from.y + (yDirection > 0)) - y) / dy : 2.f;
-        constexpr float corner = 0.0001f;
-        const Tile next{from.x + (tx <= ty + corner ? xDirection : 0),
-            from.y + (ty <= tx + corner ? yDirection : 0), from.z};
-        if (!canStep(from, next))
-            return false;
-        from = next;
-    }
-    return true;
-}
-
-std::vector<LuaAnimals::Tile> LuaAnimals::findRoute(float x, float y, Tile from, Tile to)
-{
-    if (from.z != to.z || std::abs(to.x - from.x) + std::abs(to.y - from.y) > maxRouteLength)
-        return {};
-    if (from == to)
-        return canStep(from, to) ? std::vector<Tile>{to} : std::vector<Tile>{};
-    if (clearRoute(x, y, from, to))
-        return {to};
-
-    struct Node { Tile tile; int parent; int distance; };
-    using Candidate = std::pair<int, size_t>;
-    const auto remaining = [&](Tile tile) {
-        const int dx = std::abs(to.x - tile.x), dy = std::abs(to.y - tile.y);
-        return std::max(dx, dy) * 10 + std::min(dx, dy) * 4;
-    };
-    std::vector<Node> nodes{{from, -1, 0}};
-    nodes.reserve(maxRouteNodes);
-    std::priority_queue<Candidate, std::vector<Candidate>, std::greater<Candidate>> frontier;
-    frontier.emplace(remaining(from), 0);
-    std::unordered_map<uint32_t, int> best;
-    const auto key = [](Tile tile) { return static_cast<uint32_t>(tile.y) * worldEdge + static_cast<uint32_t>(tile.x); };
-    best.emplace(key(from), 0);
-    constexpr std::array<std::array<int, 2>, 8> directions{{
-        {1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}
-    }};
-    while (!frontier.empty() && nodes.size() < maxRouteNodes) {
-        const auto index = frontier.top().second;
-        frontier.pop();
-        const auto node = nodes[index];
-        if (node.tile == to) {
-            std::vector<Tile> route;
-            for (int at = static_cast<int>(index); nodes[at].parent >= 0; at = nodes[at].parent)
-                route.push_back(nodes[at].tile);
-            std::reverse(route.begin(), route.end());
-            return route;
-        }
-        if (node.distance != best.at(key(node.tile)) || node.distance >= maxRouteLength * 10)
-            continue;
-        for (const auto& direction : directions) {
-            const Tile next{node.tile.x + direction[0], node.tile.y + direction[1], to.z};
-            const int distance = node.distance + (direction[0] && direction[1] ? 14 : 10);
-            const int estimate = distance + remaining(next);
-            if (estimate > maxRouteLength * 10 ||
-                !canStep(node.tile, next))
-                continue;
-            const auto [row, fresh] = best.try_emplace(key(next), distance);
-            if (!fresh && row->second <= distance)
-                continue;
-            row->second = distance;
-            frontier.emplace(estimate, nodes.size());
-            nodes.push_back({next, static_cast<int>(index), distance});
-        }
-    }
-    return {};
-}
-
 void LuaAnimals::chooseWander(Animal& animal)
 {
     const auto x = static_cast<int>(nextRandom(animal.random) % 9) - 4;
@@ -1338,7 +1237,7 @@ bool LuaAnimals::prepareRoute(Animal& animal, float dt, unsigned& routeBudget)
             return false;
         --routeBudget;
         const Tile from{static_cast<int>(animal.x), static_cast<int>(animal.y), animal.z};
-        animal.route = findRoute(animal.x, animal.y, from, *animal.goal);
+        animal.route = GridRoute(grid).findRoute(animal.x, animal.y, from, *animal.goal);
         animal.waypoint = 0;
         if (animal.route.empty()) {
             animal.nextSearch = 0.5f;
@@ -1396,7 +1295,7 @@ bool LuaAnimals::advanceRoute(Animal& animal, float dt)
         const float x = arrived ? targetX : animal.x + dx * (travel / distance);
         const float y = arrived ? targetY : animal.y + dy * (travel / distance);
         const Tile next{static_cast<int>(x), static_cast<int>(y), target.z};
-        if (!(from == next) && !canStep(from, next)) {
+        if (!(from == next) && !GridRoute(grid).canStep(from, next)) {
             animal.route.clear();
             animal.nextSearch = 0.1f;
             break;

@@ -39,7 +39,7 @@
 
 namespace pzre {
 namespace {
-enum class ForkLayout { Imported, Legacy, De755, Ef4, Deb8, FiveAc, F95, EightE };
+enum class ForkLayout { Imported, Legacy, De755, Ef4, Deb8, FiveAc, F95, EightE, D4 };
 
 ForkLayout forkLayout() noexcept
 {
@@ -64,6 +64,8 @@ ForkLayout forkLayout() noexcept
                     return ForkLayout::FiveAc;
                 if (id == "f95f254a1")
                     return ForkLayout::F95;
+                if (id == "d4f04ee7b")
+                    return ForkLayout::D4;
                 if (id == "8e26fe268")
                     return ForkLayout::EightE;
             }
@@ -109,7 +111,13 @@ bool f95Layout() noexcept
 
 bool eightELayout() noexcept
 {
-    return forkLayout() == ForkLayout::EightE;
+    const auto layout = forkLayout();
+    return layout == ForkLayout::EightE || layout == ForkLayout::D4;
+}
+
+bool d4Layout() noexcept
+{
+    return forkLayout() == ForkLayout::D4;
 }
 
 bool bridgeLayout() noexcept
@@ -327,6 +335,7 @@ constexpr ItemRegistryLayout deb8Items{0x5b5f70, 0x29250d8, 0x1e1970};
 constexpr ItemRegistryLayout fiveAcItems{0x20c150, 0xc12ff0, 0x5b1210};
 constexpr ItemRegistryLayout f95Items{0x44ba90, 0xe785d8, 0x35ed60};
 constexpr ItemRegistryLayout eightEItems{0x19e90, 0x2c2cb20, 0x659a00};
+constexpr ItemRegistryLayout d4Items{0x6f4230, 0x294b3e0, 0x2f2d40};
 
 const ItemRegistryLayout& itemRegistryLayout() noexcept
 {
@@ -335,7 +344,7 @@ const ItemRegistryLayout& itemRegistryLayout() noexcept
     if (f95Layout())
         return f95Items;
     if (eightELayout())
-        return eightEItems;
+        return pzre::d4Layout() ? d4Items : eightEItems;
     if (ef4Layout())
         return ef4Items;
     if (deb8Layout())
@@ -519,13 +528,20 @@ Config readConfig(const fs::path& path)
             config.jars.push_back(fs::u8path(value));
         else if (kind == "active")
             config.activeMods.push_back(value);
-        else if (kind == "mod-root" || kind == "mod-storage-alias") {
+        else if (kind == "mod-root" || kind == "mod-storage-alias" || kind == "mod-version") {
             const auto tab = value.find('\t');
             if (tab == 0 || tab == std::string::npos || tab + 1 == value.size() ||
                 value.find('\t', tab + 1) != std::string::npos)
                 throw std::runtime_error("Malformed mod storage profile row");
             if (kind == "mod-root")
                 config.modRoots.emplace(fs::u8path(value.substr(tab + 1)).lexically_normal(), value.substr(0, tab));
+            else if (kind == "mod-version") {
+                const auto branch = value.substr(tab + 1);
+                if (branch.find_first_not_of("0123456789.") != std::string::npos ||
+                    branch.front() == '.' || branch.back() == '.' || branch.find("..") != std::string::npos)
+                    throw std::runtime_error("Invalid mod version directory");
+                config.modVersions.emplace(value.substr(0, tab), branch);
+            }
             else
                 config.modStorageAliases.emplace(value.substr(0, tab), value.substr(tab + 1));
         }
@@ -720,8 +736,8 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
         constexpr uintptr_t deb8SandboxRva = 0x2c51900;
         constexpr uintptr_t fiveAcSandboxRva = 0xf3f818;
         constexpr uintptr_t f95SandboxRva = 0x11a5000;
-        constexpr uintptr_t eightESandboxRva = 0x2f59548;
-        const auto sandboxRva = eightELayout() ? eightESandboxRva : f95Layout() ? f95SandboxRva :
+        constexpr FamilyRva sandboxAddress{0x2f59548, 0x2c77e08};
+        const auto sandboxRva = eightELayout() ? sandboxAddress.current() : f95Layout() ? f95SandboxRva :
             fiveAcLayout() ? fiveAcSandboxRva : deb8Layout() ? deb8SandboxRva : ef4SandboxRva;
         const auto* record = image ? image + sandboxRva : nullptr;
         sandbox = std::make_shared<SandboxView>(readSandboxView(
@@ -731,7 +747,7 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
         (!townWorldLayout() || config.stockLuaRoot.empty()) && (!sandbox || sandbox->defaults.empty()))
         return {};
     const auto items = std::make_shared<ItemEdits>(image, config.itemModules, context);
-    if (ef4Layout() || fiveAcLayout()) {
+    if (ef4Layout() || fiveAcLayout() || eightELayout()) {
         const auto craftAsset = [&root](std::string_view name) {
             if (const auto claimed = claimedForkFile(fs::u8path(name).wstring()))
                 return fs::path(*claimed);
@@ -740,11 +756,18 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
             return !staged.empty() && fs::is_regular_file(staged, error) ? staged : root / fs::u8path(name);
         };
         const bool fiveAc = fiveAcLayout();
-        initializeCraftRecipes(image ? image + (fiveAc ? fiveAcCraftRecipesRva : ef4CraftRecipesRva) : nullptr,
-            craftAsset("data/crafting/recipes.txt"), craftAsset("data/crafting/entities.txt"),
-            [items](std::string_view name) { return items->name(name); },
-            fiveAc ? CraftRecipeMemory{} : craftRecipeMemory(image, context),
-            {image ? image + itemRegistryLayout().table : nullptr, image ? image + (fiveAc ? 0xbffd08 : 0x28f9038) : nullptr});
+        const auto recipes = craftAsset("data/crafting/recipes.txt");
+        const auto entities = craftAsset("data/crafting/entities.txt");
+        const auto resolve = [items](std::string_view name) { return items->name(name); };
+        // Newer layouts share the baked recipe format, but not the old native
+        // row layout. Only use the startup asset editor on those builds.
+        if (eightELayout()) {
+            initializeCraftRecipes(nullptr, recipes, entities, resolve);
+        } else {
+            initializeCraftRecipes(image ? image + (fiveAc ? fiveAcCraftRecipesRva : ef4CraftRecipesRva) : nullptr,
+                recipes, entities, resolve, fiveAc ? CraftRecipeMemory{} : craftRecipeMemory(image, context),
+                {image ? image + itemRegistryLayout().table : nullptr, image ? image + (fiveAc ? 0xbffd08 : 0x28f9038) : nullptr});
+        }
     }
     if (items->available())
         log("Startup binding attached to native item registry");
@@ -792,7 +815,7 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
         noteLoad("runtime", "Java host", false, error.what());
     }
     startLua();
-    if (ef4Layout() || fiveAcLayout())
+    if (ef4Layout() || fiveAcLayout() || eightELayout())
         publishCraftOverlays();
     addLuaWardrobeRules(overlays.wardrobe);
     if (!config.characterPreview.empty()) {
@@ -1677,12 +1700,12 @@ bool booleanText(std::string_view value, bool& parsed)
 bool ItemEdits::acceptsScriptProperty(std::string_view key) const
 {
     const auto name = normalizeProperty(key);
-    return listedProperty(name, {"staticmodel", "primaryanimmask", "bodylocation", "canbeequipped",
+    return listedProperty(name, {"displayname", "icon", "worldstaticmodel", "staticmodel", "primaryanimmask", "bodylocation", "canbeequipped",
             "attachmenttype", "attachmentsprovided", "clothingitemextra", "clothingitemextraoption",
             "clothingextrasubmenu", "onbreak", "secondaryanimmask", "secondaryanimmaskattachment",
             "evolvedrecipename", "replaceondeplete", "replaceonuse", "replaceonuseon",
-            "replaceinprimaryhand", "replaceinsecondhand", "foodtype", "visionmodifier"}) ||
-        listedProperty(name, {"keepondeplete", "disappearonuse", "twohandweapon", "requiresequippedbothhands",
+            "replaceinprimaryhand", "replaceinsecondhand", "foodtype", "visionmodifier", "bloodlocation"}) ||
+        listedProperty(name, {"canhaveholes", "keepondeplete", "disappearonuse", "twohandweapon", "requiresequippedbothhands",
             "splatbloodonnodeath", "removeunhappinesswhencooked"}) ||
         listedProperty(name, {"usedelta", "maxuses", "mindamage", "maxdamage", "weightempty", "insulation",
             "windresistance", "waterresistance", "discomfortmodifier", "maxhitcount", "criticalchance",
@@ -1713,7 +1736,7 @@ bool ItemEdits::setScriptProperty(std::string_view id, std::string_view key, std
     if (!canonical || !acceptsScriptProperty(property))
         return false;
     std::string stored(value);
-    if (listedProperty(property, {"keepondeplete", "disappearonuse", "twohandweapon", "requiresequippedbothhands",
+    if (listedProperty(property, {"canhaveholes", "keepondeplete", "disappearonuse", "twohandweapon", "requiresequippedbothhands",
             "splatbloodonnodeath", "removeunhappinesswhencooked"})) {
         bool flag = false;
         if (!booleanText(value, flag))
@@ -2067,6 +2090,7 @@ constexpr PlayLayout deb8Play{0x2924008, 0x2915308, 0x288380, 0x5bdce0, 0x6b1b10
 constexpr PlayLayout fiveAcPlay{0xc11ed0, 0xc031d0, 0x71c690, 0x387d40, 0x6cccd0, 0xd90e0};
 constexpr PlayLayout f95Play{0xe77508, 0xe68808, 0x58a320, 0x716260, 0x6457c0, 0x1cce50};
 constexpr PlayLayout eightEPlay{0x2c2b9f0, 0x2c1ccf0, 0x192b60, 0x23d9d0, 0x73bed0, 0x6abb00};
+constexpr PlayLayout d4Play{0x294a288, 0x293b588, 0x72acc0, 0x754f70, 0x56d580, 0x29ea0};
 enum class TownGameMode : unsigned char { Playing = 0, PauseMenu = 1, MainMenu = 2, Dead = 8 };
 struct NativeUiLayout {
     uintptr_t draw;
@@ -2077,12 +2101,13 @@ constexpr NativeUiLayout deb8Ui{0x2b9390, 0x7438c0};
 constexpr NativeUiLayout fiveAcUi{0x17d9f0, 0x319a30};
 constexpr NativeUiLayout f95Ui{0x3c0700, 0xc33c0};
 constexpr NativeUiLayout eightEUi{0x6b2f0, 0x2d2740};
+constexpr NativeUiLayout d4Ui{0xa31b0, 0x409570};
 std::atomic<pzre::UiScene> nativeUiSuppressed{pzre::UiScene::None};
 
 const NativeUiLayout& nativeUiLayout() noexcept
 {
     if (pzre::eightELayout())
-        return eightEUi;
+        return pzre::d4Layout() ? d4Ui : eightEUi;
     if (pzre::f95Layout())
         return f95Ui;
     return pzre::fiveAcLayout() ? fiveAcUi : deb8Ui;
@@ -2112,7 +2137,7 @@ const PlayLayout& playLayout() noexcept
     if (pzre::f95Layout())
         return f95Play;
     if (pzre::eightELayout())
-        return eightEPlay;
+        return pzre::d4Layout() ? d4Play : eightEPlay;
     if (pzre::deb8Layout())
         return deb8Play;
     return pzre::ef4Layout() ? ef4Play : de755Play;
@@ -2278,7 +2303,7 @@ extern "C" __declspec(dllexport) void PzreEightESetCursor(int64_t kind, void* co
     current = kind;
     const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
     using SetCursor = void (*)(int64_t, void*);
-    reinterpret_cast<SetCursor>(image + 0x23e3b0)(kind, context);
+    reinterpret_cast<SetCursor>(image + pzre::FamilyRva{0x23e3b0, 0x755910}.current())(kind, context);
 }
 
 extern "C" __declspec(dllexport) void PzreDe755Play(float delta, void* context) noexcept

@@ -32,6 +32,7 @@ bool queueNativeHotbarEquipment(const unsigned char* image, void* context, uint3
 bool changeNativePlayerAttachment(const unsigned char* image, void* context, uint32_t item,
     std::string_view location, bool remove) noexcept;
 uint32_t nativePlayerAttachment(const unsigned char* image, void* context, std::string_view location) noexcept;
+std::array<uint32_t, 10> nativePlayerAttachments(const unsigned char* image, void* context) noexcept;
 uint32_t ensureSurvivorInventory(const unsigned char* image, unsigned char* body, void* context) noexcept;
 bool suspendSurvivorEquipment(const unsigned char* image, unsigned char* body, void* context) noexcept;
 std::string captureSurvivorEquipment(const unsigned char* image, const unsigned char* body);

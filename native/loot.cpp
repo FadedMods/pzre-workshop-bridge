@@ -235,6 +235,10 @@ LootEdits::LootEdits(const fs::path& path)
             continue;
         if (separator == std::string_view::npos)
             list.group = procedural;
+        else if (list.key.substr(0, separator) == "bag")
+            // The native bag/ prefix separates these pools from rooms. Lua
+            // addresses them directly on SuburbsDistributions by bag type.
+            list.group = suburbs;
         else if (list.key.substr(0, separator) == "vehicle")
             list.group = vehicles;
         else {

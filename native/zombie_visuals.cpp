@@ -21,11 +21,13 @@ constexpr AppearanceLayout f95Appearance{
     0x547070, 0x547590, 0x54c530, 0x570310, 0x1251288, 0x1251930, 0x1251128, 0x1251400};
 constexpr AppearanceLayout eightEAppearance{
     0x1c0d00, 0x1c1320, 0x1c6680, 0x1ec600, 0x3005808, 0x3005eb0, 0x30056a8, 0x3005980};
+constexpr AppearanceLayout d4Appearance{
+    0x290610, 0x290c30, 0x295f90, 0x2bbf10, 0x2d240f8, 0x2d247a0, 0x2d23f98, 0x2d24270};
 
 const AppearanceLayout& appearanceLayout() noexcept
 {
     if (eightELayout())
-        return eightEAppearance;
+        return pzre::d4Layout() ? d4Appearance : eightEAppearance;
     return f95Layout() ? f95Appearance : deb8Appearance;
 }
 constexpr size_t idsOffset = 0x28;
@@ -62,7 +64,6 @@ static_assert(sizeof(BodyWear) == 0x94 && offsetof(BodyWear, holes) == 0x90);
 struct Dressing {
     ZombieWardrobe wardrobe;
     int64_t female;
-    int64_t beard;
     BodyWear bodyEffects;
     std::vector<int16_t> suppressedItems;
 };
@@ -169,7 +170,7 @@ void captureDressing(const Slice<ZombieGarment>& items, int64_t female, int64_t 
     inputs.wardrobe.hair = hair;
     std::memcpy(inputs.wardrobe.hairTint.data(), tint, sizeof inputs.wardrobe.hairTint);
     inputs.female = female;
-    inputs.beard = beard;
+    inputs.wardrobe.beard = beard;
     const auto effectBytes = eightELayout() ? sizeof(BodyWear) : offsetof(BodyWear, holes);
     std::memcpy(&inputs.bodyEffects, effects, effectBytes);
     inputs.suppressedItems = copySlice(suppressed);
@@ -213,7 +214,7 @@ Slice<Part> buildParts(const Dressing& native, const ZombieWardrobe& edited, uin
 
 std::vector<Part> redress(const Dressing& native, const ZombieWardrobe& edited, uint16_t texture, void* context)
 {
-    auto parts = copySlice(buildParts(native, edited, texture, native.beard, context));
+    auto parts = copySlice(buildParts(native, edited, texture, edited.beard, context));
     if (!edited.modeledOverlays.empty()) {
         // Native body visuals use the body texture pass. Modeled overlays get their own pass so a
         // clothing slot that hides the underlying outfit cannot suppress its fitted accessories.
@@ -242,6 +243,8 @@ void applyLook(const PendingLook& request, void* context)
     if (wardrobeChanged) {
         if (!look.dressing || look.dressing->wardrobe.revision != request.wardrobe->revision)
             return;
+        if (eightELayout())
+            look.dressing->female = request.zombie.female ? 1 : 0;
         parts = redress(*look.dressing, *request.wardrobe, texture, context);
         if (parts.empty() || parts.size() > UINT8_MAX)
             throw std::runtime_error("The native draw accepts up to 255 parts");
@@ -351,6 +354,49 @@ std::string_view deb8ZombieHairName(int64_t hair) noexcept
     if (!name || name->count <= 0 || name->count > 512 || !readable(name->data, static_cast<size_t>(name->count)))
         return {};
     return {name->data, static_cast<size_t>(name->count)};
+}
+
+std::optional<int64_t> workshopGroomingStyle(std::string_view name, bool female, bool beard) noexcept
+{
+    if (!eightELayout() || !image())
+        return {};
+    if (name.empty() || (beard && female))
+        return -1;
+    // Wardrobe.hair, hair_defs, hair_outfits and beards are consecutive Odin dynamic arrays.
+    const auto styles = read<Slice<unsigned char>>(image() + appearanceLayout().wardrobeHair + (beard ? 3 * 0x28 : 0));
+    if (!styles || !styles->data || styles->count < 1 || styles->count > 32768)
+        return {};
+    const auto stride = beard ? 0x18 : 0x30;
+    for (int64_t i = 0; i < styles->count; ++i) {
+        const auto* row = styles->data + i * stride;
+        const auto label = read<Slice<char>>(row);
+        if (label && label->count == static_cast<int64_t>(name.size()) && readable(label->data, name.size()) &&
+            std::string_view(label->data, name.size()) == name &&
+            (beard || read<uint8_t>(row + 0x10).value_or(2) == static_cast<uint8_t>(female)))
+            return i;
+    }
+    return {};
+}
+
+std::optional<uint16_t> workshopHumanSkin(std::string_view name, void* context) noexcept
+{
+    if (!eightELayout() || !context || !image() || networkRole() != NetworkRole::Standalone)
+        return {};
+    // Human textures are baked alongside the clothes but registered lazily by
+    // player_skin_texture. Ask that same cache for a validated Player_Look.
+    const bool female = name.substr(0, 11) == "FemaleBody0";
+    const size_t prefix = female ? 11 : 9;
+    const bool hair = !female && name.size() == prefix + 2 && name.back() == 'a';
+    if ((!female && name.substr(0, prefix) != "MaleBody0") || (!hair && name.size() != prefix + 1) ||
+        name[prefix] < '1' || name[prefix] > '5')
+        return {};
+    alignas(8) const uint8_t look[0x12]{static_cast<uint8_t>(female), static_cast<uint8_t>(name[prefix] - '0'),
+        static_cast<uint8_t>(hair)};
+    using Skin = uint16_t (*)(const void*, void*);
+    const auto id = reinterpret_cast<Skin>(image() + FamilyRva{0x197580, 0x72f6e0}.current())(look, context);
+    if (id >= read<int64_t>(image() + appearanceLayout().wardrobeTextureCount).value_or(0))
+        return {};
+    return id;
 }
 
 bool deb8WardrobeItemReady(int16_t item, std::string_view name) noexcept

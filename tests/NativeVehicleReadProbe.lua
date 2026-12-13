@@ -17,6 +17,20 @@ Events.OnTick.Add(function()
             assert(getVehicleById(car:getId()) == car and vehicles:contains(car))
             assert(car:getZ() == 0 and car:getSkinIndex() >= 0)
             assert(car:getScript():getFullName() == car:getScriptName())
+            local extents = car:getScript():getExtents()
+            assert(extents:x() > 0 and extents:y() > 0 and extents:z() > extents:x())
+            local scripts = getScriptManager():getAllVehicleScripts()
+            local matched = false
+            for j = 0, scripts:size() - 1 do
+                local script = scripts:get(j)
+                if script:getFullName() == car:getScriptName() then
+                    local box = script:getExtents()
+                    assert(box:x() == extents:x() and box:y() == extents:y() and box:z() == extents:z())
+                    matched = true
+                    break
+                end
+            end
+            assert(matched)
             assert(not car:isEngineRunning() and math.abs(car:getCurrentSpeedKmHour()) < 0.1)
             assert(car:isIntersectingSquare(8071, 11711, 0))
             assert(car:getMaxPassengers() > 0 and car:getSeat(getPlayer()) == -1 and car:getDriver() == nil)

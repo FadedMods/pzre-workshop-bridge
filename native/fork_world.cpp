@@ -1,5 +1,6 @@
 #include "fork_world.hpp"
 #include "actor_status.hpp"
+#include <windows.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -7,6 +8,8 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace pzre {
@@ -29,7 +32,9 @@ constexpr PlayerFrameAddresses fiveAcPlayerFrame{
 constexpr PlayerFrameAddresses f95PlayerFrame{
     f95PlayerRva + 0x165c, f95PlayerRva + 0x167c, f95PlayerRva + 0x2170, 0xb99828, 0xe1e40};
 constexpr PlayerFrameAddresses eightEPlayerFrame{
-    eightEPlayerRva + 0x165c, eightEPlayerRva + 0x167c, eightEPlayerRva + 0x2170, 0xbe3be0, 0x777aa0};
+    familyPlayerRva.eightE + 0x165c, familyPlayerRva.eightE + 0x167c, familyPlayerRva.eightE + 0x2170, 0xbe3be0, 0x777aa0};
+constexpr PlayerFrameAddresses d4PlayerFrame{
+    familyPlayerRva.d4 + 0x165c, familyPlayerRva.d4 + 0x167c, familyPlayerRva.d4 + 0x2170, 0xbe52a0, 0x53d520};
 
 const PlayerFrameAddresses& playerFrameAddresses() noexcept
 {
@@ -38,7 +43,7 @@ const PlayerFrameAddresses& playerFrameAddresses() noexcept
     if (f95Layout())
         return f95PlayerFrame;
     if (eightELayout())
-        return eightEPlayerFrame;
+        return pzre::d4Layout() ? d4PlayerFrame : eightEPlayerFrame;
     if (deb8Layout())
         return deb8PlayerFrame;
     return ef4Layout() ? ef4PlayerFrame : de755PlayerFrame;
@@ -59,8 +64,9 @@ constexpr TownTileAddresses deb8Tiles{0x33ee80, 0x9aa10, 0xa3090, 0x29125f0, 0x2
 constexpr TownTileAddresses fiveAcTiles{0x439d30, 0x66d480, 0x675b00, 0xbff9a0, 0xc13690, 0xc136d0};
 constexpr TownTileAddresses f95Tiles{0xdb2b0, 0x5ee410, 0x5f6ae0, 0xe65af0, 0xe78c78, 0xe78cb8};
 constexpr TownTileAddresses eightETiles{0x770970, 0x4071a0, 0x40fe00, 0x2c194c0, 0x2c2d1c0, 0x2c2d200};
-constexpr uintptr_t eightESquareExists = 0x771480;
-constexpr uintptr_t eightEChunkLoaded = 0x773490;
+constexpr TownTileAddresses d4Tiles{0x5363f0, 0x4bc930, 0x4c5a70, 0x2937d50, 0x294ba80, 0x294bac0};
+constexpr FamilyRva familySquareExists{0x771480, 0x536f00};
+constexpr FamilyRva familyChunkLoaded{0x773490, 0x538f10};
 
 const TownTileAddresses& tileAddresses() noexcept
 {
@@ -69,7 +75,7 @@ const TownTileAddresses& tileAddresses() noexcept
     if (f95Layout())
         return f95Tiles;
     if (eightELayout())
-        return eightETiles;
+        return pzre::d4Layout() ? d4Tiles : eightETiles;
     if (deb8Layout())
         return deb8Tiles;
     return ef4Layout() ? ef4Tiles : de755Tiles;
@@ -117,6 +123,9 @@ constexpr VehicleAddresses f95Vehicles{
 constexpr VehicleAddresses eightEVehicles{
     0x2f60708, 0x2f60730, 0x2f60758, 0x2f60780, 0x2f607a8, 0x2f60938, 0x2f60aa0, 0x2ffa580, 0x2e0, 0x2f607d0, 0x90
 };
+constexpr VehicleAddresses d4Vehicles{
+    0x2c7eff8, 0x2c7f020, 0x2c7f048, 0x2c7f070, 0x2c7f098, 0x2c7f228, 0x2c7f390, 0x2d18e70, 0x2e0, 0x2c7f0c0, 0x90
+};
 
 constexpr TownWorldAddresses de755World{
     0x2bc4aa0, 0x2f8c338, 0xb873d0, 0x2bb6d40, 0x227f80, 0x150, 0x111};
@@ -131,7 +140,7 @@ const TownWorldAddresses& addresses() noexcept
 const VehicleAddresses& vehicleAddresses() noexcept
 {
     if (eightELayout())
-        return eightEVehicles;
+        return pzre::d4Layout() ? d4Vehicles : eightEVehicles;
     if (f95Layout())
         return f95Vehicles;
     if (fiveAcLayout())
@@ -153,9 +162,12 @@ constexpr size_t ef4ZombieHealthOffset = 0x114;
 constexpr size_t ef4ZombieClimbKindOffset = 0xa8 + 0x10;
 constexpr size_t ef4ZombieFakeDeathOffset = 0x13d;
 constexpr uintptr_t fiveAcPrimaryZombies = 0xfe8cf0;
-constexpr uintptr_t eightEPrimaryZombies = 0x3002a40;
-constexpr uintptr_t eightEIslandList = 0x2c2caa0;
-constexpr uintptr_t eightEZombieSetState = 0x1d62c0;
+constexpr FamilyRva familyPrimaryZombies{0x3002a40, 0x2d21330};
+constexpr FamilyRva familyIslandList{0x2c2caa0, 0x294b360};
+constexpr FamilyRva familyZombieSetState{0x1d62c0, 0x2a5bd0};
+constexpr FamilyRva familyZombieAppend{0x1bed20, 0x28e630};
+constexpr FamilyRva familyZombieRemove{0x1c2830, 0x292140};
+constexpr FamilyRva familyZombieGridMoved{0x201b80, 0x2d1490};
 constexpr uintptr_t fiveAcCreateDirectedZombie = 0x3348a0;
 constexpr uintptr_t fiveAcEraseZombieRow = 0x337f50;
 constexpr uintptr_t fiveAcBeginZombieFall = 0x348ad0;
@@ -225,16 +237,12 @@ struct TownContainerRecord {
 };
 static_assert(sizeof(TownContainerRecord) == 0x10);
 
-struct RoomRect {
-    int32_t x;
-    int32_t y;
-    int32_t w;
-    int32_t h;
-};
+using RoomRect = TownRoomRect;
 
 struct RoomDefinition {
     int32_t building;
-    unsigned char otherFields[12];
+    int32_t level;
+    unsigned char otherFields[8];
     Slice<RoomRect> rects;
     Slice<char> name;
 };
@@ -252,7 +260,7 @@ std::optional<CollisionTile> findTownTile(const unsigned char* image, int x, int
     if (!image || !context)
         return std::nullopt;
     using FindTile = bool (*)(int64_t, int64_t, int64_t, CollisionTile*, void*);
-    const auto rva = includeEmptySquares && eightELayout() ? eightESquareExists : tileAddresses().tile;
+    const auto rva = includeEmptySquares && eightELayout() ? familySquareExists.current() : tileAddresses().tile;
     const auto find = reinterpret_cast<FindTile>(image + rva);
     CollisionTile tile{};
     if (!find(x, y, z, &tile, context))
@@ -578,8 +586,8 @@ bool deb8BodyRecord(const unsigned char* image, uintptr_t mapRva, size_t valueSt
     // The save redresser uses this actor-ID hash for its look and worn-item tables.
     using Seed = uint64_t (*)(const void*);
     using Hash = uint64_t (*)(const void*, uint64_t, size_t);
-    const uintptr_t seedAddress = eightELayout() ? 0x47e890 : f95Layout() ? 0x6a3a60 : fiveAcLayout() ? 0x7b5120 : 0x67bd50;
-    const uintptr_t hashAddress = eightELayout() ? 0x481370 : f95Layout() ? 0x6a6540 : fiveAcLayout() ? 0x7b7c00 : 0x67e830;
+    const uintptr_t seedAddress = eightELayout() ? FamilyRva{0x47e890, 0x361ba0}.current() : f95Layout() ? 0x6a3a60 : fiveAcLayout() ? 0x7b5120 : 0x67bd50;
+    const uintptr_t hashAddress = eightELayout() ? FamilyRva{0x481370, 0x364680}.current() : f95Layout() ? 0x6a6540 : fiveAcLayout() ? 0x7b7c00 : 0x67e830;
     const auto seed = reinterpret_cast<Seed>(image + seedAddress)(keys);
     const auto hash = reinterpret_cast<Hash>(image + hashAddress)(&actor, seed, sizeof actor);
     const auto mask = capacity - 1;
@@ -597,10 +605,251 @@ bool deb8BodyRecord(const unsigned char* image, uintptr_t mapRva, size_t valueSt
 }
 }
 
-std::optional<uint32_t> createFiveAcZombie(const unsigned char* image, void* context, float x, float y,
+namespace {
+// Only the primary standalone simulation and its Lua callbacks own these records.
+// Odin stores actors in parallel arrays. A population fold swaps the last row into
+// the vacated slot, so an index is never an identity, even within one frame.
+struct ControlledZombie {
+    XY position;
+    XY facing;
+    unsigned int walking;
+    ZombieMode beforeFold = ZombieMode::Unknown;
+};
+std::unordered_map<uint32_t, ControlledZombie> controlledZombies;
+std::unordered_set<uint32_t> retiredZombies;
+
+template<class T>
+T* writableZombieField(const unsigned char* rows, size_t offset, int64_t row) noexcept
+{
+    const auto values = read<Slice<T>>(rows + offset);
+    if (row < 0 || !values.valid(row + 1) || !readable(values.data + row, sizeof(T), true))
+        return nullptr;
+    return const_cast<T*>(values.data + row);
+}
+
+void clearZombieTarget(NativeZombieMind& mind) noexcept
+{
+    mind.goal = ZombieGoal::None;
+    mind.aimValid = mind.target = mind.spotted = mind.alerted = mind.attack = 0;
+    mind.lastSeen[0] = mind.lastSeen[1] = mind.lastSeen[2] = -1;
+}
+
+bool moveZombieRow(const unsigned char* image, const unsigned char* rows, void* context,
+    int64_t row, XY where) noexcept
+{
+    auto* pos = writableZombieField<XY>(rows, 0, row);
+    auto* next = writableZombieField<XY>(rows, 0x190, row);
+    if (!pos || !next)
+        return false;
+    const bool moved = pos->x != where.x || pos->y != where.y;
+    *pos = *next = where;
+    if (moved) {
+        using Moved = void (*)(const void*, int64_t, void*);
+        reinterpret_cast<Moved>(image + familyZombieGridMoved.current())(rows, row, context);
+    }
+    return true;
+}
+}
+
+void resetWorkshopZombies() noexcept
+{
+    controlledZombies.clear();
+    retiredZombies.clear();
+}
+
+bool workshopZombieControlled(uint32_t id) noexcept { return controlledZombies.count(id) != 0; }
+bool workshopZombieRetired(uint32_t id) noexcept { return retiredZombies.count(id) != 0; }
+void clearWorkshopRetirements() noexcept { retiredZombies.clear(); }
+
+extern "C" __declspec(dllexport) void PzreWorkshopPopulationFold(void* collection, const void* players,
+    void* world, uint8_t local, void* context) noexcept
+{
+    using Fold = void (*)(void*, const void*, void*, uint8_t, void*);
+    static const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    static const auto original = reinterpret_cast<Fold>(image + FamilyRva{0x4fcb70, 0x622630}.current());
+    if (!local || collection != image + familyPrimaryZombies.current() || controlledZombies.empty() ||
+        networkRole() != NetworkRole::Standalone) {
+        original(collection, players, world, local, context);
+        return;
+    }
+    // population_fold discards individual IDs beyond 60 tiles. Its synchronous
+    // busy-state check must skip script-owned actors until their owner parks them.
+    // No AI, clip transitions or Lua callbacks run inside this pass. Other rows
+    // can swap places, so both passes resolve the mode by ID, never by old row.
+    const auto* rows = static_cast<const unsigned char*>(collection);
+    const auto mark = [rows](bool entering) {
+        const auto ids = read<Slice<uint32_t>>(rows + zombieIdsOffset);
+        const auto modes = read<Slice<ZombieMode>>(rows + ef4ZombieStateOffset);
+        if (!ids.valid(ids.size) || !modes.valid(ids.size) ||
+            !readable(modes.data, static_cast<size_t>(ids.size) * sizeof(ZombieMode), true))
+            return;
+        for (int64_t i = 0; i < ids.size; ++i) {
+            const auto entry = controlledZombies.find(ids.data[i]);
+            if (entry == controlledZombies.end())
+                continue;
+            auto& state = const_cast<ZombieMode&>(modes.data[i]);
+            auto& saved = entry->second.beforeFold;
+            if (entering) {
+                saved = state;
+                state = ZombieMode::Stagger;
+            } else if (saved != ZombieMode::Unknown) {
+                state = saved;
+                saved = ZombieMode::Unknown;
+            }
+        }
+    };
+    mark(true);
+    original(collection, players, world, local, context);
+    mark(false);
+}
+
+void finishWorkshopZombieStep(const unsigned char* image, void* collection, void* context) noexcept
+{
+    if (collection != image + familyPrimaryZombies.current() || !context || controlledZombies.empty() ||
+        networkRole() != NetworkRole::Standalone)
+        return;
+    auto* rows = static_cast<const unsigned char*>(collection);
+    const auto ids = read<Slice<uint32_t>>(rows + zombieIdsOffset);
+    if (!ids.valid(ids.size))
+        return;
+    for (int64_t row = 0; row < ids.size; ++row) {
+        const auto found = controlledZombies.find(ids.data[row]);
+        if (found == controlledZombies.end())
+            continue;
+        auto* mind = writableZombieField<NativeZombieMind>(rows, ef4ZombieMindOffset, row);
+        auto* cold = writableZombieField<BridgeZombieMindCold>(rows, zombieColdOffset, row);
+        auto* mode = writableZombieField<ZombieMode>(rows, ef4ZombieStateOffset, row);
+        auto* facing = writableZombieField<XY>(rows, zombieFacingOffset, row);
+        if (!mind || !cold || !mode || !facing)
+            continue;
+        if (cold->data[bridgeZombieDeadOffset]) {
+            controlledZombies.erase(found);
+            continue;
+        }
+        // Keep native damage, falling, hit reactions and get-up transitions. Discard
+        // the zombie AI's pursuit and displacement once the row workers have joined.
+        clearZombieTarget(*mind);
+        auto& actor = found->second;
+        if (*mode == ZombieMode::Stagger || *mode == ZombieMode::Ground || *mode == ZombieMode::GetUp ||
+            *mode == ZombieMode::Fall || *mode == ZombieMode::Falling || *mode == ZombieMode::Climb) {
+            if (const auto* pos = writableZombieField<XY>(rows, 0, row))
+                actor.position = *pos;
+            continue;
+        }
+        moveZombieRow(image, rows, context, row, actor.position);
+        *facing = actor.facing;
+        const auto desired = actor.walking ? ZombieMode::Walk : ZombieMode::Idle;
+        if (actor.walking)
+            --actor.walking;
+        if (*mode != desired) {
+            using Transition = void (*)(void*, int64_t, ZombieMode, void*);
+            reinterpret_cast<Transition>(image + familyZombieSetState.current())(collection, row, desired, context);
+        }
+    }
+}
+
+bool editWorkshopZombie(const unsigned char* image, void* context, ZombieState& actor, ZombieEdit edit,
+    float value, float second) noexcept
+{
+    if (!eightELayout() || !image || !context || networkRole() != NetworkRole::Standalone ||
+        actor.collection != image + familyPrimaryZombies.current() || !std::isfinite(value))
+        return false;
+    const auto* rows = static_cast<const unsigned char*>(actor.collection);
+    const auto row = actor.row;
+    const auto ids = read<Slice<uint32_t>>(rows + zombieIdsOffset);
+    if (row < 0 || !ids.valid(row + 1) || ids.data[row] != actor.id || actor.dead)
+        return false;
+    auto* cold = writableZombieField<BridgeZombieMindCold>(rows, zombieColdOffset, row);
+    if (!cold || cold->data[bridgeZombieDeadOffset])
+        return false;
+    const auto control = controlledZombies.find(actor.id);
+    switch (edit) {
+    case ZombieEdit::X:
+    case ZombieEdit::Y: {
+        if (value < 0 || value >= worldLastTile + 1)
+            return false;
+        const XY next{edit == ZombieEdit::X ? value : actor.x, edit == ZombieEdit::Y ? value : actor.y};
+        if (!moveZombieRow(image, rows, context, row, next))
+            return false;
+        if (control != controlledZombies.end() && (next.x != actor.x || next.y != actor.y)) {
+            control->second.position = next;
+            control->second.walking = 6;
+        }
+        actor.x = next.x;
+        actor.y = next.y;
+        return true;
+    }
+    case ZombieEdit::Z: {
+        auto* level = writableZombieField<float>(rows, zombieLevelsOffset, row);
+        if (!level || value < -32 || value >= 32)
+            return false;
+        actor.z = *level = value;
+        return true;
+    }
+    case ZombieEdit::Facing: {
+        const float length = std::hypot(value, second);
+        auto* direction = writableZombieField<XY>(rows, zombieFacingOffset, row);
+        if (!direction || !std::isfinite(length) || length <= 0)
+            return false;
+        *direction = {value / length, second / length};
+        actor.facingX = direction->x;
+        actor.facingY = direction->y;
+        if (control != controlledZombies.end())
+            control->second.facing = *direction;
+        return true;
+    }
+    case ZombieEdit::Female: {
+        auto* female = writableZombieField<uint8_t>(rows, 0x1e0, row);
+        if (!female)
+            return false;
+        actor.female = value != 0;
+        *female = static_cast<uint8_t>(actor.female);
+        return true;
+    }
+    case ZombieEdit::Health:
+        actor.health = std::max(0.f, value);
+        if (actor.health == 0.f) {
+            using Kill = void (*)(const void*, int64_t, void*);
+            reinterpret_cast<Kill>(image + FamilyRva{0x1d3310, 0x2a2c20}.current())(rows, row, context);
+            actor.dead = true;
+            actor.mode = ZombieMode::Fall;
+            controlledZombies.erase(actor.id);
+            return true;
+        }
+        std::memcpy(cold->data + 0x124, &actor.health, sizeof actor.health);
+        return true;
+    case ZombieEdit::Remove: {
+        using Remove = void (*)(const void*, int64_t, void*);
+        reinterpret_cast<Remove>(image + familyZombieRemove.current())(rows, row, context);
+        if (read<Slice<uint32_t>>(rows + zombieIdsOffset).size != ids.size - 1)
+            return false;
+        controlledZombies.erase(actor.id);
+        retiredZombies.insert(actor.id);
+        return true;
+    }
+    case ZombieEdit::Useless:
+        if (value == 0) {
+            controlledZombies.erase(actor.id);
+            return true;
+        }
+        controlledZombies.try_emplace(actor.id, ControlledZombie{{actor.x, actor.y}, {actor.facingX, actor.facingY}, 0});
+        [[fallthrough]];
+    case ZombieEdit::ClearTarget:
+        if (auto* mind = writableZombieField<NativeZombieMind>(rows, ef4ZombieMindOffset, row)) {
+            clearZombieTarget(*mind);
+            actor.targetsLocalPlayer = actor.targetLocationKnown = false;
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
+
+namespace {
+std::optional<uint32_t> createDirectedZombie(const unsigned char* image, void* context, float x, float y,
     float z, float facingX, float facingY) noexcept
 {
-    const auto* collection = fiveAcZombieCollection(image);
+    const auto* collection = image && eightELayout() ? image + familyPrimaryZombies.current() : fiveAcZombieCollection(image);
     if (!collection || !context || networkRole() != NetworkRole::Standalone ||
         !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(facingX) ||
         !std::isfinite(facingY) || x < 0 || y < 0 || x >= worldLastTile + 1 || y >= worldLastTile + 1 ||
@@ -617,13 +866,31 @@ std::optional<uint32_t> createFiveAcZombie(const unsigned char* image, void* con
         return std::nullopt;
 
     // The population materializer uses this directed constructor before applying its saved actor state.
-    using Create = void (*)(const void*, uint64_t, float, uint64_t, void*);
-    const auto create = reinterpret_cast<Create>(image + fiveAcCreateDirectedZombie);
-    create(collection, packXY(x, y), z, packXY(facingX / length, facingY / length), context);
+    const auto facing = packXY(facingX / length, facingY / length);
+    if (eightELayout()) {
+        using Append = void (*)(const void*, uint64_t, float, uint64_t, bool, void*);
+        reinterpret_cast<Append>(image + familyZombieAppend.current())(collection, packXY(x, y), z, facing, false, context);
+    } else {
+        using Create = void (*)(const void*, uint64_t, float, uint64_t, void*);
+        reinterpret_cast<Create>(image + fiveAcCreateDirectedZombie)(collection, packXY(x, y), z, facing, context);
+    }
     const auto after = read<Slice<uint32_t>>(collection + zombieIdsOffset);
     if (after.size != before.size + 1 || !after.valid(after.size))
         return std::nullopt;
     return after.data[before.size];
+}
+}
+
+std::optional<uint32_t> createWorkshopZombie(const unsigned char* image, void* context, float x, float y,
+    float z, float facingX, float facingY) noexcept
+{
+    return eightELayout() ? createDirectedZombie(image, context, x, y, z, facingX, facingY) : std::nullopt;
+}
+
+std::optional<uint32_t> createFiveAcZombie(const unsigned char* image, void* context, float x, float y,
+    float z, float facingX, float facingY) noexcept
+{
+    return fiveAcLayout() ? createDirectedZombie(image, context, x, y, z, facingX, facingY) : std::nullopt;
 }
 
 bool removeFiveAcZombie(const unsigned char* image, void* context, uint32_t id) noexcept
@@ -772,7 +1039,7 @@ bool setFiveAcZombieOutfit(const unsigned char* image, uint32_t id, uint32_t out
 bool deb8ZombieHasPlayerOrigin(const unsigned char* image, uint32_t id) noexcept
 {
     if (eightELayout())
-        return deb8BodyRecord(image, 0x2c19b38, 0x480, id);
+        return deb8BodyRecord(image, FamilyRva{0x2c19b38, 0x29383c8}.current(), 0x480, id);
     const uintptr_t map = f95Layout() ? 0xe66168 : fiveAcLayout() ? 0xc00018 : 0x2912c68;
     return (bridgeLayout() || f95Layout()) && deb8BodyRecord(image, map, 0x480, id);
 }
@@ -780,7 +1047,7 @@ bool deb8ZombieHasPlayerOrigin(const unsigned char* image, uint32_t id) noexcept
 bool deb8ZombieHasWornItems(const unsigned char* image, uint32_t id) noexcept
 {
     if (eightELayout())
-        return deb8BodyRecord(image, 0x2c19730, 0x40, id);
+        return deb8BodyRecord(image, FamilyRva{0x2c19730, 0x2937fc0}.current(), 0x40, id);
     const uintptr_t map = f95Layout() ? 0xe65d60 : fiveAcLayout() ? 0xbffc10 : 0x2912860;
     return (bridgeLayout() || f95Layout()) && deb8BodyRecord(image, map, 0x40, id);
 }
@@ -796,7 +1063,7 @@ bool deb8ZombieOnFloor(const unsigned char* image, void* context, const ZombieSt
     if (!ids.valid(zombie.row + 1) || ids.data[zombie.row] != zombie.id)
         return false;
     using OnFloor = uint8_t (*)(const void*, int64_t, void*);
-    const uintptr_t address = eightELayout() ? 0x1cfc20 : f95Layout() ? 0x5540e0 : fiveAcLayout() ? 0x3452d0 : 0xee3b0;
+    const uintptr_t address = eightELayout() ? FamilyRva{0x1cfc20, 0x29f530}.current() : f95Layout() ? 0x5540e0 : fiveAcLayout() ? 0x3452d0 : 0xee3b0;
     return reinterpret_cast<OnFloor>(image + address)(collection, zombie.row, context) != 0;
 }
 
@@ -839,7 +1106,7 @@ bool setDeb8ZombiePosture(const unsigned char* image, void* context, ZombieState
     const int16_t noPathField = -1;
     std::memcpy(mind + 0x20, &noPathField, sizeof noPathField);
     using SetState = void (*)(void*, int64_t, uint8_t, void*);
-    const uintptr_t address = eightELayout() ? eightEZombieSetState : f95Layout() ? 0x55a780 : 0xf4a50;
+    const uintptr_t address = eightELayout() ? familyZombieSetState.current() : f95Layout() ? 0x55a780 : 0xf4a50;
     reinterpret_cast<SetState>(image + address)(const_cast<unsigned char*>(collection), row,
         static_cast<uint8_t>(ZombieMode::Idle), context);
     zombie.crawling = mind[0x75] != 0;
@@ -868,7 +1135,7 @@ std::optional<PlayerState> de755Player(const unsigned char* image, void* context
         player.actorStatus = readEf4ActorStatus(body);
     }
     else if (bridgeLayout() || eightELayout()) {
-        const auto* body = image + (eightELayout() ? eightEPlayerRva : fiveAcLayout() ? fiveAcPlayerRva : deb8PlayerRva);
+        const auto* body = image + (eightELayout() ? familyPlayerRva.current() : fiveAcLayout() ? fiveAcPlayerRva : deb8PlayerRva);
         player.animationState = body[deb8PlayerStateOffset];
         player.actionCount = countNativeTimedActions<8>(body);
         player.asleep = body[deb8PlayerAsleepOffset] != 0;
@@ -895,7 +1162,7 @@ std::optional<VehicleSeat> nativePlayerVehicle(const unsigned char* image) noexc
         return std::nullopt;
     // Player.vehicle, Player.seat and Player.vehicle_act in the reflected records.
     if (eightELayout())
-        return readPassengerSeat(image + eightEPlayerRva + bridgePlayerVehicle);
+        return readPassengerSeat(image + familyPlayerRva.current() + bridgePlayerVehicle);
     const uintptr_t vehicle = bridgeLayout() ? (fiveAcLayout() ? fiveAcPlayerRva : deb8PlayerRva) + bridgePlayerVehicle :
         ef4PlayerRva + 0xa648;
     return readPassengerSeat(image + vehicle);
@@ -911,7 +1178,7 @@ NetworkRole de755NetworkRole(const unsigned char* image) noexcept
     if (f95Layout())
         return static_cast<NetworkRole>(image[f95NetworkRole]);
     if (eightELayout())
-        return static_cast<NetworkRole>(image[0x2c3a7f8]);
+        return static_cast<NetworkRole>(image[FamilyRva{0x2c3a7f8, 0x29590b8}.current()]);
     return static_cast<NetworkRole>(image[deb8Layout() ? deb8NetworkRole : addresses().networkRole]);
 }
 
@@ -957,7 +1224,7 @@ bool townBlockedBetween(const unsigned char* image, void* context, int x, int y,
         return true;
     // 8e26fe268: pz_collide.odin's collide_step_refused(ax, ay, bx, by, z, doors_open), matched to the source
     // build by code and an identical prologue.
-    const uintptr_t blockedBetween = eightELayout() ? 0x77f480 : f95Layout() ? 0xe9b60 :
+    const uintptr_t blockedBetween = eightELayout() ? FamilyRva{0x77f480, 0x544f00}.current() : f95Layout() ? 0xe9b60 :
         fiveAcLayout() ? 0x448840 : deb8Layout() ? 0x34d730 : 0x74c3c0;
     // The walking check uses zero so doors participate in collision.
     using Blocked = bool (*)(int64_t, int64_t, int64_t, int64_t, int64_t, uint8_t, void*);
@@ -992,7 +1259,7 @@ bool de755TownChunkLoaded(const unsigned char* image, int chunkX, int chunkY, vo
         if (!image || !context)
             return false;
         using ChunkLoaded = bool (*)(int64_t, int64_t, void*);
-        const auto query = reinterpret_cast<ChunkLoaded>(image + eightEChunkLoaded);
+        const auto query = reinterpret_cast<ChunkLoaded>(image + familyChunkLoaded.current());
         return query(static_cast<int64_t>(chunkX) * 8, static_cast<int64_t>(chunkY) * 8, context);
     }
     return findTownChunk(image, chunkX, chunkY, context) != nullptr;
@@ -1101,7 +1368,73 @@ std::optional<TownRoom> de755Room(const unsigned char* image, int32_t id) noexce
     std::string_view name;
     if (room->name.valid(room->name.size))
         name = {room->name.data, static_cast<size_t>(room->name.size)};
-    return TownRoom{room->building, name};
+    const size_t count = eightELayout() && room->rects.valid(room->rects.size) ?
+        static_cast<size_t>(room->rects.size) : 0;
+    return TownRoom{room->building, name, room->level, room->rects.data, count};
+}
+
+void TownRoomIndex::build(const unsigned char* image)
+{
+    if (!eightELayout() || !image || !rooms.empty())
+        return;
+    const auto definitions = read<Slice<RoomDefinition>>(image + tileAddresses().rooms);
+    if (!definitions.valid(definitions.size))
+        return;
+    for (int64_t i = 0; i < definitions.size; ++i) {
+        const auto& room = definitions.data[i];
+        if (!room.rects.valid(room.rects.size))
+            continue;
+        for (int64_t j = 0; j < room.rects.size; ++j) {
+            const auto& rect = room.rects.data[j];
+            if (rect.x < 0 || rect.y < 0 || rect.w <= 0 || rect.h <= 0 ||
+                rect.w > 65536 - rect.x || rect.h > 65536 - rect.y)
+                continue;
+            for (int y = rect.y / bucket; y <= (rect.y + rect.h - 1) / bucket; ++y) {
+                for (int x = rect.x / bucket; x <= (rect.x + rect.w - 1) / bucket; ++x) {
+                    auto& ids = rooms[y * columns + x];
+                    if (ids.empty() || ids.back() != i)
+                        ids.push_back(static_cast<int32_t>(i));
+                }
+            }
+        }
+    }
+}
+
+std::vector<int32_t> TownRoomIndex::intersect(const unsigned char* image, int x, int y, int w, int h,
+    bool buildings) const
+{
+    std::vector<int32_t> result;
+    const int right = static_cast<int>(std::min<int64_t>(65536, static_cast<int64_t>(x) + w));
+    const int bottom = static_cast<int>(std::min<int64_t>(65536, static_cast<int64_t>(y) + h));
+    if (w <= 0 || h <= 0 || right <= 0 || bottom <= 0 || x >= 65536 || y >= 65536)
+        return result;
+    std::unordered_set<int32_t> seen;
+    for (int by = std::max(y, 0) / bucket; by <= (bottom - 1) / bucket; ++by) {
+        for (int bx = std::max(x, 0) / bucket; bx <= (right - 1) / bucket; ++bx) {
+            const auto found = rooms.find(by * columns + bx);
+            if (found == rooms.end())
+                continue;
+            for (const auto id : found->second) {
+                const auto room = de755Room(image, id);
+                if (!room || room->name == "emptyoutside")
+                    continue;
+                const int32_t key = buildings ? room->building : id;
+                if (key < 0 || seen.count(key))
+                    continue;
+                for (size_t j = 0; j < room->rectCount; ++j) {
+                    const auto& r = room->rects[j];
+                    if (r.x < right && r.y < bottom && static_cast<int64_t>(r.x) + r.w > x &&
+                        static_cast<int64_t>(r.y) + r.h > y) {
+                        seen.insert(key);
+                        result.push_back(key);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    std::sort(result.begin(), result.end());
+    return result;
 }
 
 TownRoomIds de755BuildingRooms(const unsigned char* image, int32_t id) noexcept
@@ -1147,7 +1480,7 @@ void readDe755Zombies(const unsigned char* image, void* context, std::vector<Zom
         return;
     if (eightELayout()) {
         // Windows Odin RTTI confirms the full 0x168 cold row and Island.zombies at +0xbd20.
-        readBridgeZombies<BridgeZombieMindCold>(image, zombies, eightEPrimaryZombies, eightEIslandList, false);
+        readBridgeZombies<BridgeZombieMindCold>(image, zombies, familyPrimaryZombies.current(), familyIslandList.current(), false);
     } else if (f95Layout()) {
         readBridgeZombies<F95ZombieMindCold>(image, zombies, 0x124e4c0, 0xe78558, false);
     } else if (bridgeLayout()) {
@@ -1446,9 +1779,25 @@ std::string_view nativeVehicleScriptName(const unsigned char* image, uint16_t de
     }
 }
 
-std::vector<std::string_view> nativeVehicleScriptNames(const unsigned char* image)
+std::optional<std::array<float, 3>> nativeVehicleExtents(const unsigned char* image, uint16_t definition) noexcept
 {
-    std::vector<std::string_view> names;
+    if (!image || (!eightELayout() && !fiveAcLayout()))
+        return std::nullopt;
+    const auto* script = vehicleDefinition(image, definition);
+    // The same scaled XYZ box used by the native vehicle footprint.
+    const auto offset = eightELayout() ? 0xec : 0xdc;
+    if (!script || !readable(script + offset, 3 * sizeof(float)))
+        return std::nullopt;
+    const auto size = read<std::array<float, 3>>(script + offset);
+    for (const auto value : size)
+        if (!std::isfinite(value) || value <= 0.f)
+            return std::nullopt;
+    return size;
+}
+
+std::vector<std::pair<uint16_t, std::string_view>> nativeVehicleScriptNames(const unsigned char* image)
+{
+    std::vector<std::pair<uint16_t, std::string_view>> names;
     if ((!fiveAcLayout() && !eightELayout()) || !image)
         return names;
     const auto& fields = vehicleAddresses();
@@ -1461,7 +1810,7 @@ std::vector<std::string_view> nativeVehicleScriptNames(const unsigned char* imag
     for (int64_t index = 0; index < definitions.size; ++index) {
         const auto name = vehicleDefinitionNameAt(definitions.data + index * stride);
         if (!name.empty())
-            names.push_back(name);
+            names.emplace_back(static_cast<uint16_t>(index), name);
     }
     return names;
 }
@@ -1585,7 +1934,7 @@ Slice<VehiclePartState> vehicleParts(const unsigned char* image, const VehicleSt
 {
     if (!image || (!bridgeLayout() && !f95Layout() && !eightELayout()) || vehicle.row < 0)
         return {};
-    const uintptr_t vehiclePartStates = eightELayout() ? eightEVehicles.vehicleIds + 0x2a8 :
+    const uintptr_t vehiclePartStates = eightELayout() ? vehicleAddresses().vehicleIds + 0x2a8 :
         f95Layout() ? 0x11ac440 : fiveAcLayout() ? 0xf46c60 : 0x2c58d50;
     const auto rows = read<Slice<Slice<VehiclePartState>>>(image + vehiclePartStates);
     if (!rows.valid(vehicle.row + 1))
@@ -1640,7 +1989,185 @@ std::optional<NativeVehiclePart> nativeVehiclePart(const unsigned char* image, c
     const auto& partState = live.data[index];
     return NativeVehiclePart{{name.data, static_cast<size_t>(name.size)}, partState.inventory,
         std::isfinite(capacity) && capacity >= 0.f, read<int16_t>(part + partSeat), partState.installedItem,
-        partState.condition, partState.amount, area};
+        partState.condition, partState.amount, area, std::isfinite(capacity) ? capacity : 0.f,
+        partState.flags[0] != 0, partState.flags[1] != 0};
+}
+
+std::optional<WorkshopSeat> workshopSeat(const unsigned char* image, const VehicleState& vehicle, int seat) noexcept
+{
+    if (!eightELayout() || seat < 0 || seat >= 16)
+        return {};
+    const auto* def = vehicleDefinition(image, vehicle.definition);
+    if (!def || !readable(def, 0x250))
+        return {};
+    const auto seats = read<Slice<unsigned char>>(def + 0x240);
+    if (!seats.data || seat >= seats.size || seats.size > 16)
+        return {};
+    // Vehicle_Seat_Def has two 3-vectors followed by the area and door names.
+    const auto* row = seats.data + seat * 0x80;
+    if (!readable(row, 0x80))
+        return {};
+    const auto door = read<Slice<char>>(row + 0x38);
+    WorkshopSeat result{read<std::array<float,3>>(row+0x10), read<std::array<float,3>>(row+0x1c), {}};
+    if (door.size > 0 && door.size <= 128 && door.valid(door.size))
+        result.door = {door.data, static_cast<size_t>(door.size)};
+    const auto offset = read<std::array<float,3>>(def + 0xa4);
+    for (int i = 0; i < 3; ++i) {
+        result.inside[i] += offset[i];
+        result.outside[i] += offset[i];
+        if (!(std::abs(result.inside[i]) < 64 && std::abs(result.outside[i]) < 64))
+            return {};
+    }
+    return result;
+}
+
+std::optional<std::array<float,4>> vehicleScriptArea(const unsigned char* image, uint16_t id, std::string_view name) noexcept
+{
+    if (!image || !eightELayout() || name.empty()) return {};
+    const auto areas = eightEVehicleAreas(vehicleDefinition(image,id));
+    for (int64_t i=0; i<areas.size; ++i) {
+        const auto& area = areas.data[i];
+        if (vehicleAreaName(area) == name && std::all_of(area.rectangle.begin(), area.rectangle.end(),
+                [](float f){ return std::isfinite(f); }))
+            return area.rectangle;
+    }
+    return {};
+}
+
+std::optional<float> vehicleScriptForce(const unsigned char* image, uint16_t id) noexcept
+{
+    if (!image || !eightELayout()) return {};
+    const auto* definition = vehicleDefinition(image,id);
+    if (definition && readable(definition + 0x128, sizeof(float))) {
+        const auto force = read<float>(definition+0x128);
+        if (std::isfinite(force) && force > 0.f) return force;
+    }
+    return {};
+}
+
+bool editVehiclePart(const unsigned char* image, const VehicleState& vehicle, int64_t index, PartEdit op, float value, float capacity) noexcept
+{
+    if (!eightELayout() || !image || vehicle.row < 0 || !std::isfinite(value) || networkRole() != NetworkRole::Standalone)
+        return false;
+    const auto ids = read<Slice<uint32_t>>(image + vehicleAddresses().vehicleIds);
+    if (!ids.valid(vehicle.row+1) || ids.data[vehicle.row] != vehicle.id)
+        return false;
+    const auto part = nativeVehiclePart(image, vehicle, index);
+    const auto parts = vehicleParts(image, vehicle);
+    if (!part || index < 0 || index >= parts.size || !readable(parts.data + index, sizeof(VehiclePartState), true))
+        return false;
+    auto& row = const_cast<VehiclePartState&>(parts.data[index]);
+    switch (op) {
+        case PartEdit::Condition: row.condition = static_cast<uint8_t>(std::clamp(value, 0.f, 100.f)); break;
+        case PartEdit::Open: row.flags[0] = value != 0.f; break;
+        case PartEdit::Locked: row.flags[1] = value != 0.f; break;
+        case PartEdit::Amount: {
+            if (!std::isfinite(capacity) || !(capacity > 0.f) || !part->installedItem)
+                return false;
+            row.amount = std::clamp(value, 0.f, capacity);
+            break;
+        }
+        case PartEdit::Repair:
+            if (!row.installedItem && part->name != "Engine")
+                return false;
+            if (part->name == "Engine") {
+                const auto motion = read<Slice<std::array<unsigned char,0x90>>>(image+vehicleAddresses().vehicleDriveStates);
+                if (!motion.valid(vehicle.row+1)) return false;
+                auto* quality = const_cast<unsigned char*>(motion.data[vehicle.row].data())+0x34;
+                if (!readable(quality,1,true)) return false;
+                *quality = 100;
+            }
+            row.condition = 100;
+            row.flags[2] = 0;
+            if (part->name == "Battery")
+                row.amount = 1.f;
+            break;
+    }
+    return true;
+}
+
+namespace {
+bool localVehicleTile(const unsigned char* image, void* context, float x, float y, float z) noexcept
+{
+    return image && context && eightELayout() && networkRole()==NetworkRole::Standalone &&
+        std::abs(x)<100000.f && std::abs(y)<100000.f && z>=-32.f && z<=64.f &&
+        townGridSquareExists(image,static_cast<int>(std::floor(x)),static_cast<int>(std::floor(y)),
+                             static_cast<int>(std::floor(z)),context);
+}
+}
+
+uint32_t placeScriptVehicle(const unsigned char* image, void* context, std::string_view name,
+                            float x, float y, float z, float degrees, int skin) noexcept
+{
+    if (name.empty() || name.size()>512 || !std::isfinite(degrees) || skin < -1 || skin > 255 ||
+        !localVehicleTile(image,context,x,y,z)) return 0;
+    // The fork's own vehicle_place validates the script, selects a skin and
+    // initializes parts, keys, spatial indexing and the pathfinding field.
+    using Place = int64_t (*)(const Slice<char>*,uint64_t,float,float,int64_t,void*);
+    const auto place = reinterpret_cast<Place>(image+FamilyRva{0x568750,0x179070}.current());
+    const auto& fields = vehicleAddresses();
+    const auto before = read<Slice<uint32_t>>(image+fields.vehicleIds).size;
+    if (before<0 || before>=maxRows) return 0;
+    const auto tryName = [&](std::string_view key) {
+        const Slice<char> text{key.data(),static_cast<int64_t>(key.size())};
+        return place(&text,packXY(x,y),z,degrees,skin,context);
+    };
+    auto row = tryName(name);
+    if (row<0 && name.substr(0,5)=="Base.") row=tryName(name.substr(5));
+    const auto ids = read<Slice<uint32_t>>(image+fields.vehicleIds);
+    return row==before && ids.valid(row+1) ? ids.data[row] : 0;
+}
+
+bool editScriptVehicle(const unsigned char* image, void* context, const VehicleState& vehicle,
+                       VehicleEdit edit, float x, float y, float angle) noexcept
+{
+    if (!image || !context || !eightELayout() || networkRole()!=NetworkRole::Standalone ||
+        vehicle.row<0 || vehicle.towing || vehicle.towedBy) return false;
+    const auto row = vehicle.row;
+    const auto& fields = vehicleAddresses();
+    const auto ids=read<Slice<uint32_t>>(image+fields.vehicleIds);
+    if (!ids.valid(row+1) || ids.data[row]!=vehicle.id) return false;
+    const auto passengers=nativeVehicleOccupancy(image,vehicle);
+    if (!passengers.available || std::any_of(passengers.actors.begin(),passengers.actors.end(),
+            [](uint16_t player){return player!=0;})) return false;
+    if (edit==VehicleEdit::Engine || edit==VehicleEdit::Awake || edit==VehicleEdit::Headlights) {
+        const auto motion=read<Slice<std::array<unsigned char,0x90>>>(image+fields.vehicleDriveStates);
+        if (!motion.valid(row+1)) return false;
+        if (edit==VehicleEdit::Engine) {
+            auto* drive = const_cast<unsigned char*>(motion.data[row].data());
+            const auto force = vehicleScriptForce(image,vehicle.definition);
+            if (!force || !std::isfinite(x) || x<0 || x>100 || !std::isfinite(y) || y<0 || y>*force*8.f ||
+                !readable(drive,0x90,true)) return false;
+            drive[0x34]=static_cast<uint8_t>(x);
+            std::memcpy(drive+0x5c,&y,sizeof(y));
+            return true;
+        }
+        auto* field=const_cast<unsigned char*>(motion.data[row].data()) + (edit==VehicleEdit::Awake ? 0x41 : 0x38);
+        if (!readable(field,1,true) || *field>1) return false;
+        *field=x!=0.f;
+        return true;
+    }
+    if (edit==VehicleEdit::Remove) {
+        using Remove = void (*)(int64_t,void*);
+        reinterpret_cast<Remove>(image+FamilyRva{0x563260,0x173b80}.current())(row,context);
+        return read<Slice<uint32_t>>(image+fields.vehicleIds).size == ids.size-1;
+    }
+    if (edit!=VehicleEdit::Position || !std::isfinite(angle) ||
+        std::abs(x-vehicle.x)>8.f || std::abs(y-vehicle.y)>8.f ||
+        !localVehicleTile(image,context,x,y,vehicle.z)) return false;
+    const auto xy=read<Slice<XY>>(image+fields.vehicleXY);
+    const auto yaw=read<Slice<float>>(image+fields.vehicleAngles);
+    if (!xy.valid(row+1) || !yaw.valid(row+1) || !readable(xy.data+row,sizeof(XY),true) ||
+        !readable(yaw.data+row,sizeof(float),true)) return false;
+    // Keep the engine's chunk index in sync as both location and heading
+    // affect which chunks contain this vehicle.
+    using Index = void (*)(int64_t,uint8_t,void*);
+    const auto index=reinterpret_cast<Index>(image+FamilyRva{0x564a90,0x1753b0}.current());
+    index(row,0,context);
+    const_cast<XY*>(xy.data)[row]={x,y};
+    const_cast<float*>(yaw.data)[row]=angle;
+    index(row,1,context);
+    return true;
 }
 
 std::optional<NativeVehicleDashboard> nativeVehicleDashboard(const unsigned char* image, const VehicleState& vehicle) noexcept
@@ -1648,9 +2175,9 @@ std::optional<NativeVehicleDashboard> nativeVehicleDashboard(const unsigned char
     if (!image || !eightELayout() || vehicle.row < 0)
         return std::nullopt;
     const auto row = vehicle.row;
-    const auto ids = read<Slice<uint32_t>>(image + eightEVehicles.vehicleIds);
-    const auto motion = read<Slice<std::array<unsigned char, 0x90>>>(image + eightEVehicles.vehicleDriveStates);
-    const auto keys = read<Slice<std::array<unsigned char, 0x0c>>>(image + eightEVehicles.vehicleIds + 0x2f8);
+    const auto ids = read<Slice<uint32_t>>(image + vehicleAddresses().vehicleIds);
+    const auto motion = read<Slice<std::array<unsigned char, 0x90>>>(image + vehicleAddresses().vehicleDriveStates);
+    const auto keys = read<Slice<std::array<unsigned char, 0x0c>>>(image + vehicleAddresses().vehicleIds + 0x2f8);
     if (!ids.valid(row + 1) || ids.data[row] != vehicle.id || !motion.valid(row + 1) || !keys.valid(row + 1))
         return std::nullopt;
     const auto* drive = motion.data[row].data();
@@ -1660,7 +2187,7 @@ std::optional<NativeVehicleDashboard> nativeVehicleDashboard(const unsigned char
     if (!std::isfinite(rpm) || !std::isfinite(regulatorSpeed))
         return std::nullopt;
     return NativeVehicleDashboard{read<uint32_t>(key), rpm, regulatorSpeed, read<int8_t>(drive + 0x24),
-        drive[0x25], drive[0x38] != 0, drive[0x6c] != 0, key[5] != 0, key[6] != 0};
+        drive[0x25], drive[0x38] != 0, drive[0x6c] != 0, key[5] != 0, key[6] != 0, drive[0x34], read<float>(drive+0x5c)};
 }
 
 std::optional<float> nativeVehicleFuelArea(const unsigned char* image, const VehicleState& vehicle) noexcept
@@ -1822,8 +2349,8 @@ bool nativeVehiclePartAccessible(const unsigned char* image, void* context, cons
         return false;
     // The native nearby-loot scan calls this routine for each eligible part.
     using Access = bool (*)(const void*, int64_t, int64_t, void*);
-    const auto access = eightE ? 0x5a4250 : f95Layout() ? 0x146440 : 0x2441f0;
-    const auto player = eightE ? eightEPlayerRva : f95Layout() ? f95PlayerRva : deb8PlayerRva;
+    const auto access = eightE ? FamilyRva{0x5a4250, 0x1b4b70}.current() : f95Layout() ? 0x146440 : 0x2441f0;
+    const auto player = eightE ? familyPlayerRva.current() : f95Layout() ? f95PlayerRva : deb8PlayerRva;
     return reinterpret_cast<Access>(image + access)(image + player, vehicle.row, part, context);
 }
 

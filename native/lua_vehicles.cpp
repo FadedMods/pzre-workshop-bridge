@@ -4,6 +4,10 @@
 #include "lua.h"
 #include "lauxlib.h"
 #include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 
 namespace pzre {
 namespace {
@@ -16,8 +20,10 @@ char vehicleListKey;
 enum class ListMethod { Size, Empty, Get, Contains, ToArray, Iterator };
 enum class IteratorMethod { HasNext, Next };
 enum class Property { Id, X, Y, Z, Square, ScriptName, Skin, Towing, TowedBy, EngineRunning, Speed, ModData, Seat, Driver, Occupant,
-    IsDriver, SeatCount, Intersects, PartCount, PartByIndex, PartById, AccessPart, Sprite, Removed };
-enum class PartProperty { Id, Index, Vehicle, Inventory, SeatNumber, IsSeat, ModData };
+    IsDriver, SeatCount, Intersects, PartCount, PartByIndex, PartById, AccessPart, Sprite, Removed, Script,
+    Basis, Passenger, Quality, HasData, Headlights, Hotwired, Pose, Remove, Awake, SetLights, Power, Engine };
+enum class PartProperty { Id, Index, Vehicle, Inventory, SeatNumber, IsSeat, ModData, HasData, Condition, Amount, Capacity,
+    Installed, Area, Open, Locked, Container, SetCondition, SetAmount, SetOpen, SetLocked, Repair };
 
 struct VehicleHandle {
     int64_t generation;
@@ -51,6 +57,92 @@ const VehicleState* findVehicle(const std::vector<VehicleState>& vehicles, uint3
         [id](const VehicleState& vehicle) { return vehicle.id == id; });
     return found == vehicles.end() ? nullptr : &*found;
 }
+}
+
+void LuaGrid::prepareVehicleItems(const Config& config)
+{
+    // The installed part ID is one-based in the active items bake. Keep the
+    // same row filter as items_load, including workshop-added definitions.
+    vehicleItemCapacities.clear();
+    const std::string path = "data/items/items.txt";
+    const auto baked = config.bakedAssets.find(path);
+    std::ifstream input(std::filesystem::u8path(baked == config.bakedAssets.end() ? path : baked->second));
+    std::string line;
+    unsigned index = 0;
+    while (std::getline(input,line)) {
+        if (line.empty() || line[0]=='#' || std::count(line.begin(),line.end(),'\t') < 5) continue;
+        if (++index > UINT16_MAX) break;
+        const auto pos = line.find("\tvpart=");
+        if (pos == std::string::npos) continue;
+        std::istringstream fields(line.substr(pos+7));
+        char comma;
+        float maximum, other, scales;
+        if (fields >> maximum >> comma >> other >> comma >> other >> comma >> other >> comma >> other >> comma >> scales
+                && std::isfinite(maximum) && maximum >= 0.f)
+            vehicleItemCapacities.emplace(static_cast<uint16_t>(index),PartCapacity{maximum,scales != 0.f});
+    }
+}
+
+float LuaGrid::partCapacity(const NativeVehiclePart& part) const noexcept
+{
+    if (part.name == "Battery") return 1.f;
+    if (!part.storage) return 0.f;
+    const auto item = vehicleItemCapacities.find(part.installedItem);
+    if (item == vehicleItemCapacities.end()) return std::max(0.f,part.capacity);
+    const auto capacity = part.capacity > 0.f ? part.capacity : item->second.maximum;
+    return item->second.scales && capacity > 0.f ?
+        std::max(1.f,std::floor(capacity * part.condition / 100.f)) : capacity;
+}
+
+void LuaGrid::addVehicleExtents(lua_State* l, const unsigned char* image, uint16_t definition)
+{
+    if (eightELayout() && image) {
+        lua_pushlightuserdata(l,const_cast<unsigned char*>(image));
+        lua_pushinteger(l,definition);
+        lua_pushcclosure(l, [](lua_State* state) {
+            const ReadableScope memory;
+            const auto* base = static_cast<const unsigned char*>(lua_touserdata(state,lua_upvalueindex(1)));
+            const auto id = static_cast<uint16_t>(lua_tointeger(state,lua_upvalueindex(2)));
+            const auto* name = luaL_checkstring(state,2);
+            const auto area = vehicleScriptArea(base,id,name);
+            if (!area) { lua_pushnil(state); return 1; }
+            lua_createtable(state,0,5);
+            lua_pushstring(state,name);
+            lua_setfield(state,-2,"id");
+            size_t i = 0;
+            for (const char* axis : {"x","y","w","h"}) {
+                lua_pushnumber(state,(*area)[i++]);
+                lua_setfield(state,-2,axis);
+            }
+            return 1;
+        },2);
+        lua_setfield(l,-2,"getAreaById");
+        if (const auto force = vehicleScriptForce(image,definition)) {
+            lua_pushnumber(l,*force);
+            lua_pushcclosure(l,[](lua_State* state){ lua_pushvalue(state,lua_upvalueindex(1)); return 1; },1);
+            lua_setfield(l,-2,"getEngineForce");
+        }
+    }
+    const auto extents = nativeVehicleExtents(image, definition);
+    if (!extents)
+        return;
+    for (const auto value : *extents)
+        lua_pushnumber(l, value);
+    lua_pushcclosure(l, [](lua_State* state) {
+        lua_createtable(state, 0, 3);
+        int index = 1;
+        for (const auto* axis : {"x", "y", "z"}) {
+            lua_pushvalue(state, lua_upvalueindex(index));
+            lua_pushcclosure(state, [](lua_State* current) {
+                lua_pushvalue(current, lua_upvalueindex(1));
+                return 1;
+            }, 1);
+            lua_setfield(state, -2, axis);
+            ++index;
+        }
+        return 1;
+    }, 3);
+    lua_setfield(l, -2, "getExtents");
 }
 
 void LuaGrid::exposeVehicles(lua_State* l)
@@ -106,20 +198,7 @@ void LuaGrid::exposeVehicles(lua_State* l)
         method("getPartByIndex", vehicleValue, Property::PartByIndex);
         method("getPartById", vehicleValue, Property::PartById);
         method("isRemovedFromWorld", vehicleValue, Property::Removed);
-        lua_pushcfunction(l, [](lua_State* state) {
-            lua_newtable(state);
-            lua_pushvalue(state, 1);
-            lua_pushcclosure(state, [](lua_State* current) {
-                lua_pushvalue(current, lua_upvalueindex(1));
-                lua_getfield(current, -1, "getScriptName");
-                lua_insert(current, -2);
-                lua_call(current, 1, 1);
-                return 1;
-            }, 1);
-            lua_setfield(state, -2, "getFullName");
-            return 1;
-        });
-        lua_setfield(l, -2, "getScript");
+        method("getScript", vehicleValue, Property::Script);
     }
     // A trunk's loot window passes its vehicle to every stock IsoObject handler.
     exposeNonFireObjectMethods(l);
@@ -138,6 +217,40 @@ void LuaGrid::exposeVehicles(lua_State* l)
         method("getCurrentSpeedKmHour", vehicleValue, Property::Speed);
         method("isDriver", vehicleValue, Property::IsDriver);
         method("getMaxPassengers", vehicleValue, Property::SeatCount);
+        method("getEngineQuality", vehicleValue, Property::Quality);
+        method("getEnginePower", vehicleValue, Property::Power);
+        method("setEngineFeature", vehicleValue, Property::Engine);
+        method("getHeadlightsOn", vehicleValue, Property::Headlights);
+        method("isHotwired", vehicleValue, Property::Hotwired);
+        method("hasModData", vehicleValue, Property::HasData);
+        method("_workshopBasis", vehicleValue, Property::Basis);
+        method("_workshopSeat", vehicleValue, Property::Passenger);
+        method("_workshopPose", vehicleValue, Property::Pose);
+        method("_workshopRemove", vehicleValue, Property::Remove);
+        method("setPhysicsActive", vehicleValue, Property::Awake);
+        method("setHeadlightsOn", vehicleValue, Property::SetLights);
+        lua_pushlightuserdata(l,this);
+        lua_pushcclosure(l,[](lua_State* state) {
+            auto& world=grid(state);
+            size_t length=0;
+            const auto* script=luaL_checklstring(state,1,&length);
+            const auto x=static_cast<float>(luaL_checknumber(state,2));
+            const auto y=static_cast<float>(luaL_checknumber(state,3));
+            const auto z=static_cast<float>(luaL_checknumber(state,4));
+            const auto degrees=static_cast<float>(luaL_checknumber(state,5));
+            const auto skin=luaL_optinteger(state,6,-1);
+            if (world.placedThisFrame>=32 || skin<-1 || skin>255 || !world.playerPosition) return 0;
+            const auto id=placeScriptVehicle(world.tileImage(),world.context,{script,length},
+                                             x,y,z,degrees,static_cast<int>(skin));
+            if (!id) return 0;
+            ++world.placedThisFrame;
+            world.scriptVehicles[id]=world.generation;
+            world.vehiclesLoaded=false;
+            world.vehiclePartCache.erase(id);
+            world.pushVehicle(state,id);
+            return 1;
+        },1);
+        lua_setglobal(l,"pzrePlaceVehicle");
     }
     if (deb8Layout() || f95Layout() || eightELayout())
         method("canAccessContainer", vehicleValue, Property::AccessPart);
@@ -152,6 +265,22 @@ void LuaGrid::exposeVehicles(lua_State* l)
         method("getContainerSeatNumber", vehiclePartValue, PartProperty::SeatNumber);
         method("isSeat", vehiclePartValue, PartProperty::IsSeat);
         method("getModData", vehiclePartValue, PartProperty::ModData);
+        if (eightELayout()) {
+            method("hasModData", vehiclePartValue, PartProperty::HasData);
+            method("getArea", vehiclePartValue, PartProperty::Area);
+            method("getCondition", vehiclePartValue, PartProperty::Condition);
+            method("getContainerCapacity", vehiclePartValue, PartProperty::Capacity);
+            method("getContainerContentAmount", vehiclePartValue, PartProperty::Amount);
+            method("isInventoryItemUninstalled", vehiclePartValue, PartProperty::Installed);
+            method("isContainer", vehiclePartValue, PartProperty::Container);
+            method("_isOpen", vehiclePartValue, PartProperty::Open);
+            method("_isLocked", vehiclePartValue, PartProperty::Locked);
+            method("setCondition", vehiclePartValue, PartProperty::SetCondition);
+            method("setContainerContentAmount", vehiclePartValue, PartProperty::SetAmount);
+            method("_setOpen", vehiclePartValue, PartProperty::SetOpen);
+            method("_setLocked", vehiclePartValue, PartProperty::SetLocked);
+            method("repair", vehiclePartValue, PartProperty::Repair);
+        }
         lua_pop(l, 1);
     }
     lua_pushlightuserdata(l, this);
@@ -401,6 +530,73 @@ int LuaGrid::vehicleValue(lua_State* l)
         case Property::Skin: lua_pushinteger(l, vehicle->skin); break;
         case Property::EngineRunning: lua_pushboolean(l, vehicle->engineRunning); break;
         case Property::Speed: lua_pushnumber(l, vehicle->speedKmHour); break;
+        case Property::SetLights:
+        case Property::Awake:
+        case Property::Remove:
+        case Property::Pose: {
+            const bool remove=property==Property::Remove;
+            if (remove && world.scriptVehicles.find(vehicle->id)==world.scriptVehicles.end()) {
+                lua_pushboolean(l,false);
+                break;
+            }
+            const auto op=remove ? VehicleEdit::Remove : property==Property::Pose ? VehicleEdit::Position :
+                property==Property::Awake ? VehicleEdit::Awake : VehicleEdit::Headlights;
+            const bool pose=op==VehicleEdit::Position;
+            const bool changed=editScriptVehicle(image,world.context,*vehicle,op,
+                pose ? static_cast<float>(luaL_checknumber(l,2)) : static_cast<float>(lua_toboolean(l,2)),
+                pose ? static_cast<float>(luaL_checknumber(l,3)) : 0.f,
+                pose ? static_cast<float>(luaL_checknumber(l,4)) : 0.f);
+            if (changed && (remove || pose)) {
+                world.vehiclesLoaded=false;
+                if (remove) {
+                    world.scriptVehicles.erase(handle.id);
+                    world.vehiclePartCache.clear();
+                    world.vehiclePartsLoaded=false;
+                }
+            }
+            lua_pushboolean(l,changed);
+            break;
+        }
+        case Property::Basis:
+            if (!vehicle->footprint) return 0;
+            lua_pushnumber(l, vehicle->footprint->axisX);
+            lua_pushnumber(l, vehicle->footprint->axisY);
+            return 2;
+        case Property::Passenger: {
+            const auto index = luaL_checkinteger(l, 2);
+            if (index < 0 || index >= 16) return 0;
+            const auto seat = workshopSeat(image, *vehicle, static_cast<int>(index));
+            if (!seat) return 0;
+            for (const auto& v : {seat->inside, seat->outside})
+                for (float number : v) lua_pushnumber(l, number);
+            lua_pushlstring(l, seat->door.data(), seat->door.size());
+            const auto occupied = nativeVehicleOccupancy(image, *vehicle);
+            lua_pushboolean(l, !occupied.available || static_cast<size_t>(index) >= occupied.actors.size() ||
+                occupied.actors[static_cast<size_t>(index)] != 0);
+            return 8;
+        }
+        case Property::Engine: {
+            // The fork derives loudness from installed parts.
+            const auto quality=static_cast<float>(luaL_checknumber(l,2));
+            const auto power=static_cast<float>(luaL_checknumber(l,4));
+            lua_pushboolean(l,editScriptVehicle(image,world.context,*vehicle,VehicleEdit::Engine,quality,power,0.f));
+            break;
+        }
+        case Property::Power:
+        case Property::Quality:
+        case Property::Headlights:
+        case Property::Hotwired: {
+            const auto data = nativeVehicleDashboard(image, *vehicle);
+            if (!data) return 0;
+            if (property == Property::Quality) lua_pushinteger(l, data->quality);
+            else if (property == Property::Power) lua_pushnumber(l, data->power);
+            else lua_pushboolean(l, property == Property::Headlights ? data->headlights : data->hotwired);
+            break;
+        }
+        case Property::HasData:
+            peekObjectModData(l, "vehicle:" + std::to_string(vehicle->id));
+            lua_pushboolean(l, lua_istable(l, -1));
+            break;
         case Property::Towing:
         case Property::TowedBy: {
             const uint32_t id = property == Property::Towing ? vehicle->towing : vehicle->towedBy;
@@ -410,7 +606,10 @@ int LuaGrid::vehicleValue(lua_State* l)
                 lua_pushnil(l);
             break;
         }
+        case Property::Script:
         case Property::ScriptName: {
+            if (property == Property::Script)
+                lua_createtable(l, 0, 2);
             const auto name = nativeVehicleScriptName(image, vehicle->definition);
             if (name.empty()) {
                 lua_pushnil(l);
@@ -420,6 +619,14 @@ int LuaGrid::vehicleValue(lua_State* l)
                 lua_concat(l, 2);
             } else {
                 lua_pushlstring(l, name.data(), name.size());
+            }
+            if (property == Property::Script) {
+                lua_pushcclosure(l, [](lua_State* current) {
+                    lua_pushvalue(current, lua_upvalueindex(1));
+                    return 1;
+                }, 1);
+                lua_setfield(l, -2, "getFullName");
+                addVehicleExtents(l, image, vehicle->definition);
             }
             break;
         }
@@ -521,7 +728,43 @@ int LuaGrid::vehiclePartValue(lua_State* l)
         lua_pushnil(l);
         return 1;
     }
-    switch (static_cast<PartProperty>(lua_tointeger(l, lua_upvalueindex(2)))) {
+    const auto property = static_cast<PartProperty>(lua_tointeger(l, lua_upvalueindex(2)));
+    switch (property) {
+        case PartProperty::Condition: lua_pushinteger(l, part->condition); break;
+        case PartProperty::Amount: lua_pushnumber(l, part->amount); break;
+        case PartProperty::Capacity: lua_pushnumber(l, world.partCapacity(*part)); break;
+        case PartProperty::Container: lua_pushboolean(l, part->storage); break;
+        case PartProperty::Open: lua_pushboolean(l, part->open); break;
+        case PartProperty::Locked: lua_pushboolean(l, part->locked); break;
+        case PartProperty::Installed: lua_pushboolean(l, part->installedItem == 0); break;
+        case PartProperty::Area:
+            if (!part->area.empty()) lua_pushlstring(l, part->area.data(), part->area.size());
+            else lua_pushnil(l);
+            break;
+        case PartProperty::HasData:
+            peekObjectModData(l, "vehicle-part:" + std::to_string(vehicle->id) + ":" + std::string(part->name));
+            lua_pushboolean(l, lua_istable(l, -1));
+            break;
+        case PartProperty::SetCondition:
+        case PartProperty::SetAmount:
+        case PartProperty::SetOpen:
+        case PartProperty::SetLocked:
+        case PartProperty::Repair: {
+            const auto op = property == PartProperty::SetCondition ? PartEdit::Condition :
+                property == PartProperty::SetAmount ? PartEdit::Amount : property == PartProperty::SetOpen ? PartEdit::Open :
+                property == PartProperty::SetLocked ? PartEdit::Locked : PartEdit::Repair;
+            float value = 0;
+            if (op == PartEdit::Open || op == PartEdit::Locked) {
+                luaL_checktype(l, 2, LUA_TBOOLEAN);
+                value = static_cast<float>(lua_toboolean(l, 2));
+            } else if (op != PartEdit::Repair) value = static_cast<float>(luaL_checknumber(l, 2));
+            const bool changed = editVehiclePart(image, *vehicle, handle.index, op, value, world.partCapacity(*part));
+            if (changed)
+                world.vehiclePartCache.at(vehicle->id)[static_cast<size_t>(handle.index)] =
+                    nativeVehiclePart(image, *vehicle, handle.index);
+            lua_pushboolean(l, changed);
+            break;
+        }
         case PartProperty::Id: lua_pushlstring(l, part->name.data(), part->name.size()); break;
         case PartProperty::Index: lua_pushinteger(l, handle.index); break;
         case PartProperty::Vehicle: lua_getiuservalue(l, 1, 1); break;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime.hpp"
+#include "lua_grid_route.hpp"
 #include <map>
 #include <set>
 
@@ -41,12 +42,7 @@ public:
     void readVisuals(std::vector<AnimalVisual>& visuals) const;
 
 private:
-    struct Tile {
-        int x;
-        int y;
-        int z;
-        bool operator==(const Tile& other) const noexcept { return x == other.x && y == other.y && z == other.z; }
-    };
+    using Tile = GridRoute::Tile;
 
     struct Animal {
         uint32_t id = 0;
@@ -144,9 +140,6 @@ private:
     bool initialize(lua_State* l, Animal& animal);
     void populateRanches(lua_State* l, float dt);
     bool populateRanch(lua_State* l, const Ranch& ranch, int definitions);
-    std::vector<Tile> findRoute(float x, float y, Tile from, Tile to);
-    bool clearRoute(float x, float y, Tile from, Tile to);
-    bool canStep(Tile from, Tile to);
     static void queuePath(Animal& animal, Tile target) noexcept;
     void chooseWander(Animal& animal);
     bool prepareRoute(Animal& animal, float dt, unsigned& routeBudget);

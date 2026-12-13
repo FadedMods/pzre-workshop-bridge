@@ -104,13 +104,49 @@ void LuaVitals::expose(lua_State* l)
     };
     createType(l, statsClass, "Stats", statsMethods);
     createType(l, statClass, "CharacterStat", statMethods);
+    luaL_getmetatable(l, statsClass);
+    // Legacy Lua callers and B42 CharacterStat callers share both the native
+    // field and the frame/write checks. Capture the actual stat, not its name.
+    constexpr const char* aliases[] = {"Endurance", "Hunger", "Thirst", "Fatigue", "Boredom", "Unhappyness",
+        "Panic", "Stress", "Idleness", "Poison", "Drunkenness", "NicotineStress"};
     lua_createtable(l, 0, static_cast<int>(std::size(stats)));
     for (int field = 0; field < static_cast<int>(std::size(stats)); ++field) {
         *static_cast<int*>(lua_newuserdatauv(l, sizeof(int), 0)) = field;
         luaL_setmetatable(l, statClass);
+        if (eightELayout() && field < static_cast<int>(std::size(aliases))) {
+            for (const bool setter : {false, true}) {
+                const auto name = std::string(setter ? "set" : "get") + aliases[field];
+                lua_pushvalue(l, -1);
+                lua_pushboolean(l, setter);
+                lua_pushcclosure(l, [](lua_State* state) {
+                    luaL_checkudata(state, 1, statsClass);
+                    lua_pushvalue(state, lua_upvalueindex(1));
+                    lua_insert(state, 2);
+                    return lua_toboolean(state, lua_upvalueindex(2)) ? statSet(state) : statGet(state);
+                }, 2);
+                lua_setfield(l, -4, name.c_str());
+            }
+        }
         lua_setfield(l, -2, stats[field].field);
     }
     lua_setglobal(l, "CharacterStat");
+    if (eightELayout()) {
+        lua_pushcfunction(l, [](lua_State* state) {
+            const auto value = nativeSmokeTime(checked(state, statsClass).actor);
+            if (!std::isfinite(value)) return luaL_error(state, "Smoke timer is unavailable");
+            lua_pushnumber(state, value);
+            return 1;
+        });
+        lua_setfield(l, -2, "getTimeSinceLastSmoke");
+        lua_pushcfunction(l, [](lua_State* state) {
+            const auto& binding = checked(state, statsClass);
+            const auto value = luaL_checknumber(state, 2);
+            lua_pushboolean(state, binding.writable && setNativeSmokeTime(binding.actor, static_cast<float>(value)));
+            return 1;
+        });
+        lua_setfield(l, -2, "setTimeSinceLastSmoke");
+    }
+    lua_pop(l, 1);
 
     const luaL_Reg emptyMethods[] = {{nullptr, nullptr}};
     createType(l, nutritionClass, "Nutrition", emptyMethods);
@@ -131,7 +167,7 @@ void LuaVitals::beginFrame(const unsigned char* imageBase, void* gameContext,
 {
     image = imageBase;
     context = gameContext;
-    const auto player = eightELayout() ? eightEPlayerRva : f95Layout() ? f95PlayerRva : fiveAcLayout() ? fiveAcPlayerRva :
+    const auto player = eightELayout() ? familyPlayerRva.current() : f95Layout() ? f95PlayerRva : fiveAcLayout() ? fiveAcPlayerRva :
         deb8Layout() ? deb8PlayerRva : ef4PlayerRva;
     actor = image && context ? const_cast<unsigned char*>(image + player) : nullptr;
     generation = currentGeneration;

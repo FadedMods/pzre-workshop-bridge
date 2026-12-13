@@ -1,4 +1,5 @@
 #include "item_model_render.hpp"
+#include "script_tokens.hpp"
 
 #include "animal_animation.hpp"
 #include "directx_mesh.hpp"
@@ -85,73 +86,6 @@ std::string_view unquote(std::string_view value)
         value.substr(1, value.size() - 2) : value;
 }
 
-class ScriptTokens {
-public:
-    explicit ScriptTokens(std::string_view source) : text(source)
-    {
-        if (source.compare(0, 3, "\xef\xbb\xbf") == 0)
-            text.remove_prefix(3);
-    }
-
-    std::string_view next()
-    {
-        skipSpace();
-        if (text.empty())
-            return {};
-        constexpr std::string_view punctuation = "{}=,;";
-        size_t length = 1;
-        if (text.front() == '"') {
-            while (length < text.size()) {
-                const char ch = text[length++];
-                if (ch == '"')
-                    break;
-                if (ch == '\\' && length < text.size())
-                    ++length;
-            }
-        } else if (punctuation.find(text.front()) == std::string_view::npos) {
-            const size_t end = text.find_first_of("{}=,; \t\r\n");
-            length = end == std::string_view::npos ? text.size() : end;
-        }
-        const auto token = text.substr(0, length);
-        text.remove_prefix(length);
-        return token;
-    }
-
-    void skipBlock()
-    {
-        size_t depth = 1;
-        for (auto token = next(); !token.empty(); token = next()) {
-            if (token == "{")
-                ++depth;
-            else if (token == "}" && --depth == 0)
-                break;
-        }
-    }
-
-private:
-    std::string_view text;
-
-    void skipSpace()
-    {
-        while (!text.empty()) {
-            const auto first = text.find_first_not_of(spacing);
-            if (first == std::string_view::npos) {
-                text = {};
-                return;
-            }
-            text.remove_prefix(first);
-            if (text.compare(0, 2, "//") == 0) {
-                const auto end = text.find('\n');
-                text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
-            } else if (text.compare(0, 2, "/*") == 0) {
-                const auto end = text.find("*/", 2);
-                text.remove_prefix(end == std::string_view::npos ? text.size() : end + 2);
-            } else {
-                return;
-            }
-        }
-    }
-};
 
 std::string qualified(std::string_view module, std::string_view name)
 {
@@ -161,6 +95,9 @@ std::string qualified(std::string_view module, std::string_view name)
 struct ModelScript {
     std::string mesh;
     std::string texture;
+    std::string animationMesh;
+    std::vector<std::string> directories;
+    std::string prefix;
     float scale = 1;
     bool isStatic = false;
 };
@@ -238,6 +175,60 @@ public:
             mediaRoots.push_back(config.stockLuaRoot.parent_path());
     }
 
+    // Lookup is lazy. No model scan or asset reads for profiles which never
+    // ask about clips. This indexes named files, it does not decode poses.
+    std::vector<std::string> clipNames(std::string_view fullType)
+    {
+        // A mod's qualified model normally lives under its package of the
+        // same name. Check just those layers before paying for a full scan.
+        const auto dot = fullType.find('.');
+        if (!indexed && dot != std::string_view::npos && dot && fullType.substr(0,dot) != "Base") {
+            const std::string module(fullType.substr(0,dot));
+            if (queriedModules.insert(module).second) indexScripts(module);
+        }
+        if (!indexed) {
+            const auto found = models.find(fullType);
+            if (found == models.end() || !animationMeshes.count(found->second.animationMesh)) {
+                models.clear();
+                items.clear();
+                animationMeshes.clear();
+                indexScripts();
+            }
+        }
+        const auto model = models.find(qualified("Base", fullType));
+        if (model == models.end()) return {};
+        const auto mesh = animationMeshes.find(model->second.animationMesh);
+        if (mesh == animationMeshes.end()) return {};
+        if (const auto cached = animations.find(mesh->first); cached != animations.end())
+            return cached->second;
+        std::set<std::string> names;
+        for (const auto& directory : mesh->second.directories) {
+            if (!validAsset(directory)) continue;
+            for (const auto& media : mediaRoots) {
+                const auto path = media / L"anims_X" / fs::u8path(directory);
+                std::error_code error;
+                for (fs::directory_iterator it(path, fs::directory_options::skip_permission_denied, error);
+                     !error && it != fs::directory_iterator{}; it.increment(error)) {
+                    const auto& file = it->path();
+                    const auto name = file.stem().u8string();
+                    if (name.rfind(mesh->second.prefix, 0) != 0 || names.count(name) || !it->is_regular_file(error))
+                        continue;
+                    const auto ext = file.extension();
+                    if (ext != L".glb" && ext != L".x" && ext != L".fbx") continue;
+                    const auto source = readAnimalAsset(file);
+                    if ((ext == L".glb" && source.compare(0, 4, "glTF") == 0 &&
+                         source.find("\"animations\"") != std::string::npos) ||
+                        (ext == L".x" && source.find("AnimationSet") != std::string::npos) ||
+                        (ext == L".fbx" && source.find("AnimationStack") != std::string::npos))
+                        names.insert(name);
+                }
+            }
+        }
+        auto& result = animations[mesh->first];
+        result.assign(names.begin(), names.end());
+        return result;
+    }
+
     const ItemAsset* find(std::string_view fullType)
     {
         if (!indexed)
@@ -258,18 +249,23 @@ public:
 private:
     std::vector<fs::path> mediaRoots;
     bool indexed = false;
+    std::set<std::string> queriedModules;
     std::map<std::string, ModelScript, std::less<>> models;
+    std::map<std::string, ModelScript, std::less<>> animationMeshes;
+    std::map<std::string, std::vector<std::string>> animations;
     std::map<std::string, std::string, std::less<>> items;
     std::map<std::string, ItemAsset, std::less<>> loaded;
     std::map<fs::path, DirectXMesh> meshes;
     std::map<fs::path, TextureAsset> textures;
 
-    void indexScripts()
+    void indexScripts(std::string_view module = {})
     {
         // Mirror the runtime's selected media precedence, including files
         // with identical relative paths provided by different roots.
         std::set<std::wstring> seen;
         for (const auto& media : mediaRoots) {
+            if (!module.empty() && media.parent_path().filename().u8string() != module &&
+                media.parent_path().parent_path().filename().u8string() != module) continue;
             const auto scripts = media / L"scripts";
             std::error_code error;
             const fs::recursive_directory_iterator begin(scripts, fs::directory_options::skip_permission_denied, error);
@@ -286,11 +282,12 @@ private:
                 if (!seen.emplace(std::move(key)).second)
                     continue;
                 const auto source = readAnimalAsset(path);
-                if (source.find("WorldStaticModel") != std::string::npos || source.find("model ") != std::string::npos)
+                if (source.find("WorldStaticModel") != std::string::npos || source.find("model ") != std::string::npos ||
+                    source.find("animationsMesh") != std::string::npos)
                     indexScript(source);
             }
         }
-        indexed = true;
+        indexed = module.empty();
     }
 
     void indexScript(std::string_view source)
@@ -314,7 +311,7 @@ private:
                 tokens.skipBlock();
                 continue;
             }
-            if (declaration != "model" && declaration != "item")
+            if (declaration != "model" && declaration != "item" && declaration != "animationsMesh")
                 continue;
             const auto name = tokens.next();
             if (name.empty() || tokens.next() != "{")
@@ -327,13 +324,20 @@ private:
                     continue;
                 }
                 if (field != "mesh" && field != "texture" && field != "scale" && field != "static" &&
-                    field != "WorldStaticModel")
+                    field != "WorldStaticModel" && field != "animationsMesh" &&
+                    field != "animationDirectory" && field != "animationPrefix")
                     continue;
                 if (tokens.next() != "=")
                     continue;
                 const auto value = unquote(tokens.next());
                 if (field == "mesh")
                     model.mesh = value;
+                else if (field == "animationsMesh")
+                    model.animationMesh = qualified(module, value);
+                else if (field == "animationDirectory")
+                    model.directories.emplace_back(value);
+                else if (field == "animationPrefix")
+                    model.prefix = value;
                 else if (field == "texture")
                     model.texture = value;
                 else if (field == "static")
@@ -350,6 +354,8 @@ private:
             }
             if (declaration == "model")
                 models.try_emplace(qualified(module, name), std::move(model));
+            else if (declaration == "animationsMesh")
+                animationMeshes.try_emplace(qualified(module, name), std::move(model));
             else if (!itemModel.empty())
                 items.try_emplace(qualified(module, name), std::move(itemModel));
         }
@@ -565,6 +571,13 @@ jboolean JNICALL inFrame(JNIEnv*, jclass) noexcept
 
 template<typename T>
 Slice<T> view(const std::vector<T>& values) noexcept { return {values.data(), static_cast<int64_t>(values.size())}; }
+}
+
+AnimationLookup makeAnimationLookup(const Config& config)
+{
+    return [assets = std::make_shared<AssetCatalog>(config)](std::string_view name) {
+        return assets->clipNames(name);
+    };
 }
 
 bool bindItemModelRendering(JNIEnv* env, const Config& config) noexcept

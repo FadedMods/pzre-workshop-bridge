@@ -2,10 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 
 namespace PzreWorkshopBridge
@@ -110,7 +114,8 @@ namespace PzreWorkshopBridge
                 foreach (var entry in selected.Where(file => Paths.Equals(file.Key, Media + FileGuids)))
                     MergeXml(guids, LoadXml(entry.Value, "fileGuidTable"), node => Field(node, "guid"));
                 var referencedModels = new HashSet<string>(Paths);
-                AddClothingGuids(guids, selected, referencedModels);
+                var sharedSkins = new HashSet<string>(Paths);
+                AddClothingGuids(guids, selected, referencedModels, sharedSkins);
                 foreach (var entry in selected)
                 {
                     string relative = entry.Key.Substring(Media.Length);
@@ -124,7 +129,8 @@ namespace PzreWorkshopBridge
                     .Concat(new[] { new KeyValuePair<string, string>("pzrbak.exe", baker) }).ToArray();
                 string outfitsText = outfits.OuterXml;
                 string guidsText = guids.OuterXml;
-                string key = Fingerprint(inputs, outfitsText, guidsText, aliases);
+                bool adaptTextures = sharedSkins.Count > 0 || selected.Any(file => IsWardrobeMask(file.Key.Substring(Media.Length)));
+                string key = Fingerprint(inputs, outfitsText, guidsText, aliases, adaptTextures);
                 string baked = Path.Combine(runtime, "baked");
                 string cache = Path.Combine(baked, key);
                 string manifest = Path.Combine(cache, "wardrobe-assets.txt");
@@ -134,7 +140,7 @@ namespace PzreWorkshopBridge
                     if (cached.Contains(Archive, Paths) && cached.Contains(Body, Paths) && BakeCache.Complete(cache, cached))
                     {
                         message = "Reused the selected Workshop wardrobe and its textures.";
-                        return ProfileRows(key, cached);
+                        return ProfileRows(cache, key, cached, ref message);
                     }
                 }
 
@@ -153,8 +159,10 @@ namespace PzreWorkshopBridge
                 var stagedInputs = files.Select(file => new KeyValuePair<string, string>(file.Key, Path.Combine(media, file.Key)))
                     .Concat(native.Select(file => new KeyValuePair<string, string>("native/" + file.Key, Path.Combine(output, file.Key))))
                     .Concat(new[] { new KeyValuePair<string, string>("pzrbak.exe", baker) });
-                if (Fingerprint(stagedInputs, outfitsText, guidsText, aliases) != key)
+                if (Fingerprint(stagedInputs, outfitsText, guidsText, aliases, adaptTextures) != key)
                     throw new IOException("A wardrobe input changed during staging.");
+                int resized = StageWardrobeMasks(files, stock, media);
+                int shared = StageSharedSkins(media, sharedSkins);
                 int convertedMeshes, unreadableMeshes;
                 TranslateModels(files, stock, media, log, out convertedMeshes, out unreadableMeshes);
                 File.WriteAllText(Path.Combine(media, FileGuids), guidsText, Utf8);
@@ -184,10 +192,12 @@ namespace PzreWorkshopBridge
                 BakeCache.Publish(output, cache, produced.Concat(new[] { "wardrobe-assets.txt" }).ToArray());
                 message = "Prepared the selected Workshop wardrobe and " +
                     produced.Count(file => file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) + " textures." +
+                    (resized > 0 ? " Resized " + resized + " staged wardrobe masks and patches." : "") +
+                    (shared > 0 ? " Separated " + shared + " shared clothing and player textures." : "") +
                     (convertedMeshes > 0 ? " Translated " + convertedMeshes + " mod models for the fork." : "") +
                     (unreadableMeshes > 0 ? " Left out " + unreadableMeshes + " models the fork cannot read (see " + log + ")." : "") +
                     (unreadableMeshes > 0 ? " Left out " + unreadableMeshes + " unreadable binary .X meshes." : "");
-                return ProfileRows(key, produced);
+                return ProfileRows(cache, key, produced, ref message);
             }
             catch (Exception problem)
             {
@@ -271,11 +281,90 @@ namespace PzreWorkshopBridge
                 File.AppendAllText(log, notes.ToString());
         }
 
+        private static bool IsWardrobeMask(string relative)
+        {
+            return relative.EndsWith(".png", StringComparison.OrdinalIgnoreCase) &&
+                (relative.StartsWith(@"textures\patches\patches_", StringComparison.OrdinalIgnoreCase) ||
+                 relative.StartsWith(@"textures\BloodTextures\BloodMask", StringComparison.OrdinalIgnoreCase) ||
+                 relative.StartsWith(@"textures\HoleTextures\BloodMask", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static void ResizeImage(Bitmap source, Bitmap target)
+        {
+            using (var surface = Graphics.FromImage(target))
+            using (var attributes = new ImageAttributes())
+            {
+                surface.CompositingMode = CompositingMode.SourceCopy;
+                surface.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                surface.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                attributes.SetWrapMode(WrapMode.TileFlipXY);
+                surface.DrawImage(source, new Rectangle(0, 0, target.Width, target.Height), 0, 0,
+                    source.Width, source.Height, GraphicsUnit.Pixel, attributes);
+            }
+        }
+
+        private static int StageWardrobeMasks(Dictionary<string, string> files, string stock, string media)
+        {
+            // The baker composites fixed-size fabric patches and packs each group of
+            // body masks together. Mixed-resolution overrides must match their peers.
+            int resized = 0;
+            foreach (var file in files)
+            {
+                string relative = file.Key;
+                if (!IsWardrobeMask(relative) || Paths.Equals(file.Value, Path.Combine(stock, relative)))
+                    continue;
+                string staged = Path.Combine(media, relative);
+                try
+                {
+                    using (var target = new Bitmap(256, 256, PixelFormat.Format32bppArgb))
+                    {
+                        using (var source = new Bitmap(staged))
+                        {
+                            if (source.Width == 256 && source.Height == 256) continue;
+                            ResizeImage(source, target);
+                        }
+                        target.Save(staged, ImageFormat.Png);
+                        ++resized;
+                    }
+                }
+                catch (Exception error)
+                {
+                    if (!(error is ArgumentException || error is OutOfMemoryException ||
+                        error is System.Runtime.InteropServices.ExternalException)) throw;
+                    throw new InvalidDataException("Unable to prepare the staged wardrobe image " + relative + ".", error);
+                }
+            }
+            return resized;
+        }
+
         private static XmlDocument LoadXml(string file, string root)
         {
             var document = new XmlDocument { XmlResolver = null };
-            using (var reader = XmlReader.Create(file, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit }))
-                document.Load(reader);
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+            try
+            {
+                using (var reader = XmlReader.Create(file, settings))
+                    document.Load(reader);
+            }
+            catch (XmlException)
+            {
+                // Some Workshop exporters declare UTF8 instead of UTF-8. Only retry
+                // that exact alias, retaining strict decoding and XML validation.
+                using (var text = new StreamReader(file, new UTF8Encoding(false, true), true))
+                {
+                    var header = new char[256];
+                    var prefix = new string(header, 0, text.ReadBlock(header, 0, header.Length));
+                    if (!Regex.IsMatch(prefix, @"\A<\?xml\s+[^?]*\bencoding\s*=\s*(['""])utf8\1",
+                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                        throw;
+                    text.DiscardBufferedData();
+                    text.BaseStream.Position = 0;
+                    if (text.Peek() == 0xfeff)
+                        text.Read();
+                    using (var reader = XmlReader.Create(text, settings))
+                        document.Load(reader);
+                }
+            }
             if (document.DocumentElement == null || document.DocumentElement.Name != root)
                 throw new InvalidDataException("Unexpected wardrobe input in " + file + ".");
             return document;
@@ -303,14 +392,58 @@ namespace PzreWorkshopBridge
             }
         }
 
+        private static readonly Regex PlayerSkin = new Regex(@"\ABody/(?:MaleBody0[1-5]a?|FemaleBody0[1-5])\z",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static IEnumerable<XmlElement> SharedSkinNodes(XmlElement clothing)
+        {
+            return clothing.ChildNodes.OfType<XmlElement>().Where(node =>
+                (node.Name == "textureChoices" || node.Name == "m_BaseTextures") &&
+                PlayerSkin.IsMatch(node.InnerText.Trim().Replace('\\', '/')));
+        }
+
+        private static int StageSharedSkins(string media, IEnumerable<string> files)
+        {
+            // The baker emits each player skin unconditionally. A garment reusing
+            // a skin would move the identical output twice, aborting the entire bake.
+            var copied = new HashSet<string>(Paths);
+            foreach (string relative in files)
+            {
+                string staged = Path.Combine(media, relative);
+                var doc = LoadXml(staged, "clothingItem");
+                bool changed = false;
+                foreach (var node in SharedSkinNodes(doc.DocumentElement).ToArray())
+                {
+                    string name = Path.GetFileName(node.InnerText.Trim().Replace('/', '\\'));
+                    string alias = "PzreClothingSkins/" + name;
+                    string target = Path.Combine(media, "textures", alias + ".png");
+                    if (copied.Add(name))
+                    {
+                        if (File.Exists(target))
+                            throw new InvalidDataException("A clothing texture already uses the staged name " + alias + ".");
+                        CraftingBake.Copy(Path.Combine(media, "textures", "Body", name + ".png"), target);
+                    }
+                    node.InnerText = alias;
+                    changed = true;
+                }
+                if (!changed) continue;
+                var declaration = doc.FirstChild as XmlDeclaration;
+                if (declaration != null) declaration.Encoding = "utf-8";
+                File.WriteAllText(staged, doc.OuterXml, Utf8);
+            }
+            return copied.Count;
+        }
+
         private static void AddClothingGuids(XmlDocument guids, IEnumerable<KeyValuePair<string, string>> selected,
-            HashSet<string> referencedModels)
+            HashSet<string> referencedModels, HashSet<string> sharedSkins)
         {
             var existing = new HashSet<string>(guids.DocumentElement.ChildNodes.OfType<XmlElement>()
                 .Select(node => Field(node, "guid")), Paths);
             foreach (var entry in selected.Where(IsClothingItem).Reverse())
             {
                 var clothing = LoadXml(entry.Value, "clothingItem").DocumentElement;
+                if (SharedSkinNodes(clothing).Any())
+                    sharedSkins.Add(entry.Key.Substring(Media.Length));
                 foreach (string field in new[] { "m_MaleModel", "m_FemaleModel" })
                 {
                     string model = Field(clothing, field).Replace('/', '\\').TrimStart('\\');
@@ -397,13 +530,16 @@ namespace PzreWorkshopBridge
         }
 
         private static string Fingerprint(IEnumerable<KeyValuePair<string, string>> files, string outfits,
-            string guids, Dictionary<string, string> aliases)
+            string guids, Dictionary<string, string> aliases, bool adaptTextures)
         {
             using (var sha = SHA256.Create())
             using (var values = new MemoryStream())
             using (var writer = new BinaryWriter(values, Utf8, true))
             {
-                writer.Write("wardrobe-v5"); // v5: every mod model through ModelTranslate (FBX, binary and commented .X)
+                writer.Write("wardrobe-v5");
+                // Keep v5 caches for selections without these texture conversions.
+                if (adaptTextures)
+                    writer.Write("wardrobe-textures-v1");
                 writer.Write(outfits);
                 writer.Write(guids);
                 foreach (var file in files.OrderBy(entry => entry.Key, Paths))
@@ -432,10 +568,52 @@ namespace PzreWorkshopBridge
                     yield return file.Substring(output.Length + 1);
         }
 
-        private static string[] ProfileRows(string key, IEnumerable<string> files)
+        // body_load reads BODY_TEX synchronously into a 4 MiB arena with four
+        // bytes already used. Keep the full bake intact, including on cache hits.
+        private static string StartupBody(string cache, string file)
         {
-            return files.Select(file => file.Replace('\\', '/'))
-                .Select(file => "asset\tdata/" + file + "\tworkshop-bridge/runtime/baked/" + key + "/" + file).ToArray();
+            const string small = "startup-body-v1.png";
+            string output = Path.Combine(cache, small);
+            if (File.Exists(ForkInstall.FileSystemPath(output))) return small;
+            try
+            {
+                using (var source = new Bitmap(ForkInstall.FileSystemPath(Path.Combine(cache, file))))
+                {
+                    int width = source.Width, height = source.Height;
+                    if ((long)width * height * 4 < 4194304) return file;
+                    do
+                    {
+                        width = Math.Max(1, width / 2);
+                        height = Math.Max(1, height / 2);
+                    } while ((long)width * height * 4 >= 4194304);
+                    using (var target = new Bitmap(width, height, PixelFormat.Format32bppArgb))
+                    {
+                        ResizeImage(source, target);
+                        ForkInstall.WriteAtomic(output, stream => target.Save(stream, ImageFormat.Png));
+                    }
+                }
+                return small;
+            }
+            catch (Exception error)
+            {
+                if (!(error is ArgumentException || error is OutOfMemoryException ||
+                    error is System.Runtime.InteropServices.ExternalException)) throw;
+                throw new InvalidDataException("Unable to prepare the startup body texture.", error);
+            }
+        }
+
+        private static string[] ProfileRows(string cache, string key, IEnumerable<string> files, ref string message)
+        {
+            var rows = new List<string>();
+            foreach (string entry in files)
+            {
+                string file = entry.Replace('\\', '/');
+                string source = Paths.Equals(file, "textures/zombie/clothes/Body_MaleBody02a.png")
+                    ? StartupBody(cache, file) : file;
+                if (source != file) message += " Resized a cached skin to fit the startup texture buffer.";
+                rows.Add("asset\tdata/" + file + "\tworkshop-bridge/runtime/baked/" + key + "/" + source);
+            }
+            return rows.ToArray();
         }
     }
 }
