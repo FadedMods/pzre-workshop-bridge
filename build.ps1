@@ -65,7 +65,8 @@ $FjlAgentJar = (Resolve-Path -LiteralPath $FjlAgentJar).ProviderPath
 $native = Join-Path $PSScriptRoot 'native'
 $nativeBuild = Join-Path $PSScriptRoot '.work\native-build'
 $nativeRuntime = Join-Path $nativeBuild 'Release\PzreWorkshopRuntime.dll'
-$classes = Join-Path $PSScriptRoot '.work\java-bridge-classes'
+# Keep removed Java classes out of incremental packages.
+$classes = Join-Path $PSScriptRoot ('.work\java-bridge-classes-' + [guid]::NewGuid().ToString('N'))
 $bridgeJar = Join-Path $PSScriptRoot '.work\bridge.jar'
 $animationClasses = Join-Path $PSScriptRoot '.work\animation-import-classes'
 $animationJar = Join-Path $PSScriptRoot '.work\animation-import.jar'

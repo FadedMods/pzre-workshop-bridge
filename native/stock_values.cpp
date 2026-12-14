@@ -18,6 +18,28 @@ function table.newarray(...)
     return {...}
 end
 function table.isempty(value) return next(value) == nil end
+
+-- StockTranslations and the fork's UI font catalog currently load EN only.
+-- All callers see the same Language object for the active and default locale.
+do
+    local language = {}
+    function language:name() return "EN" end
+    function language:text() return "English" end
+    function language:base() return nil end
+    function language:isAzerty() return false end
+    language.toString = language.name
+    setmetatable(language, {__tostring=language.name})
+    Translator = {}
+    function Translator.getLanguage() return language end
+    Translator.getDefaultLanguage = Translator.getLanguage
+    function Translator.getAvailableLanguage()
+        local list = ArrayList.new()
+        list:add(language)
+        return list
+    end
+    function Translator.getText(...) return getText(...) end
+    function Translator.getTextOrNull(...) return getTextOrNull(...) end
+end
 function table.wipe(value)
     for key in next, value do rawset(value, key, nil) end
 end

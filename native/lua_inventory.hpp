@@ -216,6 +216,7 @@ private:
     static int listQuery(lua_State* l);
     static int itemHasTag(lua_State* l);
     static int itemProperty(lua_State* l);
+    static int itemUses(lua_State* l);
     static int itemHotbarProperty(lua_State* l);
     static int itemJobProperty(lua_State* l);
     static int itemWorldRotation(lua_State* l);

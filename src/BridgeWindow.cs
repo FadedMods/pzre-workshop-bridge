@@ -45,6 +45,13 @@ namespace PzreWorkshopBridge
         private readonly BridgeButton load = new BridgeButton("Load mods", false) { Width = 118 };
         private readonly BridgeButton refresh = new BridgeButton("Refresh", false);
         private readonly BridgeButton restore = new BridgeButton("Restore", false);
+        private readonly BridgeButton sort = new BridgeButton("Auto-sort", false) { Width = 110 };
+        private readonly Label dependencies = new Label {
+            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, ForeColor = Paper
+        };
+        private Catalog catalog;
+        private readonly Dictionary<string, DataGridViewRow> modRows = new Dictionary<string, DataGridViewRow>(StringComparer.Ordinal);
+        private bool updating;
         private readonly BridgeButton browse = new BridgeButton("Browse", false) { Width = 96 };
         private readonly PictureBox mark = new PictureBox { Size = new Size(64, 64), Location = new Point(18, 11), SizeMode = PictureBoxSizeMode.Zoom };
         private Timer reportTimer;
@@ -80,7 +87,8 @@ namespace PzreWorkshopBridge
             });
             var accent = new Panel { Dock = DockStyle.Top, Height = 3, BackColor = Blood };
 
-            var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(16, 14, 16, 10), BackColor = Ink };
+            var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(16, 14, 16, 10), BackColor = Ink };
+            body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -97,7 +105,7 @@ namespace PzreWorkshopBridge
             path.Controls.Add(browse, 2, 0);
             body.Controls.Add(path, 0, 0);
 
-            var actions = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 9, Margin = new Padding(0, 0, 0, 12) };
+            var actions = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 9, Margin = new Padding(0, 0, 0, 4) };
             actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -129,21 +137,36 @@ namespace PzreWorkshopBridge
             actions.Controls.Add(Wrap(version), 8, 0);
             body.Controls.Add(actions, 0, 1);
 
+            var orderBar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 6) };
+            orderBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            orderBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            orderBar.Controls.Add(dependencies, 0, 0);
+            orderBar.Controls.Add(sort, 1, 0);
+            sort.Click += (sender, args) => SortSelection();
+            tips.SetToolTip(sort, "Order checked mods by requirements and load-before/load-after rules. Load mods or Launch saves the order.");
+            body.Controls.Add(orderBar, 0, 2);
+
             StyleGrid();
             grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Use", Width = 52, SortMode = DataGridViewColumnSortMode.NotSortable });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Order", Width = 68, ReadOnly = true, ValueType = typeof(int) });
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Mod", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true });
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Compatibility", Width = 210, ReadOnly = true });
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Source", Width = 120, ReadOnly = true });
-            grid.SelectionChanged += (sender, args) => ShowDetails();
+            grid.CurrentCellChanged += (sender, args) => ShowDetails();
+            grid.CellValueChanged += (sender, args) =>
+            {
+                if (!updating && args.RowIndex >= 0 && args.ColumnIndex == 0)
+                    Toggle(grid.Rows[args.RowIndex]);
+            };
             grid.CurrentCellDirtyStateChanged += (sender, args) =>
             {
                 if (grid.IsCurrentCellDirty)
                     grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
             };
-            body.Controls.Add(grid, 0, 2);
+            body.Controls.Add(grid, 0, 3);
             var detailWrap = Wrap(details);
             detailWrap.Margin = new Padding(0, 10, 0, 0);
-            body.Controls.Add(detailWrap, 0, 3);
+            body.Controls.Add(detailWrap, 0, 4);
 
             var statusBar = new Panel { Dock = DockStyle.Bottom, Height = 32, BackColor = Color.FromArgb(28, 24, 20) };
             status.ForeColor = Paper;
@@ -273,13 +296,89 @@ namespace PzreWorkshopBridge
 
         private void ShowDetails()
         {
+            if (updating)
+                return;
             var mod = grid.CurrentRow == null ? null : grid.CurrentRow.Tag as WorkshopMod;
+            dependencies.Text = "Dependencies  " + (mod == null ? "Select a mod" : mod.Requires.Length == 0 ? "None" :
+                string.Join(", ", mod.Requires.Select(id => DescribeDependency(mod, id))));
+            tips.SetToolTip(dependencies, dependencies.Text);
             if (mod == null)
                 return;
             details.Text = mod.Id + "  Â·  " + mod.ContentVersion + "  Â·  " + mod.Detail +
                 (mod.RuntimeBlocker == null ? "" : Environment.NewLine + mod.RuntimeBlocker) +
-                (mod.Requires.Length == 0 ? "" : Environment.NewLine + "Requires " + string.Join(", ", mod.Requires)) +
+                (mod.LoadModAfter.Length == 0 ? "" : Environment.NewLine + "Load after  " + string.Join(", ", mod.LoadModAfter)) +
+                (mod.LoadModBefore.Length == 0 ? "" : Environment.NewLine + "Load before  " + string.Join(", ", mod.LoadModBefore)) +
                 Environment.NewLine + mod.Folder;
+        }
+
+        private string DescribeDependency(WorkshopMod mod, string id)
+        {
+            DataGridViewRow row;
+            if (Catalog.IsEmbedded(mod, id))
+                return id + " (built in)";
+            if (!modRows.TryGetValue(id, out row))
+                return id + " (missing)";
+            var required = (WorkshopMod)row.Tag;
+            string name = required.Name == id ? id : required.Name + " [" + id + "]";
+            return name + (row.Cells[0].ReadOnly ? " (blocked)" : Equals(row.Cells[0].Value, true) ? " (checked)" : " (available)");
+        }
+
+        private void Toggle(DataGridViewRow row)
+        {
+            var mod = row.Tag as WorkshopMod;
+            if (mod == null || catalog == null)
+                return;
+            bool enable = Equals(row.Cells[0].Value, true);
+            var requested = selectionOrder.Where(id => id != mod.Id).ToList();
+            if (enable)
+                requested.Add(mod.Id);
+            var resolved = catalog.Resolve(requested, WorkshopMod.CanTryRuntime, true);
+            var parent = enable ? null : resolved.FirstOrDefault(m => m.Requires.Contains(mod.Id) && !Catalog.IsEmbedded(m, mod.Id));
+            if (parent != null)
+            {
+                SetStatus(parent.Name + " requires " + mod.Name + ". Uncheck " + parent.Name + " first.");
+                UpdateChecks(selectionOrder);
+                return;
+            }
+            string[] order = resolved.Select(m => m.Id).ToArray();
+            string[] added = order.Except(requested).ToArray();
+            UpdateChecks(order);
+            SetStatus(order.Length + " checked." + (added.Length == 0 ? "" : " Also selected " + string.Join(", ", added) + "."));
+        }
+
+        private void UpdateChecks(string[] order)
+        {
+            updating = true;
+            try
+            {
+                selectionOrder = order;
+                var ranks = order.Select((id, i) => new { Id = id, Rank = i + 1 }).ToDictionary(x => x.Id, x => x.Rank);
+                foreach (var entry in modRows)
+                {
+                    int rank;
+                    bool use = ranks.TryGetValue(entry.Key, out rank);
+                    if (!Equals(entry.Value.Cells[0].Value, use))
+                        entry.Value.Cells[0].Value = use;
+                    entry.Value.Cells[1].Value = use ? (object)rank : null;
+                }
+                sort.Enabled = !busy && order.Length > 0;
+            }
+            finally { updating = false; }
+            ShowDetails();
+        }
+
+        private void SortSelection()
+        {
+            grid.EndEdit();
+            if (busy || catalog == null || selectionOrder.Length == 0)
+                return;
+            var conflicts = new List<string>();
+            var order = ModOrder.Sort(catalog, selectionOrder, conflicts);
+            Fill(catalog, order, selectionRoot, true);
+            SetStatus("Sorted " + order.Length + " mods. " + (conflicts.Count == 0 ?
+                "Load mods or Launch saves this order." : conflicts[0]));
+            if (conflicts.Count != 0)
+                tips.SetToolTip(status, string.Join(Environment.NewLine, conflicts));
         }
 
         private async Task PrepareSelection(bool start)
@@ -327,9 +426,7 @@ namespace PzreWorkshopBridge
         {
             if (!string.Equals(selectionRoot, root, StringComparison.OrdinalIgnoreCase))
                 return null;
-            var checkedIds = grid.Rows.Cast<DataGridViewRow>().Where(row => Equals(row.Cells[0].Value, true))
-                .Select(row => ((WorkshopMod)row.Tag).Id).ToArray();
-            return selectionOrder.Where(checkedIds.Contains).Concat(checkedIds).Distinct(StringComparer.Ordinal).ToArray();
+            return selectionOrder;
         }
 
         private void WatchReport(string root, Process game)
@@ -484,17 +581,23 @@ namespace PzreWorkshopBridge
             });
         }
 
-        private void Fill(Catalog catalog, string[] selected, string root)
+        private void Fill(Catalog catalog, string[] selected, string root, bool ordered = false)
         {
-            var checkedIds = new HashSet<string>(selected, StringComparer.Ordinal);
+            this.catalog = catalog;
+            var available = new HashSet<string>(catalog.Mods.Where(m => WorkshopMod.CanTryRuntime(m) && m.RuntimeBlocker == null).Select(m => m.Id));
+            var resolved = catalog.Resolve(selected.Where(available.Contains), WorkshopMod.CanTryRuntime, true);
+            var missing = selected.Where(id => !available.Contains(id)).ToArray();
+            updating = true;
+            modRows.Clear();
             grid.Rows.Clear();
-            foreach (var mod in catalog.Mods)
+            foreach (var mod in ordered ? resolved.Concat(catalog.Mods.Except(resolved)) : catalog.Mods)
             {
-                bool allowed = WorkshopMod.CanTryRuntime(mod) && mod.RuntimeBlocker == null;
+                bool allowed = available.Contains(mod.Id);
                 string compatibility = mod.RuntimeBlocker == null ? mod.Status : "Dependency blocked";
-                int index = grid.Rows.Add(allowed && checkedIds.Remove(mod.Id), mod.Name, compatibility,
+                int index = grid.Rows.Add(false, null, mod.Name, compatibility,
                     mod.WorkshopId ?? (mod.WorkshopDraft ? "Workshop draft" : "Local"));
                 var row = grid.Rows[index];
+                modRows.Add(mod.Id, row);
                 row.Tag = mod;
                 row.Cells[0].ReadOnly = !allowed;
                 if (!allowed)
@@ -507,10 +610,9 @@ namespace PzreWorkshopBridge
             if (grid.Rows.Count > 0)
                 grid.Rows[0].Selected = true;
             selectionRoot = root;
-            selectionOrder = selected;
-            ShowDetails();
-            if (checkedIds.Count > 0)
-                details.Text = "Selection unavailable with these scan settings. " + string.Join(", ", checkedIds);
+            UpdateChecks(resolved.Select(m => m.Id).ToArray());
+            if (missing.Length > 0)
+                details.Text = "Selection unavailable with these scan settings. " + string.Join(", ", missing);
             tips.SetToolTip(status, string.Join(Environment.NewLine, catalog.Warnings.Take(8)));
         }
 
@@ -575,6 +677,7 @@ namespace PzreWorkshopBridge
             load.Enabled = !value;
             refresh.Enabled = !value;
             restore.Enabled = !value;
+            sort.Enabled = !value && selectionOrder.Length > 0;
             browse.Enabled = !value;
             includeLocal.Enabled = !value;
             version.Enabled = !value;

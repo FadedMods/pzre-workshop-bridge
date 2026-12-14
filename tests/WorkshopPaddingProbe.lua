@@ -1,0 +1,60 @@
+-- PaddedArmor on a disposable solo profile. Focus on validation, item
+-- ownership, job progress and interruption. No comfort bonus is assumed.
+local done = false
+local function check(label, fn)
+    local ok, detail = pcall(fn)
+    print("PZRE-COVERAGE "..label.." "..(ok and "ok " or "fail ")..tostring(detail))
+end
+Events.OnTick.Add(function()
+    local p = getPlayer()
+    if done or not p or p:hasTimedActions() then return end
+    done = true
+    local inv = p:getInventory()
+    check("inventory counts", function()
+        local first = assert(inv:AddItem("Base.RippedSheets"))
+        local second = assert(inv:AddItem("Base.RippedSheets"))
+        local all = inv:getAllTypeRecurse("Base.RippedSheets")
+        assert(all:size() >= 2 and inv:getCountTypeRecurse("Base.RippedSheets") == all:size())
+        local function same(item, target) return item == target end
+        assert(inv:getCountEvalArg(same,first) == 1)
+        assert(inv:getCountTypeEvalArgRecurse("RippedSheets",same,second) == 1)
+        assert(inv:getCountEvalRecurse(function(item) return item == first or item == second end) == 2)
+        inv:Remove(first)
+        inv:Remove(second)
+        assert(inv:getCountTypeRecurse("Base.RippedSheets") == all:size()-2)
+        return "counts matched recursive lists, predicates, identity and removals"
+    end)
+    check("padding materials", function()
+        local needle = assert(inv:AddItem("Base.Needle"))
+        local thread = assert(inv:AddItem("Base.Thread"))
+        local sheet = assert(inv:AddItem("Base.RippedSheets"))
+        local garment = assert(inv:AddItem("Base.Tshirt_DefaultTEXTURE_TINT"))
+        assert(PaddedArmor.findNeedle(inv)==needle,"needle lookup")
+        assert(PaddedArmor.findThread(inv)==thread,"thread lookup")
+        assert(PaddedArmor.countMaterial(inv,"Rags")>=1,"rag count")
+        local add = PaddedArmor_AddPaddingAction:new(p,garment,"Rags")
+        assert(not add:isValid() and not add:waitToStart(),"requirements")
+        assert(add:complete() and add:complete() and add.paDone)
+        assert(inv:contains(needle) and inv:contains(thread) and inv:contains(sheet))
+        assert(not PaddedArmor.isPadded(garment))
+        inv:Remove(garment)
+        assert(not add:isValid(),"removed item was still valid")
+        return "real needle, thread and rag lookup, ineligible job consumed nothing"
+    end)
+    check("padding stop", function()
+        local item = assert(inv:AddItem("Base.Tshirt_DefaultTEXTURE_TINT"))
+        local remove = PaddedArmor_RemovePaddingAction:new(p,item)
+        assert(not remove:isValid(),"plain garment")
+        local data = item:getModData()
+        data[PaddedArmor.MODDATA_KEY] = {material="Rags", reduction=0.1, level=1}
+        assert(remove:isValid() and not remove:waitToStart(),"padded garment")
+        remove:create()
+        remove:start()
+        item:setJobDelta(0.4)
+        remove:stop()
+        assert(item:getJobDelta()==0 and inv:contains(item) and PaddedArmor.isPadded(item))
+        inv:Remove(item)
+        assert(not remove:isValid())
+        return "seeded padding retained on interruption, job progress reset and missing item rejected"
+    end)
+end)

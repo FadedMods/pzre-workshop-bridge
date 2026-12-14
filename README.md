@@ -1,38 +1,48 @@
 # PZ: RE Workshop Bridge
 
-[Download 0.35.4 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.4/PZRE-Workshop-Bridge-0.35.4.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.4) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
+[Download 0.35.5.3 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.5.3/PZRE-Workshop-Bridge-0.35.5.3.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.5.3) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
 
-This **preview** runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. Version 0.35.4 (launcher build `0.35.4.2`) adds support for `d4f04ee7b`, expands Lua compatibility and brings Project A-Life NPCs into solo worlds. Compatibility varies by mod and feature. Java support remains experimental.
+This **preview** runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. Version **0.35.5.3** shows dependencies, selects installed requirements automatically and adds an **Auto-sort** button. It also fixes the three remaining Lua errors in our 46-mod Workshop test. Compatibility varies by mod and feature. Java support remains experimental.
 
 The launcher creates a separate `pz-workshop.exe`, leaves `pz.exe` intact and prepares mod assets in a separate cache. It reads game files from your own installation. This project is unaffiliated with The Indie Stone and the PZ: RE authors.
 
 ## Install or update
 
-1. Use Windows 10 or 11 x64 with .NET Framework 4.8 and a Steam installation of Project Zomboid Build 42. This preview was tested with the 42.23.0 catalog. The launcher checks the fork executable before starting.
-2. **Back up your saves**, including the matching `.workshop` files and the `workshop-bridge` folder. Try a fresh solo world first. Keep the same mod selection when reopening it.
-3. Extract the [release ZIP](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.4/PZRE-Workshop-Bridge-0.35.4.zip) and run `PZRE-Workshop-Bridge.exe`. To update, close the game, replace the previous launcher and run the new one. The source archives on GitHub are for developers.
-4. Select the fork folder containing `pz.exe`. Choose Workshop subscriptions and local mods. **Load mods** prepares the selection, **Launch** prepares it and starts the game, and **Restore** clears it. The first bake can take several minutes.
+1. Use Windows 10 or 11 x64 with .NET Framework 4.8 and a Steam installation of Project Zomboid Build 42. We tested this preview on PZ: RE `d4f04ee7b` with the 42.23.0 catalog. The launcher checks the fork executable before starting.
+2. Close the game and launcher. **Back up your saves**, including the matching `.workshop` files and the `workshop-bridge` folder. Try a fresh solo world first. Keep the same mod selection when reopening it.
+3. Extract [PZRE-Workshop-Bridge-0.35.5.3.zip](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.5.3/PZRE-Workshop-Bridge-0.35.5.3.zip) and run `PZRE-Workshop-Bridge.exe`. To update, replace the previous launcher with the extracted executable. The source archives on GitHub are for developers.
+4. Select the fork folder containing `pz.exe`. Choose Workshop subscriptions and local mods. Review the order and dependencies below. **Load mods** saves and prepares the selection, **Launch** also starts the game, and **Restore** clears the selection. The first bake can take several minutes.
 5. Use the fork UI for the A-Life tests below. For mods supplying a replacement interface, try **Replace fork UI**.
 
-This release was tested on `d4f04ee7b`, with separate actor, inventory and movement checks on `8e26fe268`. The older profiles for `f95f254a1`, `5ac21e1a8`, `deb8f98f7`, `ef4deb575`, `de755460d` and `3813ee58b` remain available. They were not retested for this preview. New fork builds may require an updated bridge.
+The older profiles for `8e26fe268`, `f95f254a1`, `5ac21e1a8`, `deb8f98f7`, `ef4deb575`, `de755460d` and `3813ee58b` remain available. They were not retested for this preview. New fork builds may require an updated bridge.
 
 To uninstall, close the game and keep your backups. Remove the bridge copies of `pz-workshop.exe`, `pz-workshop.exe.stamp`, `PzreWorkshopRuntime.dll` and `PZRE-Workshop-Bridge.exe` from the fork folder. Preserve any settings and mod data you need before removing the bridge's `workshop-bridge` folder.
 
+## Dependencies and load order
+
+- Select a mod to see which requirements are installed, missing, blocked or built in. Checking a mod selects available requirements, including their own dependencies. The launcher leaves your Steam subscriptions unchanged.
+- Uncheck dependent mods before removing a shared requirement. Removing a mod leaves its libraries checked.
+- Click **Auto-sort** to put requirements first and apply `loadModBefore` and `loadModAfter` hints where possible. Optional mods stay off. Check the **Order** column and review any conflicting hints before saving. Sorting cannot resolve every conflict or guarantee higher FPS.
+
 ## What works in this preview
+
+**Workshop Lua** went from three failures in 0.35.4.2 to zero in 0.35.5.3 with the same 46 active mods and one standalone script. Burunduk's procedural loot changes now preserve earlier edits. The bridge repairs one affected revision of a ZevonMedievalArmory script in memory. Workshop files stay untouched.
+
+**Inventory and equipment** gained recursive searches and counts, worn-item checks, item metadata and charge handling. A half-charged battery kept its ID and remaining uses after saving and reopening a world. Tests also covered ArmorPK battery insertion and ejection, PaddedArmor material checks and cancellation, and BlanketsFade cancellation.
 
 **Project A-Life NPCs 1.5.5** was tested with PZMapGPS and ProximityAutoRead. NPCs spawned in solo play. Controlled tests verified dialogue replies, a combat hit, vehicle entry, a short scripted drive and exit on a new world and again after reopening it. The three-mod test reported zero Lua failures in both phases. A-Life can recreate an NPC with a different native body ID when loading a save.
 
 **Horse and KalyndraVale** recorded zero Lua failures in the expanded Workshop test. Horse tests covered breeds, growth stages, stamina, accessories, loot and foraging. The controller test used a simulated mount. KalyndraVale tests covered profession and outfit lookups, spell helpers, invalid items and potion cancellation.
 
-**Shared Lua support** now covers more inventory and item state, equipment slots, timed actions, traits, custom perks and XP, recipe grants, sprite properties, terrain and vehicle queries. This builds on the existing model conversion, UI and event support. The bridge runs an adapted Lua 5.4 runtime and uses Faded Java Loader for Java plugins.
+The bridge runs an adapted Lua 5.4 runtime and uses Faded Java Loader for Java plugins.
 
 ## Limits and test results
 
-- **Keep Deadflow disabled for playable saves.** Its population check fails. Echoes of Humanity also failed Java initialization in the mixed test. Viewpoint 0.1.7 targets 42.22 and needs a missing ZombieBuddy API.
+- **Keep Deadflow disabled for playable saves.** Its population check fails. Viewpoint 0.1.7 targets 42.22 and needs a missing ZombieBuddy API.
+- A separate 61-mod local test still logged four Lua failures involving Faded Feastcraft, Deadflow, the stock options screen and Water Expanded. Four Java failures were recorded separately.
 - Autonomous traffic, unscripted NPC encounters, chat input, seated saves, multiplayer and long-term stability still need testing. Horse spawning, rendering, riding and animal saves remain unverified. KalyndraVale still needs a successful potion use and a complete campaign test.
-- A repeated 46-mod Workshop selection plus one standalone script fell from **69 Lua failure rows to 3** compared with 0.35.3. Two Burunduk loot table replacements and one ZevonMedievalArmory script failed. A separate 61-mod test still logged four errors involving Faded Feastcraft, Deadflow, the stock options screen and Water Expanded.
 - Some UI callbacks fail, and some game API calls return fallback values. A successful load does not prove a feature works. Nearby damage events can still be ambiguous during a player attack. Native crafting and character creation remain partial.
-- Large or mixed selections can be slow. With detailed tracing enabled on the test machine, the three-mod A-Life profile averaged about 47 FPS during creation and 57 FPS after reload, compared with 20 and 23 FPS for the ten-mod profile. Those are post-warmup diagnostic samples. The ten-mod selection also had mod errors. Normal gameplay performance will vary.
+- With tracing enabled, the three-mod A-Life test averaged 57 FPS in a new world and 58 FPS after reload. These are post-warmup samples from one run per phase on one machine. Performance varies with the mod selection and hardware.
 
 ## Diagnostics
 
@@ -63,7 +73,7 @@ The build requires the following tools and local files.
 
 The build finds `projectzomboid.jar` in your Steam libraries, or takes `-StockGameJar`. For command-line options, run the launcher with `--help`.
 
-Run `python tests/lua_coverage.py` to check the trace importer and performance reports. Use the Lua boot and world runners only on disposable copies with prepared test profiles. Run one game process at a time.
+Run `.\tests\launcher_order.ps1` to check dependency selection and sorting. Run `python tests/lua_coverage.py` to check the trace importer and performance reports. Use the Lua boot and world runners only on disposable copies with prepared test profiles. Run one game process at a time.
 
 ## Third-party software
 

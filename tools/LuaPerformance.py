@@ -141,6 +141,20 @@ def run_measured(args, log, *, timeout, **options):
     return subprocess.CompletedProcess(args, process.returncode)
 
 
+def callback_labels(text):
+    """Leave raw traces on the test machine. Keep event, source leaf and timings in exports."""
+    result = []
+    for part in text.split(" | "):
+        event, space, rest = part.partition(" ")
+        source, sep, timing = rest.partition(" calls=")
+        if space and sep and ("/" in source or "\\" in source):
+            source = source.replace("\\", "/")
+            leaf = source.rsplit("/", 1)[-1]
+            part = event + space + leaf + sep + timing
+        result.append(part)
+    return " | ".join(result)
+
+
 def summarize(root):
     for log in sorted(root.glob("*/*.log")):
         if log.stem not in ("boot", "create", "reopen"):
@@ -148,6 +162,9 @@ def summarize(root):
         record = log.with_suffix(".perf.json")
         text = log.read_text(encoding="utf-8-sig", errors="replace")
         data = json.loads(record.read_text(encoding="utf-8")) if record.exists() else engine_metrics(text)
+        for window in data.get("frame_windows", []):
+            if window.get("top_lua_callbacks"):
+                window["top_lua_callbacks"] = callback_labels(window["top_lua_callbacks"])
         checks = list(probe_results(text))
         if checks:
             data["checks_passed"] = sum(status=="ok" for _,status,_ in checks)

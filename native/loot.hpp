@@ -2,6 +2,7 @@
 
 #include "runtime.hpp"
 #include <deque>
+#include <map>
 #include <unordered_set>
 
 struct lua_State;
@@ -94,6 +95,11 @@ private:
         std::vector<std::pair<float*, float>>& edits, std::string& problem);
     static bool alignPoolForReload(Pool& rebuilt, const Pool& installed, const ItemEdits& items);
     std::string makeRows(const List& list, const ItemEdits& items) const;
+    using Routes = std::map<std::pair<std::string, std::string>, std::vector<std::string>>;
+    bool readRoutes(lua_State* l, int table, Routes& pending, std::string& problem) const;
+    bool overlayPools(lua_State* l, int table, size_t groupIndex, std::string& problem);
+    std::string routeRows(std::string_view rows) const;
+    Routes routes;
 
     std::string source;
     std::string_view newline;

@@ -28,6 +28,8 @@ namespace PzreWorkshopBridge
         public string VersionMin { get; set; }
         public string VersionMax { get; set; }
         public string[] Requires { get; set; }
+        public string[] LoadModAfter { get; set; }
+        public string[] LoadModBefore { get; set; }
         public string[] JavaLoaders { get; set; }
         public string[] JavaArchives { get; set; }
         public string[] BridgeJavaArchives { get; set; }
@@ -301,8 +303,9 @@ namespace PzreWorkshopBridge
                 ContentVersion = branchMatch == null ? "common" : branchMatch.Name,
                 VersionMin = Field(fields, "versionMin"),
                 VersionMax = Field(fields, "versionMax"),
-                Requires = Field(fields, "require").Split(',').Select(value => value.Replace("\\", "").Trim())
-                    .Where(value => value.Length > 0).Distinct(StringComparer.Ordinal).ToArray(),
+                Requires = ModIds(fields, "require"),
+                LoadModAfter = ModIds(fields, "loadModAfter"),
+                LoadModBefore = ModIds(fields, "loadModBefore"),
                 JavaLoaders = new string[0],
                 JavaArchives = new string[0],
                 BridgeJavaArchives = new string[0],
@@ -588,7 +591,14 @@ namespace PzreWorkshopBridge
                 int separator = line.IndexOf('=');
                 if (separator < 1)
                     continue;
-                fields[line.Substring(0, separator).Trim()] = line.Substring(separator + 1).Trim();
+                string key = line.Substring(0, separator).Trim();
+                string value = line.Substring(separator + 1).Trim();
+                string previous;
+                if ((key.Equals("loadModBefore", StringComparison.OrdinalIgnoreCase) ||
+                     key.Equals("loadModAfter", StringComparison.OrdinalIgnoreCase) ||
+                     key.Equals("require", StringComparison.OrdinalIgnoreCase)) && fields.TryGetValue(key, out previous))
+                    value = previous + "," + value;
+                fields[key] = value;
             }
             return fields;
         }
@@ -597,6 +607,12 @@ namespace PzreWorkshopBridge
         {
             string value;
             return fields.TryGetValue(key, out value) ? value : "";
+        }
+
+        private static string[] ModIds(Dictionary<string, string> fields, string key)
+        {
+            return Field(fields, key).Split(',', ';').Select(value => value.Trim().TrimStart('\\').Trim())
+                .Where(value => value.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
         }
 
         private static Version ParseBuild(string value, int defaultPatch = 0)
@@ -633,6 +649,12 @@ namespace PzreWorkshopBridge
             return resolved;
         }
 
+        internal static bool IsEmbedded(WorkshopMod mod, string dependency)
+        {
+            return mod.Status == "Legacy Java candidate" && (IsJavaProviderId(dependency) ||
+                (mod.FjlJavaArchives.Length > 0 && dependency.Equals("FadedJavaLoaderBridge", StringComparison.OrdinalIgnoreCase)));
+        }
+
         private static void Visit(string id, ILookup<string, WorkshopMod> mods, HashSet<string> active,
             HashSet<string> complete, List<WorkshopMod> resolved, string requiredBy, Func<WorkshopMod, bool> compatible,
             bool embeddedJavaProviders)
@@ -650,10 +672,7 @@ namespace PzreWorkshopBridge
                 throw new InvalidOperationException(mod.Name + " — " + mod.Status + ". " + mod.Detail);
             foreach (string dependency in mod.Requires)
             {
-                bool embeddedFjlBridge = mod.FjlJavaArchives.Length > 0 &&
-                    dependency.Equals("FadedJavaLoaderBridge", StringComparison.OrdinalIgnoreCase);
-                if (embeddedJavaProviders && mod.Status == "Legacy Java candidate" &&
-                    (IsJavaProviderId(dependency) || embeddedFjlBridge))
+                if (embeddedJavaProviders && IsEmbedded(mod, dependency))
                     continue;
                 Visit(dependency, mods, active, complete, resolved, mod.Name, compatible, embeddedJavaProviders);
             }

@@ -134,6 +134,12 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(sample["worst_window_p95_ms"],5000)
         self.assertFalse(performance.after_warmup(rows[:2]))
 
+    def test_performance_export_uses_source_leaf(self):
+        raw = r"OnTick E:\Private Folder\mods\Example Foo\Main.lua calls=7 total_ms=1.4 | OnLoad /home/me/test.lua calls=1 max_ms=2"
+        self.assertEqual(performance.callback_labels(raw),
+                         "OnTick Main.lua calls=7 total_ms=1.4 | OnLoad test.lua calls=1 max_ms=2")
+        self.assertEqual(performance.callback_labels("OnTick"), "OnTick")
+
     def test_frame_windows_ignore_stale_pid_and_other_sessions(self):
         with TemporaryDirectory() as root:
             path=Path(root)/"frame-timing.tsv"

@@ -813,6 +813,116 @@ bool LootEdits::prepareLiveEdits(const List& list, const Distribution& current, 
     return false;
 }
 
+// Some maps publish their own room table as SuburbsDistributions after inserting
+// it into Distributions. Translate the procedural routes without unbinding any
+// existing room, direct pool or references retained by other mods.
+bool LootEdits::readRoutes(lua_State* l, int table, Routes& pending, std::string& problem) const
+{
+    table = lua_absindex(l, table);
+    problem = "expected a room table with procedural containers";
+    lua_pushnil(l);
+    while (lua_next(l, table)) {
+        const auto room = stringValue(l, -2);
+        if (!itemName(room) || !lua_istable(l, -1))
+            return false;
+        lua_pushnil(l);
+        while (lua_next(l, -2)) {
+            const auto container = stringValue(l, -2);
+            if (!itemName(container) || !lua_istable(l, -1))
+                return false;
+            rawField(l, -1, "procedural");
+            if (!lua_isboolean(l, -1) || !lua_toboolean(l, -1))
+                return false;
+            lua_pop(l, 1);
+            rawField(l, -1, "procList");
+            if (!lua_istable(l, -1) || lua_rawlen(l, -1) == 0)
+                return false;
+            auto& entries = pending[{std::string(room), std::string(container)}];
+            const size_t count = lua_rawlen(l, -1);
+            for (size_t i = 1; i <= count; ++i) {
+                lua_rawgeti(l, -1, static_cast<lua_Integer>(i));
+                if (!lua_istable(l, -1))
+                    return false;
+                rawField(l, -1, "name");
+                const auto name = stringValue(l, -1);
+                if (!itemName(name))
+                    return false;
+                std::string entry = "P\t" + std::string(name);
+                lua_pop(l, 1);
+                int minimum = 0;
+                for (const auto key : {"min", "max", "weightChance"}) {
+                    rawField(l, -1, key);
+                    int valid = 0;
+                    const auto value = lua_tointegerx(l, -1, &valid);
+                    const bool missing = lua_isnil(l, -1);
+                    lua_pop(l, 1);
+                    if (!missing && (!valid || value < 0 || value > 2147483647))
+                        return false;
+                    const int number = missing ? (key[0] == 'm' && key[1] == 'a' ? 99 : 0) : static_cast<int>(value);
+                    if (std::string_view(key) == "min")
+                        minimum = number;
+                    if (std::string_view(key) == "max" && number < minimum)
+                        return false;
+                    entry += "\t" + std::to_string(number);
+                }
+                for (const auto key : {"forceForTiles", "forceForItems", "forceForZones", "forceForRooms"}) {
+                    rawField(l, -1, key);
+                    const auto value = stringValue(l, -1);
+                    if ((!lua_isnil(l, -1) && lua_type(l, -1) != LUA_TSTRING) ||
+                        value.find_first_of("\t\r\n\0", 0, 4) != std::string_view::npos)
+                        return false;
+                    entry += '\t';
+                    entry.append(value.empty() ? std::string_view("-") : value);
+                    lua_pop(l, 1);
+                }
+                entries.push_back(std::move(entry));
+                lua_pop(l, 1);
+            }
+            lua_pop(l, 2);
+        }
+        lua_pop(l, 1);
+    }
+    if (pending.empty())
+        return false;
+    problem.clear();
+    return true;
+}
+
+bool LootEdits::overlayPools(lua_State* l, int table, size_t groupIndex, std::string& problem)
+{
+    table = lua_absindex(l, table);
+    const auto& owner = groups[groupIndex];
+    lua_rawgeti(l, LUA_REGISTRYINDEX, owner.table.reference);
+    const int target = lua_absindex(l, -1);
+    bool any = false;
+    lua_pushnil(l);
+    while (lua_next(l, table)) {
+        const auto field = stringValue(l, -2);
+        if (!itemName(field) || !lua_istable(l, -1))
+            return false;
+        rawField(l, -1, "rolls");
+        if (lua_type(l, -1) != LUA_TNUMBER)
+            return false;
+        lua_pop(l, 1);
+        rawField(l, target, field);
+        if (!lua_isnil(l, -1) && !lua_rawequal(l, -1, -2)) {
+            // During world registration the already installed appended pools
+            // are exposed again. Never overwrite an unrelated earlier pool.
+            if (previousDistributions.empty() || std::none_of(lists.begin(), lists.end(), [&](const List& list) {
+                return list.appended && list.group == static_cast<int>(groupIndex) && list.field == field;
+            })) {
+                problem = "replacement would overwrite " + std::string(field);
+                return false;
+            }
+        }
+        lua_pop(l, 1);
+        setField(l, target, field);
+        any = true;
+    }
+    lua_pop(l, 1);
+    return any;
+}
+
 bool LootEdits::capture(lua_State* l, const ItemEdits& items, bool startup)
 {
     struct Change {
@@ -823,12 +933,30 @@ bool LootEdits::capture(lua_State* l, const ItemEdits& items, bool startup)
     };
     const int top = lua_gettop(l);
     std::string problem;
+    Routes pending;
+    const size_t oldSize = lists.size();
+    bool insertedRooms = false;
     auto fail = [&](std::string_view name, bool zombie = false) {
         lua_settop(l, top);
         failure = zombie ? "Invalid or unsupported zombie loot edit in " : "Invalid or unsupported loot edit in ";
         failure.append(name);
         if (!problem.empty())
             failure.append(". ").append(problem);
+        // Do not expose an earlier adopted pool from the same failed script.
+        while (lists.size() > oldSize) {
+            const auto& added = lists.back();
+            groups[added.group].fields.erase(added.field);
+            lists.pop_back();
+        }
+        if (insertedRooms) {
+            lua_getglobal(l, "Distributions");
+            const auto length = static_cast<lua_Integer>(lua_rawlen(l, -1));
+            for (lua_Integer i = 1; i <= length; ++i) {
+                lua_rawgeti(l, -1, i + 1);
+                lua_rawseti(l, -2, i);
+            }
+            lua_pop(l, 1);
+        }
         return false;
     };
     for (size_t groupIndex = 0; groupIndex < groups.size(); ++groupIndex) {
@@ -838,8 +966,38 @@ bool LootEdits::capture(lua_State* l, const ItemEdits& items, bool startup)
         else
             lua_rawgeti(l, LUA_REGISTRYINDEX, groups[group.parent].table.reference);
         rawField(l, -1, group.name);
-        if (lua_topointer(l, -1) != group.table.identity)
-            return fail(group.name);
+        if (lua_topointer(l, -1) != group.table.identity) {
+            if (!startup || !lua_istable(l, -1))
+                return fail(group.name);
+            const int replacement = lua_absindex(l, -1);
+            if (group.parent < 0 && group.name == "SuburbsDistributions") {
+                lua_getglobal(l, "Distributions");
+                if (!lua_istable(l, -1))
+                    return fail(group.name);
+                lua_rawgeti(l, -1, 1);
+                insertedRooms = lua_rawequal(l, -1, replacement) != 0;
+                lua_pop(l, 2);
+                if (!insertedRooms || !readRoutes(l, replacement, pending, problem))
+                    return fail(group.name);
+            } else if (group.parent < 0 && group.name == "ProceduralDistributions") {
+                rawField(l, replacement, "list");
+                const auto child = std::find_if(groups.begin(), groups.end(), [&](const Group& candidate) {
+                    return candidate.parent == static_cast<int>(groupIndex) && candidate.name == "list";
+                });
+                if (!lua_istable(l, -1) || child == groups.end() ||
+                    !overlayPools(l, -1, static_cast<size_t>(child - groups.begin()), problem))
+                    return fail(group.name);
+                lua_pop(l, 1);
+            } else if (group.name == "list" && group.parent >= 0 && groups[group.parent].name == "ProceduralDistributions") {
+                if (!overlayPools(l, replacement, groupIndex, problem))
+                    return fail(group.name);
+            } else
+                return fail(group.name);
+            lua_pop(l, 1);
+            lua_rawgeti(l, LUA_REGISTRYINDEX, group.table.reference);
+            lua_pushvalue(l, -1);
+            setField(l, -3, group.name);
+        }
         lua_pushnil(l);
         while (lua_next(l, -2)) {
             // Stock keeps VehicleDistributions[1] as the script-name index beside the named pools.
@@ -964,6 +1122,12 @@ bool LootEdits::capture(lua_State* l, const ItemEdits& items, bool startup)
         *weight = value;
     if (!liveEdits.empty())
         log("Updated native loot rolls and weights in the running world");
+    for (const auto& [key, rows] : pending) {
+        auto& target = routes[key];
+        for (const auto& row : rows)
+            if (std::find(target.begin(), target.end(), row) == target.end())
+                target.push_back(row);
+    }
     return true;
 }
 
@@ -1058,6 +1222,78 @@ std::string LootEdits::makeRows(const List& list, const ItemEdits& items) const
     return out.str();
 }
 
+std::string LootEdits::routeRows(std::string_view rows) const
+{
+    // Pools and rooms can be supplied by different files, in either order.
+    // Resolve names only after every startup transaction has completed.
+    std::unordered_set<std::string_view> pools;
+    for (const auto& list : lists)
+        pools.insert(list.key);
+    Routes pending;
+    size_t count = 0;
+    for (const auto& [key, entries] : routes) {
+        for (const auto& entry : entries) {
+            std::string_view row(entry);
+            nextColumn(row);
+            if (!pools.count(nextColumn(row))) {
+                log("Skipped room route with no corresponding loot pool", entry.c_str());
+                noteLoad("loot", "room distribution", false, entry.c_str());
+                continue;
+            }
+            pending[key].push_back(entry);
+            ++count;
+        }
+    }
+    std::string out;
+    out.reserve(rows.size() + count * 96);
+    auto line = [&](std::string_view text) {
+        out.append(text);
+        out.append(newline);
+    };
+    auto write = [&](Routes::iterator it, std::string_view direct) {
+        line("C\t" + it->first.second + "\tproc");
+        // Keep an existing direct distribution in the procedural selection.
+        if (!direct.empty())
+            line("P\t" + std::string(direct) + "\t0\t99\t100\t-\t-\t-\t-");
+        for (const auto& entry : it->second)
+            line(entry);
+        pending.erase(it);
+    };
+    std::string room;
+    auto finishRoom = [&]() {
+        auto it = pending.lower_bound({room, ""});
+        while (it != pending.end() && it->first.first == room)
+            write(it++, {});
+        room.clear();
+    };
+    for (size_t cursor = 0; cursor < rows.size();) {
+        const auto original = nextLine(rows, cursor);
+        auto row = original;
+        const auto type = nextColumn(row);
+        if (!room.empty() && type != "C" && type != "P")
+            finishRoom();
+        if (type == "R")
+            room = nextColumn(row);
+        if (type == "C") {
+            const auto it = pending.find({room, std::string(nextColumn(row))});
+            if (it != pending.end()) {
+                const auto kind = nextColumn(row);
+                write(it, kind == "list" ? nextColumn(row) : std::string_view());
+                continue;
+            }
+        }
+        line(original);
+    }
+    finishRoom();
+    while (!pending.empty()) {
+        room = pending.begin()->first.first;
+        line("R\t" + room);
+        finishRoom();
+    }
+    log("Merged native procedural loot routes", std::to_string(count).c_str());
+    return out;
+}
+
 std::optional<std::string> LootEdits::render(const ItemEdits& items) const
 {
     std::optional<std::string> result;
@@ -1076,6 +1312,8 @@ std::optional<std::string> LootEdits::render(const ItemEdits& items) const
             result = source;
         result->replace(i->begin, i->end - i->begin, makeRows(*i, items));
     }
+    if (!routes.empty())
+        return routeRows(result ? *result : source);
     return result;
 }
 }

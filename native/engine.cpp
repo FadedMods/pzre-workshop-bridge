@@ -1475,11 +1475,12 @@ void ItemEdits::readCatalog(const fs::path& file, const ItemTags& declared, cons
                     found->second = id;
             }
         }
-        constexpr std::pair<std::string_view, const char*> hotbarFields[] = {
+        constexpr std::pair<std::string_view, const char*> bakedFields[] = {
+            {"\tuses=", "maxuses"},
             {"\tattach=", "attachmenttype"}, {"\tattach_provides=", "attachmentsprovided"},
             {"\tattach_replace=", "attachmentreplacement"}, {"\ttwo_hand=", "twohandweapon"}
         };
-        for (const auto& [field, property] : hotbarFields) {
+        for (const auto& [field, property] : bakedFields) {
             const auto begin = line.find(field);
             if (begin == std::string::npos)
                 continue;

@@ -3611,6 +3611,19 @@ private:
             host(l).inventory.pushPlayerWorn(l);
         lua_pushcfunction(l, wornSize);
         lua_setfield(l, -2, "size");
+        method(l, "contains", [](lua_State* current) {
+            luaL_checktype(current, 1, LUA_TTABLE);
+            luaL_checkany(current, 2);
+            bool found = false;
+            const auto count = static_cast<lua_Integer>(lua_rawlen(current, 1));
+            for (lua_Integer i = 1; i <= count && !found; ++i) {
+                lua_rawgeti(current, 1, i);
+                found = lua_rawequal(current, -1, 2) != 0;
+                lua_pop(current, 1);
+            }
+            lua_pushboolean(current, found);
+            return 1;
+        });
         lua_pushcfunction(l, [](lua_State* state) {
             lua_pushboolean(state,lua_rawlen(state,1)==0);
             return 1;
@@ -7181,6 +7194,29 @@ private:
         return lua_gettop(l);
     }
 
+    // One published script computes a numeric multiplier and later indexes it as a
+    // table. Restrict this repair to that exact revision, even across line endings.
+    // Other files with the same module name exist and use different expressions.
+    static void normalizeDistributionSource(std::string& body, const std::string& key)
+    {
+        uint64_t fingerprint = 14695981039346656037ULL;
+        for (unsigned char c : body)
+            if (c != '\r')
+                fingerprint = (fingerprint ^ c) * 1099511628211ULL;
+        if (fingerprint != 0xf0cc5e13ca4f3a60ULL)
+            return;
+        auto repair = [&](std::string_view from, std::string_view to) {
+            size_t pos = 0;
+            while ((pos = body.find(from, pos)) != std::string::npos) {
+                body.replace(pos, from.size(), to);
+                pos += to.size();
+            }
+        };
+        repair("EuroArmsBoosted.Rate", "EuroArmsBoosted");
+        repair("Base.Base.", "Base.");
+        log("Applied Zevon legacy loot compatibility in memory (numeric rates and item IDs)", key.c_str());
+    }
+
     bool load(lua_State* l, const LuaSource& source, const std::string& key)
     {
         const auto already = loaded.find(key);
@@ -7200,6 +7236,8 @@ private:
         std::string body((std::istreambuf_iterator<char>(file)), {});
         if (body.compare(0, 3, "\xef\xbb\xbf") == 0)
             body.erase(0, 3);
+        if (source.module == "Items/Distributions_Antiques")
+            normalizeDistributionSource(body, key);
         const std::string label = "@" + key;
         if (loadStockLua(l, body, label.c_str()) != LUA_OK)
             return false;

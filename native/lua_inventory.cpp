@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <charconv>
 #include <cstddef>
 #include <cstring>
 #include <limits>
@@ -997,12 +998,13 @@ int capturedInventoryProperty(lua_State* l)
 }
 
 enum class ListOp { Size, Empty, Get, Contains };
-enum class Selection { All, FullType, Count, Contains, ContainsRecursive, Id, IdRecursive, First,
+enum class Selection { All, FullType, Count, Contains, ContainsRecursive, Id, IdRecursive, ContainsId, First, FirstRecursive,
     FirstTag, FirstTagRecursive, TagEval, TagEvalRecursive };
-enum CollectionFilter { FilterTag = 1, FilterType = 2, FilterPredicate = 4, IncludeBags = 8, FilterCategory = 16 };
+enum CollectionFilter { FilterTag = 1, FilterType = 2, FilterPredicate = 4, IncludeBags = 8,
+    FilterCategory = 16, CountMatches = 32, PredicateArgument = 64 };
 enum class Property { Type, Category, DisplayCategory, BodyLocation, Module, FullType, Name, Id, Weight, HotbarWeight,
     Parent, Contents, ItemType, IsItemType, Icon, IsFood, Equipped, AttachedSlot, Favorite, SetFavorite,
-    ModData, BloodClothing, CanHaveHoles, Condition, ConditionMax,
+    ModData, HasModData, BloodClothing, CanHaveHoles, Condition, ConditionMax,
     Broken, WorldItem, Unwanted, SetUnwanted, ScriptItem, DeviceData, DoubleClickRecipe, Tooltip };
 enum class HotbarProperty { Type, Provided, Replacement, Slot, SlotType, Model, TwoHanded, Weapon };
 enum class WorldProperty { Item, Square, Index, X, Y, Z, OffX, OffY, WorldX, WorldY, SquareIndex, Sprite, Container, ModData, HasModData };
@@ -1146,6 +1148,24 @@ bool nativeInventorySetSharpness(const unsigned char* image, void* context, uint
     const auto value = static_cast<uint8_t>(std::lround(std::clamp(sharpness, 0.f, 1.f) * 255.f));
     if (state[fiveAcSharpness] != value) {
         state[fiveAcSharpness] = value;
+        nativeInventoryTouch(image, context, item->owner);
+    }
+    return true;
+}
+
+// Item_State.uses is the u32 following the four floats in pz_item.odin.
+// Only drainable items have this meaning. Do not expose writes to other kinds.
+static bool setDrainableUses(const unsigned char* image, void* context, uint32_t id, uint32_t value)
+{
+    const auto item = details(image, id);
+    if (!eightELayout() || !context || !item || networkRole() != NetworkRole::Standalone ||
+        nativeItemKind(image, id) != drainableKind || !nativeInventoryWritableContainer(image, item->owner))
+        return false;
+    const auto* slot = entryAddress(image, layout().itemStates, (id & itemSlotMask) - 1, instanceStateStride, fiveAcItemUses);
+    if (!readable(slot, sizeof value, true))
+        return false;
+    if (read<uint32_t>(slot) != value) {
+        std::memcpy(const_cast<unsigned char*>(slot), &value, sizeof value);
         nativeInventoryTouch(image, context, item->owner);
     }
     return true;
@@ -1747,6 +1767,9 @@ void LuaInventory::expose(lua_State* l)
     add("contains", containerSelect, static_cast<int>(Selection::Contains));
     if (eightELayout()) {
         add("containsRecursive", containerSelect, static_cast<int>(Selection::ContainsRecursive));
+        add("containsID", containerSelect, static_cast<int>(Selection::ContainsId));
+        add("getFirstType", containerSelect, static_cast<int>(Selection::First));
+        add("getFirstTypeRecurse", containerSelect, static_cast<int>(Selection::FirstRecursive));
         add("getItemWithID", containerSelect, static_cast<int>(Selection::Id));
         add("getItemWithIDRecursiv", containerSelect, static_cast<int>(Selection::IdRecursive));
         add("getItemWithIDRecursive", containerSelect, static_cast<int>(Selection::IdRecursive));
@@ -1770,6 +1793,14 @@ void LuaInventory::expose(lua_State* l)
     add("getAllTagEvalRecurse", containerCollect, FilterTag | FilterPredicate | IncludeBags);
     add("getAllType", containerCollect, FilterType);
     add("getAllTypeRecurse", containerCollect, FilterType | IncludeBags);
+    for (const int filter : {0, int(FilterType), int(FilterTag)}) {
+        const std::string prefix = filter == FilterType ? "getCountType" : filter == FilterTag ? "getCountTag" : "getCount";
+        for (const int test : {0, int(FilterPredicate), FilterPredicate | PredicateArgument}) {
+            const auto name = prefix + (test & PredicateArgument ? "EvalArg" : test ? "Eval" : "");
+            add(name.c_str(), containerCollect, CountMatches | filter | test);
+            add((name + "Recurse").c_str(), containerCollect, CountMatches | filter | test | IncludeBags);
+        }
+    }
     add("getAllTypeEval", containerCollect, FilterType | FilterPredicate);
     add("getAllTypeEvalRecurse", containerCollect, FilterType | FilterPredicate | IncludeBags);
     add("getItemsFromCategory", containerCollect, FilterCategory);
@@ -1836,6 +1867,19 @@ void LuaInventory::expose(lua_State* l)
     lua_pop(l, 1);
 
     metatable(itemClass, "InventoryItem");
+    if (eightELayout()) {
+        const auto usesMethods = [&]() {
+            add("getCurrentUsesFloat", itemUses);
+            add("setCurrentUsesFloat", itemUses, 1);
+            add("getCurrentUses", itemUses, 2);
+            add("getMaxUses", itemUses, 3);
+            add("getUseDelta", itemUses, 4);
+        };
+        usesMethods();
+        if (luaL_getmetatable(l, "pzre.DetachedInventoryItem") == LUA_TTABLE)
+            usesMethods();
+        lua_pop(l, 1);
+    }
     add("getType", itemProperty, static_cast<int>(Property::Type));
     add("getCategory", itemProperty, static_cast<int>(Property::Category));
     add("getDisplayCategory", itemProperty, static_cast<int>(Property::DisplayCategory));
@@ -1953,6 +1997,7 @@ void LuaInventory::expose(lua_State* l)
         add("getEquippedWeight", itemProperty, static_cast<int>(Property::HotbarWeight));
     }
     add("getModData", itemProperty, static_cast<int>(Property::ModData));
+    add("hasModData", itemProperty, static_cast<int>(Property::HasModData));
     if (eightELayout()) {
         add("getBloodClothingType", itemProperty, static_cast<int>(Property::BloodClothing));
         add("getCanHaveHoles", itemProperty, static_cast<int>(Property::CanHaveHoles));
@@ -2199,7 +2244,7 @@ void LuaInventory::pushItemById(lua_State* l, uint32_t id) const
 
 void LuaInventory::newDetachedItem(lua_State* l)
 {
-    auto* value = static_cast<Handle*>(lua_newuserdatauv(l, sizeof(Handle), 4));
+    auto* value = static_cast<Handle*>(lua_newuserdatauv(l, sizeof(Handle), 5));
     *value = {};
     luaL_setmetatable(l, "pzre.DetachedInventoryItem");
 }
@@ -2219,6 +2264,10 @@ void LuaInventory::bindDetachedItem(lua_State* l, int index, uint32_t id) const
     if (eightELayout()) {
         if (lua_getiuservalue(l, index, 4) == LUA_TNUMBER)
             nativeInventorySetCondition(image, context, id, lua_tointeger(l, -1));
+        lua_pop(l, 1);
+        if (lua_getiuservalue(l, index, 5) == LUA_TNUMBER &&
+            !setDrainableUses(image, context, id, static_cast<uint32_t>(lua_tointeger(l, -1))))
+            log("Could not transfer detached drainable uses to the inventory");
         lua_pop(l, 1);
     }
     *handle = {generation, id, 0};
@@ -3293,7 +3342,7 @@ int LuaInventory::containerSelect(lua_State* l)
     const auto inventory = checked(l, containerClass, api.image, api.generation);
     const auto operation = static_cast<Selection>(lua_tointeger(l, lua_upvalueindex(2)));
     const bool contains = operation == Selection::Contains || operation == Selection::ContainsRecursive;
-    const bool byId = operation == Selection::Id || operation == Selection::IdRecursive;
+    const bool byId = operation == Selection::Id || operation == Selection::IdRecursive || operation == Selection::ContainsId;
     const auto requestedId = byId ? luaL_checkinteger(l, 2) : 0;
     if (contains && luaL_testudata(l, 2, "pzre.DetachedInventoryItem")) {
         lua_pushboolean(l, 0);
@@ -3316,8 +3365,9 @@ int LuaInventory::containerSelect(lua_State* l)
     const auto dot = requested.rfind('.');
     const bool qualified = dot != std::string_view::npos;
     const bool recurse = byTag ? operation == Selection::FirstTagRecursive || operation == Selection::TagEvalRecursive
-        : operation == Selection::ContainsRecursive || operation == Selection::IdRecursive || lua_toboolean(l, 3) != 0;
-    const bool first = byTag || byId || operation == Selection::First || contains;
+        : operation == Selection::ContainsRecursive || operation == Selection::IdRecursive ||
+          operation == Selection::FirstRecursive || lua_toboolean(l, 3) != 0;
+    const bool first = byTag || byId || operation == Selection::First || operation == Selection::FirstRecursive || contains;
     std::vector<uint32_t> matches;
     std::unordered_set<uint32_t> visited;
     const auto collect = [&](auto&& visit, uint32_t container, unsigned depth) -> bool {
@@ -3356,7 +3406,7 @@ int LuaInventory::containerSelect(lua_State* l)
     };
     if (operation != Selection::FullType || qualified)
         collect(collect, containerId(api.image, inventory.id), 0);
-    if (contains) {
+    if (contains || operation == Selection::ContainsId) {
         lua_pushboolean(l, !matches.empty());
     } else if (operation == Selection::Count) {
         lua_pushinteger(l, static_cast<lua_Integer>(matches.size()));
@@ -3396,7 +3446,14 @@ int LuaInventory::containerCollect(lua_State* l)
     const int predicate = flags & FilterPredicate ? argument++ : 0;
     if (predicate)
         luaL_checktype(l, predicate, LUA_TFUNCTION);
-    if (lua_isnoneornil(l, argument)) {
+    if (flags & PredicateArgument)
+        luaL_checkany(l, argument);
+    const bool counting = (flags & CountMatches) != 0;
+    lua_Integer count = 0;
+    if (counting) {
+        // A count needs neither a temporary Java-style list nor item wrappers
+        // unless the caller provided a predicate.
+    } else if (lua_isnoneornil(l, argument)) {
         pushArrayList(l);
     } else {
         luaL_argcheck(l, isArrayList(l, argument), argument, "expected an ArrayList result");
@@ -3411,11 +3468,17 @@ int LuaInventory::containerCollect(lua_State* l)
             return;
         if ((flags & FilterType) && !matchesItemType(api.items, item.type, filter))
             return;
+        if (counting && !predicate) {
+            ++count;
+            return;
+        }
         pushHandle(l, itemClass, api.generation, id);
         if (predicate) {
             lua_pushvalue(l, predicate);
             lua_pushvalue(l, -2);
-            lua_call(l, 1, 1);
+            if (flags & PredicateArgument)
+                lua_pushvalue(l, argument);
+            lua_call(l, flags & PredicateArgument ? 2 : 1, 1);
             const bool matches = lua_toboolean(l, -1) != 0;
             lua_pop(l, 1);
             if (!matches) {
@@ -3423,10 +3486,15 @@ int LuaInventory::containerCollect(lua_State* l)
                 return;
             }
         }
-        appendArrayList(l, result, -1);
+        if (counting)
+            ++count;
+        else
+            appendArrayList(l, result, -1);
         lua_pop(l, 1);
     };
     collectNativeItems(api.image, containerId(api.image, inventory.id), (flags & IncludeBags) != 0, visited, 0, appendMatchingItem);
+    if (counting)
+        lua_pushinteger(l, count);
     return 1;
 }
 
@@ -3713,6 +3781,62 @@ int LuaInventory::itemHasTag(lua_State* l)
     return 1;
 }
 
+int LuaInventory::itemUses(lua_State* l)
+{
+    const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(l, lua_upvalueindex(1)));
+    const auto operation = lua_tointeger(l, lua_upvalueindex(2));
+    const bool detached = luaL_testudata(l, 1, "pzre.DetachedInventoryItem") != nullptr;
+    uint32_t id = 0;
+    std::string_view type;
+    if (detached) {
+        pushItemArgument(l, 1);
+        type = luaL_checkstring(l, -1);
+        lua_pop(l, 1);
+    } else {
+        id = checked(l, itemClass, api.image, api.generation).id;
+        const auto item = details(api.image, id);
+        if (!item)
+            return luaL_error(l, "Inventory item no longer exists");
+        type = item->type;
+    }
+    const bool drainable = api.items.itemType(type) == "base:drainable";
+    uint32_t maximum = 1;
+    if (drainable) {
+        const auto text = api.items.scriptProperty(type, "maxuses");
+        const auto result = std::from_chars(text.data(), text.data() + text.size(), maximum);
+        if (result.ec != std::errc() || result.ptr != text.data() + text.size() || !maximum)
+            return luaL_error(l, "Missing baked use count for this drainable");
+    }
+    if (operation == 1) {
+        const double ratio = luaL_checknumber(l, 2);
+        if (!std::isfinite(ratio) || !drainable)
+            return luaL_error(l, "Expected a finite charge on a drainable item");
+        const auto count = static_cast<uint32_t>(std::round(std::clamp(ratio, 0.0, 1.0) * maximum));
+        if (detached) {
+            lua_pushinteger(l, count);
+            lua_setiuservalue(l, 1, 5);
+        } else if (!setDrainableUses(api.image, api.context, id, count))
+            return luaL_error(l, "Drainable item is not writable");
+        return 0;
+    }
+    uint32_t uses = maximum;
+    if (drainable && detached) {
+        if (lua_getiuservalue(l, 1, 5) == LUA_TNUMBER)
+            uses = static_cast<uint32_t>(lua_tointeger(l, -1));
+        lua_pop(l, 1);
+    } else if (drainable) {
+        const auto value = entry<uint32_t>(api.image, layout().itemStates, (id & itemSlotMask) - 1, instanceStateStride, fiveAcItemUses);
+        if (!value || nativeItemKind(api.image, id) != drainableKind)
+            return luaL_error(l, "Could not read native drainable uses");
+        uses = *value;
+    }
+    if (operation == 2 || operation == 3)
+        lua_pushinteger(l, operation == 2 ? uses : maximum);
+    else
+        lua_pushnumber(l, (operation == 4 ? 1.0 : static_cast<double>(uses)) / maximum);
+    return 1;
+}
+
 int LuaInventory::itemProperty(lua_State* l)
 {
     const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(l, lua_upvalueindex(1)));
@@ -3857,6 +3981,7 @@ int LuaInventory::itemProperty(lua_State* l)
         }
         case Property::BloodClothing: return pushBloodClothing(l, api.items, type);
         case Property::CanHaveHoles: return pushCanHaveHoles(l, api.items, type);
+        case Property::HasModData:
         case Property::ModData: {
             const auto key = inventoryItemDataKey(item.id, type);
             peekObjectModData(l, key);
@@ -3865,6 +3990,8 @@ int LuaInventory::itemProperty(lua_State* l)
                 pushObjectModData(l, key);
                 if (eightELayout()) api.items.applyModDefaults(l, type);
             }
+            if (property == Property::HasModData)
+                lua_pushboolean(l, modDataTableHasEntries(l, -1));
             break;
         }
         case Property::Unwanted:
