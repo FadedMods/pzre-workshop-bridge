@@ -699,6 +699,9 @@ namespace PzreWorkshopBridge
                     imports.Add(new ImportHook("PzreDeb8StoreZombieParts", 0x1c0d00, 0x1c00cf, 0x1c0627));
                     imports.Add(new ImportHook("PzreDeb8DressZombieLayers", 0x1ec600, 0x1ec3d1));
                     imports.Add(new ImportHook("PzreDeb8PrepareZombieDraw", 0x1c6680, 0x195ac4));
+                    imports.Add(new ImportHook("PzreBuildActorFrames", 0x1bc0a0, 0xf70e4));
+                    imports.Add(new ImportHook("PzrePrepareActorTracks", 0x1e1a80, 0x1bc321));
+                    imports.Add(new ImportHook("PzreSampleActorFrames", 0x1c5f50, 0x1c50fb));
                     imports.Add(new ImportHook("PzreDeb8WakeFakeDeadZombie", 0x1d62c0, 0x1d763b));
                     imports.Add(new ImportHook("PzreRecordModelPreviews", 0x63da0, 0x7fcdb));
                     imports.Add(new ImportHook("PzreEf4AdvanceModelPreview", 0x1559e0, 0x35d7ae));
@@ -727,6 +730,9 @@ namespace PzreWorkshopBridge
                     imports.Add(new ImportHook("PzreDeb8StoreZombieParts", 0x290610, 0x28f9df, 0x28ff37));
                     imports.Add(new ImportHook("PzreDeb8DressZombieLayers", 0x2bbf10, 0x2bbce1));
                     imports.Add(new ImportHook("PzreDeb8PrepareZombieDraw", 0x295f90, 0x72dc24));
+                    imports.Add(new ImportHook("PzreBuildActorFrames", 0x28b9b0, 0x338a04));
+                    imports.Add(new ImportHook("PzrePrepareActorTracks", 0x2b1390, 0x28bc31));
+                    imports.Add(new ImportHook("PzreSampleActorFrames", 0x295860, 0x294a0b));
                     imports.Add(new ImportHook("PzreDeb8WakeFakeDeadZombie", 0x2a5bd0, 0x2a6f4b));
                     imports.Add(new ImportHook("PzreRecordModelPreviews", 0x9f740, 0xaf92c));
                     imports.Add(new ImportHook("PzreEf4AdvanceModelPreview", 0x6c2270, 0x116aee));

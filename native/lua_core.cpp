@@ -429,7 +429,22 @@ int playerScreen(lua_State* l)
     return 1;
 }
 
-constexpr uintptr_t fiveAcWorldZoomRva = 0xf2cd60;
+struct CameraLayout {
+    uintptr_t viewport, playerFocus, playerFloor, freeFocus, freeFloor, freeCamera, pan, halfZoom, zoom;
+};
+
+// The fork uses the same camera transform for aiming and world-space labels.
+// These are the inputs to mouse-to-world on the supported executable layouts.
+const CameraLayout& cameraLayout() noexcept
+{
+    static constexpr CameraLayout fiveAc{
+        0x2fd9c00, 0xbd2b54, 0xbd2b74, 0x2ff9088, 0x2ff9090, 0x2ff9094, 0xf2cd68, 0xf46170, 0xf2cd60};
+    static constexpr CameraLayout eightE{
+        0x29447f8, 0xbe77e4, 0xbe7804, 0x2919850, 0x2919858, 0x291985c, 0x2f46a98, 0x2f5feb0, 0x2f46a90};
+    static constexpr CameraLayout d4{
+        0x2fd4ce8, 0xbe8ea4, 0xbe8ec4, 0x2fe6748, 0x2fe6750, 0x2fe6754, 0x2c65358, 0x2c7e770, 0x2c65350};
+    return fiveAcLayout() ? fiveAc : d4Layout() ? d4 : eightE;
+}
 
 template <bool X>
 int isoToScreen(lua_State* l)
@@ -439,46 +454,53 @@ int isoToScreen(lua_State* l)
     const auto y = luaL_checknumber(l, 3);
     const auto z = luaL_checknumber(l, 4);
     constexpr lua_Number offscreen = -1'000'000;
-    if (player != 0) {
-        lua_pushnumber(l, offscreen);
-        return 1;
-    }
+    double sx{}, sy{};
+    const bool valid = player == 0 && projectWorldPoint(x, y, z, sx, sy);
+    lua_pushnumber(l, valid ? (X ? sx : sy) : offscreen);
+    return 1;
+}
+}
 
-    // Invert the 5ac21e1a8 mouse-to-world projection at RVA 0x72cc60.
-    constexpr uintptr_t viewportRva = 0x2fd9c00;
-    constexpr uintptr_t playerFocusRva = 0xbd2b54;
-    constexpr uintptr_t playerFloorRva = 0xbd2b74;
-    constexpr uintptr_t freeFocusRva = 0x2ff9088;
-    constexpr uintptr_t freeFloorRva = 0x2ff9090;
-    constexpr uintptr_t freeCameraRva = 0x2ff9094;
-    constexpr uintptr_t cameraPanRva = 0xf2cd68;
-    constexpr uintptr_t halfZoomRva = 0xf46170;
+bool projectWorldPoint(double x, double y, double z, double& sx, double& sy) noexcept
+{
+    if (!fiveAcLayout() && !eightELayout())
+        return false;
+    const auto& camera = cameraLayout();
     const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
     struct Viewport { float x, y, width, height; };
     struct Point { float x, y; };
     Viewport viewport{};
-    std::memcpy(&viewport, image + viewportRva, sizeof viewport);
-    if (!(viewport.width >= 1.f && viewport.height >= 1.f)) {
-        lua_pushnumber(l, offscreen);
-        return 1;
-    }
+    std::memcpy(&viewport, image + camera.viewport, sizeof viewport);
+    if (!(viewport.width >= 1.f && viewport.height >= 1.f))
+        return false;
 
-    const bool freeCamera = image[freeCameraRva] != 0;
+    const bool freeCamera = image[camera.freeCamera] != 0;
     Point focus{}, pan{};
     float floor{}, zoom{};
-    std::memcpy(&focus, image + (freeCamera ? freeFocusRva : playerFocusRva), sizeof focus);
-    std::memcpy(&floor, image + (freeCamera ? freeFloorRva : playerFloorRva), sizeof floor);
-    std::memcpy(&pan, image + cameraPanRva, sizeof pan);
-    std::memcpy(&zoom, image + fiveAcWorldZoomRva, sizeof zoom);
-    const float scale = std::max(0.05f, zoom) / (image[halfZoomRva] ? 2.f : 1.f);
+    std::memcpy(&focus, image + (freeCamera ? camera.freeFocus : camera.playerFocus), sizeof focus);
+    std::memcpy(&floor, image + (freeCamera ? camera.freeFloor : camera.playerFloor), sizeof floor);
+    std::memcpy(&pan, image + camera.pan, sizeof pan);
+    std::memcpy(&zoom, image + camera.zoom, sizeof zoom);
+    const float scale = std::max(0.05f, zoom) / (image[camera.halfZoom] ? 2.f : 1.f);
     const auto dx = x - focus.x / 16.f;
     const auto dy = y - focus.y / 16.f;
-    const auto screen = X ? viewport.x + viewport.width / 2.f + pan.x + (dx - dy) * 32.f / scale
-                          : viewport.y + viewport.height / 2.f + pan.y + ((dx + dy) * 16.f - (z - floor) * 96.f + 28.f) / scale;
-    lua_pushnumber(l, std::isfinite(screen) ? screen : offscreen);
-    return 1;
+    // On the December builds a fixed-resolution world target can be scaled
+    // into a letterboxed viewport. Lua UI coordinates are client pixels.
+    double scaleX = 1., scaleY = 1.;
+    if (eightELayout()) {
+        struct TargetSize { int64_t width, height; } target{};
+        std::memcpy(&target, image + camera.viewport + 0x9e8, sizeof target);
+        if (target.width > 0 && target.height > 0) {
+            scaleX = viewport.width / static_cast<double>(target.width);
+            scaleY = viewport.height / static_cast<double>(target.height);
+        }
+    }
+    sx = viewport.x + viewport.width / 2. + scaleX * (pan.x + (dx - dy) * 32. / scale);
+    sy = viewport.y + viewport.height / 2. + scaleY * (pan.y + ((dx + dy) * 16. - (z - floor) * 96. + 28.) / scale);
+    return std::isfinite(sx) && std::isfinite(sy);
 }
 
+namespace {
 template <bool Width>
 int screenSize(lua_State* l)
 {
@@ -770,9 +792,9 @@ int zoom(lua_State* l)
 {
     const auto number = luaL_checkinteger(l, 2);
     float scale = 1.f;
-    if (number == 0 && fiveAcLayout()) {
+    if (number == 0 && (fiveAcLayout() || eightELayout())) {
         const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
-        std::memcpy(&scale, image + fiveAcWorldZoomRva, sizeof scale);
+        std::memcpy(&scale, image + cameraLayout().zoom, sizeof scale);
     }
     lua_pushnumber(l, std::isfinite(scale) && scale > 0.f ? scale : 1.f);
     return 1;
@@ -1084,7 +1106,7 @@ void exposeCore(lua_State* l, const std::string& stockVersion)
     lua_setglobal(l, "getPlayerScreenWidth");
     lua_pushcfunction(l, playerScreen<Metric::Height>);
     lua_setglobal(l, "getPlayerScreenHeight");
-    if (fiveAcLayout()) {
+    if (fiveAcLayout() || eightELayout()) {
         lua_pushcfunction(l, isoToScreen<true>);
         lua_setglobal(l, "isoToScreenX");
         lua_pushcfunction(l, isoToScreen<false>);

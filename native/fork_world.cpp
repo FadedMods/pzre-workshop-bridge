@@ -1,5 +1,8 @@
 #include "fork_world.hpp"
 #include "actor_status.hpp"
+#include "survivor_locomotion.hpp"
+#include "lua_mod_data.hpp"
+#include "lua.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -614,6 +617,7 @@ struct ControlledZombie {
     XY facing;
     unsigned int walking;
     ZombieMode beforeFold = ZombieMode::Unknown;
+    SurvivorMotion motion{};
 };
 std::unordered_map<uint32_t, ControlledZombie> controlledZombies;
 std::unordered_set<uint32_t> retiredZombies;
@@ -658,6 +662,58 @@ void resetWorkshopZombies() noexcept
 }
 
 bool workshopZombieControlled(uint32_t id) noexcept { return controlledZombies.count(id) != 0; }
+
+void updateSurvivorMotion(lua_State* state, float seconds)
+{
+    for (auto& [id, actor] : controlledZombies) {
+        peekObjectModData(state, "zombie:" + std::to_string(id));
+        bool human = false;
+        if (lua_istable(state, -1)) {
+            for (const char* marker : {"ProjectALifeOwned", "WorkshopHumanSurvivor"}) {
+                lua_pushstring(state, marker);
+                lua_rawget(state, -2);
+                human = lua_isboolean(state, -1) && lua_toboolean(state, -1);
+                lua_pop(state, 1);
+                if (human) break;
+            }
+        }
+        lua_pop(state, 1);
+        if (!human) {
+            actor.motion = {};
+            continue;
+        }
+        actor.motion.enabled = true;
+        actor.motion.advance(actor.position.x, actor.position.y, seconds);
+    }
+}
+
+// The native pose sampler receives the address of the render row. Resolve its
+// current owner every draw, since population folds compact these parallel arrays.
+const SurvivorMotion* survivorMotionForPose(const void* pose) noexcept
+{
+    if (controlledZombies.empty())
+        return nullptr;
+    static const auto* rows = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr)) +
+        familyPrimaryZombies.current();
+    constexpr uintptr_t poseBytes = 0x18;
+    const auto poses = read<Slice<unsigned char>>(rows + 0x2d0);
+    const auto offset = reinterpret_cast<uintptr_t>(pose) - reinterpret_cast<uintptr_t>(poses.data);
+    if (!poses.data || poses.size <= 0 || offset % poseBytes || offset / poseBytes >= static_cast<uint64_t>(poses.size))
+        return nullptr;
+    const auto row = static_cast<int64_t>(offset / poseBytes);
+    const auto ids = read<Slice<uint32_t>>(rows + zombieIdsOffset);
+    const auto modes = read<Slice<ZombieMode>>(rows + ef4ZombieStateOffset);
+    if (!ids.data || !modes.data || row >= ids.size || row >= modes.size)
+        return nullptr;
+    const auto mode = modes.data[row];
+    if (mode != ZombieMode::Idle && mode != ZombieMode::Walk && mode != ZombieMode::Toward &&
+        mode != ZombieMode::Path && mode != ZombieMode::Turn)
+        return nullptr;
+    const auto found = controlledZombies.find(ids.data[row]);
+    if (found == controlledZombies.end() || !found->second.motion.enabled)
+        return nullptr;
+    return &found->second.motion;
+}
 bool workshopZombieRetired(uint32_t id) noexcept { return retiredZombies.count(id) != 0; }
 void clearWorkshopRetirements() noexcept { retiredZombies.clear(); }
 

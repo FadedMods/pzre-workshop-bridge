@@ -1,4 +1,5 @@
 #include "runtime.hpp"
+#include "survivor_locomotion.hpp"
 #include "runtime_performance.hpp"
 #include "lua_api_profile.hpp"
 #include <windows.h>
@@ -275,6 +276,23 @@ public:
             method(l, "getForwardDirection", playerFacing<0>);
         }
         method(l, "getZ", playerZ);
+        if (fiveAcLayout() || eightELayout()) {
+            method(l, "Say", playerSay);
+            method(l, "SayShout", playerSay);
+            method(l, "SayWhisper", playerSay);
+            method(l, "isSpeaking", [](lua_State* s) {
+                checkedPlayer(s);
+                lua_pushboolean(s, host(s).speech.visible());
+                return 1;
+            });
+            method(l, "getSayLine", [](lua_State* s) {
+                checkedPlayer(s);
+                const auto& current = host(s).speech;
+                if (current.visible()) lua_pushlstring(s, current.text.data(), current.text.size());
+                else lua_pushnil(s);
+                return 1;
+            });
+        }
         method(l, "DistToSquared", playerDistanceSquared);
         method(l, "getPlayerNum", playerNumber);
         if (fiveAcLayout())
@@ -1147,6 +1165,7 @@ end
         if (entered) {
             mainMenuEntered = false;
             ++playerGeneration;
+            speech = {};
             worldTicks = 0;
         }
         LiveBindings live(*this, image, context, playing && networkRole() == NetworkRole::Standalone);
@@ -1256,8 +1275,10 @@ end
                     dispatch(PlayerStateChange, (change.previous << 8) | change.current);
                 }
             }
-            if (eightELayout() && !nativeGamePaused())
+            if (eightELayout() && !nativeGamePaused()) {
                 grid.advanceZombiePaths(state.get(), worldFrameSeconds * nativeGameSpeedMultiplier());
+                updateSurvivorMotion(state.get(), worldFrameSeconds * nativeGameSpeedMultiplier());
+            }
             if (zombieUpdates && !zombieUpdates->empty()) {
                 if (javaLua && wantsJavaZombieUpdates()) {
                     std::vector<jint> ids;
@@ -1798,6 +1819,8 @@ end
         lua_settop(l, top);
         if (previewSupported)
             publishModelPreviews(std::move(previews));
+        if (player && !player->dead && uiScene != UiScene::MainMenu && speech.visible())
+            drawPlayerSpeech(draws);
         if (draws.empty()) {
             hideModUi();
             return;
@@ -1958,6 +1981,7 @@ private:
             stopLuaPlayerSounds();
         grid.retireZombies(state.get());
         player.reset();
+        speech = {};
         recipeCallbacksReady = false;
         worldFrameSeconds = 0;
         clearCommands();
@@ -2820,6 +2844,65 @@ private:
         if (!bridge.player || generation != bridge.playerGeneration)
             luaL_error(l, "Player is no longer active in the world");
         return *bridge.player;
+    }
+
+    struct PlayerSpeech {
+        std::string text;
+        SpeechLayout layout;
+        std::chrono::steady_clock::time_point until{};
+        bool visible() const noexcept
+        {
+            return !layout.lines.empty() && std::chrono::steady_clock::now() < until;
+        }
+    };
+
+    // Single-player visual speech only. The mod's talk handler owns delivery,
+    // range, noise and replies. Do not dispatch a second chat event here.
+    static int playerSay(lua_State* l)
+    {
+        checkedPlayer(l);
+        size_t length = 0;
+        const auto* line = luaL_checklstring(l, 2, &length);
+        auto& current = host(l).speech;
+        current.text.assign(line, std::min<size_t>(length, 4096));
+        current.layout = layoutModSpeech(current.text);
+        const auto lines = static_cast<int>(current.layout.lines.size());
+        current.until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2100 + 800 * lines);
+        return 0;
+    }
+
+    void drawPlayerSpeech(std::vector<ModDraw>& draws) const
+    {
+        double x{}, y{};
+        if (!projectWorldPoint(player->x, player->y, player->z + 0.70, x, y)) return;
+        const auto size = gameWindowSize();
+        if (x < 0 || x >= size.width || y < 0 || y >= size.height) return;
+        const auto& layout = speech.layout;
+        const int width = layout.width + 24;
+        const int height = layout.lineHeight * static_cast<int>(layout.lines.size()) + 12;
+        const int left = std::clamp(static_cast<int>(std::round(x)) - width / 2, 0, std::max(0, size.width - width));
+        const int bottom = std::max(height, static_cast<int>(std::round(y)) - 8);
+        auto box = [&](int px, int py, int w, int h) {
+            ModDraw draw;
+            draw.kind = "rect";
+            draw.x = px; draw.y = py; draw.w = w; draw.h = h;
+            draw.r = 0.07f; draw.g = 0.10f; draw.b = 0.12f; draw.a = 0.90f;
+            draws.push_back(std::move(draw));
+        };
+        box(left, bottom - height, width, height);
+        for (int i = 0; i < 5; ++i)
+            box(static_cast<int>(x) - 5 + i, bottom + i, 10 - 2 * i, 1);
+        int top = bottom - height + 6;
+        for (const auto& text : layout.lines) {
+            ModDraw draw;
+            draw.kind = "text";
+            draw.text = text;
+            draw.align = "centre";
+            draw.x = left + width / 2;
+            draw.y = top;
+            draws.push_back(std::move(draw));
+            top += layout.lineHeight;
+        }
     }
 
     static int playerSoundEmitter(lua_State* l)
@@ -7325,6 +7408,7 @@ private:
     SimulationSystems simulationSystems;
     std::optional<SimulationSystems> previousSimulationSystems;
     float worldFrameSeconds = 0;
+    PlayerSpeech speech;
     void* liveGameContext = nullptr;
     LuaAnimals animals;
     LuaGlobalObjects globalObjects;

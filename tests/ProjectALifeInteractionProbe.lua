@@ -136,9 +136,23 @@ Events.OnTick.Add(function()
     print(string.format("PZRE-INTERACT near %.2f %.2f player %.2f %.2f listeners=%d",
         npc:getX(),npc:getY(),player:getX(),player:getY(),#a.Talk.listeners(player,12)))
     check("visibility", function() return npc:CanSee(player) == true end)
+    check("projection", function()
+        local x,y,z=player:getX(),player:getY(),player:getZ()
+        local sx,sy=isoToScreenX(0,x,y,z),isoToScreenY(0,x,y,z)
+        local dx=isoToScreenX(0,x+1,y,z)-sx
+        local dy=isoToScreenY(0,x+1,y,z)-sy
+        local head=isoToScreenY(0,x,y,z+0.7)
+        return sx>0 and sx<getPlayerScreenWidth(0) and sy>0 and sy<getPlayerScreenHeight(0)
+            and dx>0 and dy>0 and head<sy and isoToScreenX(0,x,y+1,z)<sx,
+            string.format("feet=%.1f,%.1f tile=%.1f,%.1f head=%.1f",sx,sy,dx,dy,head)
+    end)
     check("conversation", function()
         local message=vehicle:getModData().WorkshopDriveProbe and "How are you?" or "Hello"
-        return a.Talk.handleClientCommand("ProjectALife","talkSay",player,{text=message,loud=false})
+        local delivered=a.TalkInput.say(message,false)
+        check("player-speech",function()
+            return player:isSpeaking() and player:getSayLine()==message,player:getSayLine()
+        end)
+        return delivered
     end)
     check("boundary", function() return a.LineOfFire.hasClearBoundary(npc,player,"melee") end)
     check("strike", function()

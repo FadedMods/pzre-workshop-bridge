@@ -1605,6 +1605,54 @@ bool offerModClick(int screenX, int screenY, int phase)
     return phase != 3;
 }
 
+static HFONT modTextFont()
+{
+    static HFONT font = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    return font;
+}
+
+// Measure only when a Lua character speaks. Use the same font as the text
+// renderer, including when the line contains wide characters or no spaces.
+SpeechLayout layoutModSpeech(std::string_view text)
+{
+    SpeechLayout result;
+    if (text.empty()) return result;
+    auto wide = menuLabel(text.substr(0, 4096));
+    for (auto& ch : wide)
+        if (ch < L' ') ch = L' ';
+    HDC dc = CreateCompatibleDC(nullptr);
+    if (!dc) return result;
+    const auto previous = SelectObject(dc, modTextFont());
+    for (size_t start = 0; start < wide.size() && result.lines.size() < 8;) {
+        start = wide.find_first_not_of(L' ', start);
+        if (start == std::wstring::npos) break;
+        int count = 0;
+        SIZE size{};
+        if (!GetTextExtentExPointW(dc, wide.data() + start, static_cast<int>(wide.size() - start),
+            300, &count, nullptr, &size) || count <= 0) break;
+        size_t end = start + count;
+        if (end < wide.size()) {
+            const auto space = wide.rfind(L' ', end);
+            if (space != std::wstring::npos && space > start) end = space;
+            else if (IS_HIGH_SURROGATE(wide[end - 1])) --end;
+        }
+        if (end <= start) break;
+        count = static_cast<int>(end - start);
+        GetTextExtentPoint32W(dc, wide.data() + start, count, &size);
+        result.width = std::max(result.width, static_cast<int>(size.cx) + 2);
+        result.lineHeight = std::max(result.lineHeight, static_cast<int>(size.cy) + 2);
+        std::string line(count * 3, '\0');
+        line.resize(WideCharToMultiByte(CP_UTF8, 0, wide.data() + start, count, line.data(),
+            static_cast<int>(line.size()), nullptr, nullptr));
+        result.lines.push_back(std::move(line));
+        start = end;
+    }
+    SelectObject(dc, previous);
+    DeleteDC(dc);
+    return result;
+}
+
 bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>& commands,
     const std::vector<ModHit>& hits, bool* replacementVisible)
 {
@@ -1651,8 +1699,7 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
         if (!window)
             return false;
         if (!font)
-            font = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+            font = modTextFont();
     }
     if (!interactive)
         ensureModMouseHook();

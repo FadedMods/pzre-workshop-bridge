@@ -91,6 +91,13 @@ struct ModDraw {
 };
 
 enum class ModPointer { None, Down, Up, Move, RightDown, RightUp, Wheel, Leave, Cancel, DoubleClick };
+struct SpeechLayout {
+    std::vector<std::string> lines;
+    int width = 0;
+    int lineHeight = 0;
+};
+SpeechLayout layoutModSpeech(std::string_view text);
+
 struct ModInput {
     ModPointer kind = ModPointer::None;
     int x = 0;
