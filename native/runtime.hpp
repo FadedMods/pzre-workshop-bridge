@@ -226,11 +226,13 @@ bool f95Layout() noexcept;
 // The 8e family shares object layouts and runtime capabilities. Each image has its own RVAs.
 bool eightELayout() noexcept;
 bool d4Layout() noexcept;
+bool a56Layout() noexcept;
 
 struct FamilyRva {
     uintptr_t eightE;
     uintptr_t d4;
-    uintptr_t current() const noexcept { return d4Layout() ? d4 : eightE; }
+    uintptr_t a56;
+    uintptr_t current() const noexcept { return a56Layout() ? a56 : d4Layout() ? d4 : eightE; }
 };
 bool bridgeLayout() noexcept;
 bool townWorldLayout() noexcept;

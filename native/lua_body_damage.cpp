@@ -65,11 +65,15 @@ constexpr BodyLayout d4Body{
     familyPlayerRva.d4 + nativeBodyDamageOffset, 0x294b3e0, 0x2f3ab0, 0x396050, 0x393c60,
     0x391c90, 0x393dc0, 0x67b750, 0x6882b0, 0xdfb10, 0x685580, 0x673aa0, 0x678750
 };
+constexpr BodyLayout a56Body{
+    familyPlayerRva.a56 + nativeBodyDamageOffset, 0xf15080, 0x48c690, 0x28cff0, 0x28aaa0,
+    0x288ad0, 0x28ac00, 0x634bc0, 0x641720, 0x5967b0, 0x63e9f0, 0x62cef0, 0x631bc0
+};
 
 const BodyLayout& bodyLayout() noexcept
 {
     if (eightELayout())
-        return pzre::d4Layout() ? d4Body : eightEBody;
+        return pzre::a56Layout() ? a56Body : pzre::d4Layout() ? d4Body : eightEBody;
     if (f95Layout())
         return f95Body;
     if (fiveAcLayout())

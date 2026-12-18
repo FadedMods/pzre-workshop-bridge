@@ -66,11 +66,14 @@ constexpr PreviewAnimationLayout eightEAnimation{
 constexpr PreviewAnimationLayout d4Animation{
     0x2933f90, 0x2933fa8, 0x2933fd0, 0x6a99f0, 0x6a9a70, 0x6a9a90, 0x6b1880, 0x6aa0c0
 };
+constexpr PreviewAnimationLayout a56Animation{
+    0xefdc30, 0xefdc48, 0xefdc70, 0x102700, 0x102780, 0x1027a0, 0x10a590, 0x102dd0
+};
 
 const PreviewAnimationLayout& previewAnimationLayout() noexcept
 {
     if (eightELayout())
-        return pzre::d4Layout() ? d4Animation : eightEAnimation;
+        return pzre::a56Layout() ? a56Animation : pzre::d4Layout() ? d4Animation : eightEAnimation;
     if (f95Layout())
         return f95Animation;
     if (fiveAcLayout())

@@ -4,11 +4,13 @@
 
 This **preview** runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. Version **0.35.5.4** fixes sliding Project A-Life survivors and missing on-screen dialogue. It keeps dependency selection, Auto-sort and the previous Lua fixes. Compatibility varies by mod and feature. Java support remains experimental.
 
+> **Source update 0.35.7 (this branch, December 18):** adds the PZ: RE `a56fb6516` build and fixes several Project A-Life failures found in a full A-Life check on it. See [0.35.7 on a56fb6516](#0357-on-a56fb6516). There is no prebuilt download for 0.35.7 yet. Build it from source, or use 0.35.5.4 on `d4f04ee7b`.
+
 The launcher creates a separate `pz-workshop.exe`, leaves `pz.exe` intact and prepares mod assets in a separate cache. It reads game files from your own installation. This project is unaffiliated with The Indie Stone and the PZ: RE authors.
 
 ## Install or update
 
-1. Use Windows 10 or 11 x64 with .NET Framework 4.8 and a Steam installation of Project Zomboid Build 42. We tested this preview on PZ: RE `d4f04ee7b` with the 42.23.0 catalog. The launcher checks the fork executable before starting.
+1. Use Windows 10 or 11 x64 with .NET Framework 4.8 and a Steam installation of Project Zomboid Build 42. We tested the 0.35.5.4 download on PZ: RE `d4f04ee7b` and the 0.35.7 source on `a56fb6516`, both with the 42.23.0 catalog. The launcher checks the fork executable before starting.
 2. Close the game and launcher. **Back up your saves**, including the matching `.workshop` files and the `workshop-bridge` folder. Try a fresh solo world first. Keep the same mod selection when reopening it.
 3. Extract [PZRE-Workshop-Bridge-0.35.5.4.zip](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.5.4/PZRE-Workshop-Bridge-0.35.5.4.zip) and run `PZRE-Workshop-Bridge.exe`. To update, replace the previous launcher with the extracted executable. The source archives on GitHub are for developers.
 4. Select the fork folder containing `pz.exe`. Choose Workshop subscriptions and local mods. Review the order and dependencies below. **Load mods** saves and prepares the selection, **Launch** also starts the game, and **Restore** clears the selection. The first bake can take several minutes.
@@ -25,6 +27,39 @@ To uninstall, close the game and keep your backups. Remove the bridge copies of 
 - Click **Auto-sort** to put requirements first and apply `loadModBefore` and `loadModAfter` hints where possible. Optional mods stay off. Check the **Order** column and review any conflicting hints before saving. Sorting cannot resolve every conflict or guarantee higher FPS.
 
 ## What works in this preview
+
+### 0.35.7 on a56fb6516
+
+Tested with Project A-Life 1.5.6 on its own, on a disposable copy of PZ: RE `a56fb6516`, in new worlds near Rosewood that were saved and reopened in a second process. The Workshop files were not modified.
+
+**Fixed in 0.35.7.** These fixes apply to every mod, not only A-Life.
+
+- **Stock objects built as plain tables.** The stock API fallback now also covers objects from stock getters that the bridge builds as plain tables, such as `getGameTime()`, `getClimateManager()`, `getClimateMoon()`, `getWorld()` and `getCell()`. It also covers the bridge's own Lua classes, such as an NPC's inventory and worn items. A missing stock method there used to raise `attempt to call a nil value`.
+- **New `GameTime` methods.** `getMinutesPerDay`, `getStartTimeOfDay` and `getTrueMultiplier` read the world's settings. `getNight` reads the engine's night strength. The fork has no stock helicopter event, so `getHelicopterDay` reports it parked and `setHelicopterDay` moves it. In 0.35.6, A-Life's decision loop logged 3 runtime faults on a new world and 28 after reopening it, all from `getMinutesPerDay`. A 4-minute session with every admin action logged 95. In 0.35.7 all three runs logged none.
+- **Vehicle keys.** Vehicles get a key ID that is saved with the vehicle, and `createVehicleKey` makes a `Base.CarKey` for it. `haveThisKeyId` searches inventories, NPC inventories and key rings. The same key ID came back on the car and on the saved key after reopening. Before this, every A-Life car arrival failed: pull-ups, drive-bys and ground backup.
+- **`setmetatable` keeps errors exact.** It keeps the stock error messages and caller positions.
+
+**Verified working with A-Life on a56fb6516.** A-Life's self-check passed: 781 of 781 options, 197 factions and 2,112 profiles. Natural spawns and town welcomes worked. NPCs moved, talked, were struck and survived saving. A marked NPC came back with the same profile, health and carried item. Dialogue replies and speech bubbles appeared. An NPC boarded, drove and left a car. Through A-Life's own admin actions, these also worked:
+
+- a full raid (8 raiders, the prelude and waves);
+- ground backup, car pull-ups and drive-bys;
+- base marking and the visit director;
+- the reputation, census, picked-over, raid-voice, QA, health and blackbox tools;
+- ambient gunfire, ambience and a military convoy.
+
+A-Life's QA dump listed all 56 behaviour modules as enabled, with no errors, recoveries or callback errors and 24 active NPCs.
+
+**Performance.** These fixes cost no measurable frame time. We ran two sessions per build with call tracing off. In the new-world phase the bridge took 15.5–17.2 ms per frame on 0.35.7 and 16.9–17.6 ms on 0.35.6. After reopening it took 8.1–10.1 ms and 7.8–8.1 ms. Both builds ran at about 45–50 FPS with A-Life alone, with 3 to 6 NPCs nearby.
+
+**Still missing on a56fb6516.** These need engine-side work, not Lua fixes.
+
+- **Helicopters.** A-Life's helicopters, Black Hawk, helicopter drops and natural flights are refused. The launcher converts mod vehicles only for the older `ef4deb575` build. Raids and backup fall back to ground arrivals.
+- **Sound.** Mod and UI sounds are silent on the December builds (`8e26fe268`, `d4f04ee7b`, `a56fb6516`), including A-Life's radio, raid voices and helicopter sounds. The bridge's sound binding exists only for older builds.
+- **Custom animations.** A-Life's custom animation sets are not converted for these builds. NPCs use the engine's own movement animations, and many A-Life pose and reaction calls get the fallback's default.
+- **NPC looting.** NPCs cannot yet take world items into their inventories.
+- **Car variety.** A-Life cannot list vehicle scripts, so it uses its built-in car profiles.
+- **Untested.** Combat beyond a scripted strike (no shots were fired during the test), companions, captives, outposts, radio, phones and the ending were not reached.
+- **Hitches.** A-Life's outpost and population scans paused the game for up to 5.7 s and 2.0 s on this build.
 
 **Workshop Lua** went from three failures in 0.35.4.2 to zero in 0.35.5.3 with the same 46 active mods and one standalone script. Burunduk's procedural loot changes now preserve earlier edits. The bridge repairs one affected revision of a ZevonMedievalArmory script in memory. Workshop files stay untouched.
 

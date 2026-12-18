@@ -39,6 +39,10 @@ SandboxView readSandboxView(const unsigned char* state, const std::vector<std::f
 std::optional<SandboxValue> readNativeSandboxValue(const unsigned char* state, std::string_view name);
 std::optional<SandboxValue> readLuaSandboxValue(lua_State* l, std::string_view name, const SandboxValue& declared);
 int sandboxDayLengthMinutes(const unsigned char* state);
+// The hour a new world starts at (GameTime:getStartTimeOfDay).
+int sandboxStartHour(const unsigned char* state);
+// The native sandbox record exposeSandbox bound to this state, or null.
+const unsigned char* sandboxRecord(lua_State* l);
 void exposeSandbox(lua_State* l, const SandboxView& sandbox);
 void refreshSandboxVars(lua_State* l);
 // Mod options changed through SandboxOptions (setValue or parse) belong to the world, as

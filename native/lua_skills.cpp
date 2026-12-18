@@ -45,11 +45,12 @@ constexpr SkillDetails fiveAcSkills{0xf3fe28, 0xaaa8, 0x147f10};
 constexpr SkillDetails f95Skills{0x11a5600, 0xaab0, 0x7045e0};
 constexpr SkillDetails eightESkills{0x2f59b58, 0xaaa8, 0x713070};
 constexpr SkillDetails d4Skills{0x2c78418, 0xaaa8, 0xf5780};
+constexpr SkillDetails a56Skills{0x12424c8, 0xaaa8, 0x5ac430};
 
 const SkillDetails& skillDetails() noexcept
 {
     if (eightELayout())
-        return pzre::d4Layout() ? d4Skills : eightESkills;
+        return pzre::a56Layout() ? a56Skills : pzre::d4Layout() ? d4Skills : eightESkills;
     if (f95Layout())
         return f95Skills;
     if (fiveAcLayout())

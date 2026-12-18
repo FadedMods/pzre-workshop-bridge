@@ -38,6 +38,8 @@ constexpr PlayerFrameAddresses eightEPlayerFrame{
     familyPlayerRva.eightE + 0x165c, familyPlayerRva.eightE + 0x167c, familyPlayerRva.eightE + 0x2170, 0xbe3be0, 0x777aa0};
 constexpr PlayerFrameAddresses d4PlayerFrame{
     familyPlayerRva.d4 + 0x165c, familyPlayerRva.d4 + 0x167c, familyPlayerRva.d4 + 0x2170, 0xbe52a0, 0x53d520};
+constexpr PlayerFrameAddresses a56PlayerFrame{
+    familyPlayerRva.a56 + 0x165c, familyPlayerRva.a56 + 0x167c, familyPlayerRva.a56 + 0x2170, 0xbf14c0, 0x4f4e70};
 
 const PlayerFrameAddresses& playerFrameAddresses() noexcept
 {
@@ -46,7 +48,7 @@ const PlayerFrameAddresses& playerFrameAddresses() noexcept
     if (f95Layout())
         return f95PlayerFrame;
     if (eightELayout())
-        return pzre::d4Layout() ? d4PlayerFrame : eightEPlayerFrame;
+        return pzre::a56Layout() ? a56PlayerFrame : pzre::d4Layout() ? d4PlayerFrame : eightEPlayerFrame;
     if (deb8Layout())
         return deb8PlayerFrame;
     return ef4Layout() ? ef4PlayerFrame : de755PlayerFrame;
@@ -68,8 +70,9 @@ constexpr TownTileAddresses fiveAcTiles{0x439d30, 0x66d480, 0x675b00, 0xbff9a0, 
 constexpr TownTileAddresses f95Tiles{0xdb2b0, 0x5ee410, 0x5f6ae0, 0xe65af0, 0xe78c78, 0xe78cb8};
 constexpr TownTileAddresses eightETiles{0x770970, 0x4071a0, 0x40fe00, 0x2c194c0, 0x2c2d1c0, 0x2c2d200};
 constexpr TownTileAddresses d4Tiles{0x5363f0, 0x4bc930, 0x4c5a70, 0x2937d50, 0x294ba80, 0x294bac0};
-constexpr FamilyRva familySquareExists{0x771480, 0x536f00};
-constexpr FamilyRva familyChunkLoaded{0x773490, 0x538f10};
+constexpr TownTileAddresses a56Tiles{0x4edf50, 0x758f20, 0x762060, 0xf019f0, 0xf15720, 0xf15760};
+constexpr FamilyRva familySquareExists{0x771480, 0x536f00, 0x4ef820};
+constexpr FamilyRva familyChunkLoaded{0x773490, 0x538f10, 0x4f0850};
 
 const TownTileAddresses& tileAddresses() noexcept
 {
@@ -78,7 +81,7 @@ const TownTileAddresses& tileAddresses() noexcept
     if (f95Layout())
         return f95Tiles;
     if (eightELayout())
-        return pzre::d4Layout() ? d4Tiles : eightETiles;
+        return pzre::a56Layout() ? a56Tiles : pzre::d4Layout() ? d4Tiles : eightETiles;
     if (deb8Layout())
         return deb8Tiles;
     return ef4Layout() ? ef4Tiles : de755Tiles;
@@ -129,6 +132,9 @@ constexpr VehicleAddresses eightEVehicles{
 constexpr VehicleAddresses d4Vehicles{
     0x2c7eff8, 0x2c7f020, 0x2c7f048, 0x2c7f070, 0x2c7f098, 0x2c7f228, 0x2c7f390, 0x2d18e70, 0x2e0, 0x2c7f0c0, 0x90
 };
+constexpr VehicleAddresses a56Vehicles{
+    0x12490a8, 0x12490d0, 0x12490f8, 0x1249120, 0x1249148, 0x12492d8, 0x1249440, 0x12e2f20, 0x2e0, 0x1249170, 0x90
+};
 
 constexpr TownWorldAddresses de755World{
     0x2bc4aa0, 0x2f8c338, 0xb873d0, 0x2bb6d40, 0x227f80, 0x150, 0x111};
@@ -143,7 +149,7 @@ const TownWorldAddresses& addresses() noexcept
 const VehicleAddresses& vehicleAddresses() noexcept
 {
     if (eightELayout())
-        return pzre::d4Layout() ? d4Vehicles : eightEVehicles;
+        return pzre::a56Layout() ? a56Vehicles : pzre::d4Layout() ? d4Vehicles : eightEVehicles;
     if (f95Layout())
         return f95Vehicles;
     if (fiveAcLayout())
@@ -165,12 +171,12 @@ constexpr size_t ef4ZombieHealthOffset = 0x114;
 constexpr size_t ef4ZombieClimbKindOffset = 0xa8 + 0x10;
 constexpr size_t ef4ZombieFakeDeathOffset = 0x13d;
 constexpr uintptr_t fiveAcPrimaryZombies = 0xfe8cf0;
-constexpr FamilyRva familyPrimaryZombies{0x3002a40, 0x2d21330};
-constexpr FamilyRva familyIslandList{0x2c2caa0, 0x294b360};
-constexpr FamilyRva familyZombieSetState{0x1d62c0, 0x2a5bd0};
-constexpr FamilyRva familyZombieAppend{0x1bed20, 0x28e630};
-constexpr FamilyRva familyZombieRemove{0x1c2830, 0x292140};
-constexpr FamilyRva familyZombieGridMoved{0x201b80, 0x2d1490};
+constexpr FamilyRva familyPrimaryZombies{0x3002a40, 0x2d21330, 0x12f45e8};
+constexpr FamilyRva familyIslandList{0x2c2caa0, 0x294b360, 0xf15000};
+constexpr FamilyRva familyZombieSetState{0x1d62c0, 0x2a5bd0, 0x3146d0};
+constexpr FamilyRva familyZombieAppend{0x1bed20, 0x28e630, 0x2fd130};
+constexpr FamilyRva familyZombieRemove{0x1c2830, 0x292140, 0x300c40};
+constexpr FamilyRva familyZombieGridMoved{0x201b80, 0x2d1490, 0x33ff90};
 constexpr uintptr_t fiveAcCreateDirectedZombie = 0x3348a0;
 constexpr uintptr_t fiveAcEraseZombieRow = 0x337f50;
 constexpr uintptr_t fiveAcBeginZombieFall = 0x348ad0;
@@ -589,8 +595,8 @@ bool deb8BodyRecord(const unsigned char* image, uintptr_t mapRva, size_t valueSt
     // The save redresser uses this actor-ID hash for its look and worn-item tables.
     using Seed = uint64_t (*)(const void*);
     using Hash = uint64_t (*)(const void*, uint64_t, size_t);
-    const uintptr_t seedAddress = eightELayout() ? FamilyRva{0x47e890, 0x361ba0}.current() : f95Layout() ? 0x6a3a60 : fiveAcLayout() ? 0x7b5120 : 0x67bd50;
-    const uintptr_t hashAddress = eightELayout() ? FamilyRva{0x481370, 0x364680}.current() : f95Layout() ? 0x6a6540 : fiveAcLayout() ? 0x7b7c00 : 0x67e830;
+    const uintptr_t seedAddress = eightELayout() ? FamilyRva{0x47e890, 0x361ba0, 0x234a10}.current() : f95Layout() ? 0x6a3a60 : fiveAcLayout() ? 0x7b5120 : 0x67bd50;
+    const uintptr_t hashAddress = eightELayout() ? FamilyRva{0x481370, 0x364680, 0x2374f0}.current() : f95Layout() ? 0x6a6540 : fiveAcLayout() ? 0x7b7c00 : 0x67e830;
     const auto seed = reinterpret_cast<Seed>(image + seedAddress)(keys);
     const auto hash = reinterpret_cast<Hash>(image + hashAddress)(&actor, seed, sizeof actor);
     const auto mask = capacity - 1;
@@ -722,7 +728,7 @@ extern "C" __declspec(dllexport) void PzreWorkshopPopulationFold(void* collectio
 {
     using Fold = void (*)(void*, const void*, void*, uint8_t, void*);
     static const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
-    static const auto original = reinterpret_cast<Fold>(image + FamilyRva{0x4fcb70, 0x622630}.current());
+    static const auto original = reinterpret_cast<Fold>(image + FamilyRva{0x4fcb70, 0x622630, 0x68b250}.current());
     if (!local || collection != image + familyPrimaryZombies.current() || controlledZombies.empty() ||
         networkRole() != NetworkRole::Standalone) {
         original(collection, players, world, local, context);
@@ -866,7 +872,7 @@ bool editWorkshopZombie(const unsigned char* image, void* context, ZombieState& 
         actor.health = std::max(0.f, value);
         if (actor.health == 0.f) {
             using Kill = void (*)(const void*, int64_t, void*);
-            reinterpret_cast<Kill>(image + FamilyRva{0x1d3310, 0x2a2c20}.current())(rows, row, context);
+            reinterpret_cast<Kill>(image + FamilyRva{0x1d3310, 0x2a2c20, 0x311720}.current())(rows, row, context);
             actor.dead = true;
             actor.mode = ZombieMode::Fall;
             controlledZombies.erase(actor.id);
@@ -1095,7 +1101,7 @@ bool setFiveAcZombieOutfit(const unsigned char* image, uint32_t id, uint32_t out
 bool deb8ZombieHasPlayerOrigin(const unsigned char* image, uint32_t id) noexcept
 {
     if (eightELayout())
-        return deb8BodyRecord(image, FamilyRva{0x2c19b38, 0x29383c8}.current(), 0x480, id);
+        return deb8BodyRecord(image, FamilyRva{0x2c19b38, 0x29383c8, 0xf02068}.current(), 0x480, id);
     const uintptr_t map = f95Layout() ? 0xe66168 : fiveAcLayout() ? 0xc00018 : 0x2912c68;
     return (bridgeLayout() || f95Layout()) && deb8BodyRecord(image, map, 0x480, id);
 }
@@ -1103,7 +1109,7 @@ bool deb8ZombieHasPlayerOrigin(const unsigned char* image, uint32_t id) noexcept
 bool deb8ZombieHasWornItems(const unsigned char* image, uint32_t id) noexcept
 {
     if (eightELayout())
-        return deb8BodyRecord(image, FamilyRva{0x2c19730, 0x2937fc0}.current(), 0x40, id);
+        return deb8BodyRecord(image, FamilyRva{0x2c19730, 0x2937fc0, 0xf01c60}.current(), 0x40, id);
     const uintptr_t map = f95Layout() ? 0xe65d60 : fiveAcLayout() ? 0xbffc10 : 0x2912860;
     return (bridgeLayout() || f95Layout()) && deb8BodyRecord(image, map, 0x40, id);
 }
@@ -1119,7 +1125,7 @@ bool deb8ZombieOnFloor(const unsigned char* image, void* context, const ZombieSt
     if (!ids.valid(zombie.row + 1) || ids.data[zombie.row] != zombie.id)
         return false;
     using OnFloor = uint8_t (*)(const void*, int64_t, void*);
-    const uintptr_t address = eightELayout() ? FamilyRva{0x1cfc20, 0x29f530}.current() : f95Layout() ? 0x5540e0 : fiveAcLayout() ? 0x3452d0 : 0xee3b0;
+    const uintptr_t address = eightELayout() ? FamilyRva{0x1cfc20, 0x29f530, 0x30e030}.current() : f95Layout() ? 0x5540e0 : fiveAcLayout() ? 0x3452d0 : 0xee3b0;
     return reinterpret_cast<OnFloor>(image + address)(collection, zombie.row, context) != 0;
 }
 
@@ -1234,7 +1240,7 @@ NetworkRole de755NetworkRole(const unsigned char* image) noexcept
     if (f95Layout())
         return static_cast<NetworkRole>(image[f95NetworkRole]);
     if (eightELayout())
-        return static_cast<NetworkRole>(image[FamilyRva{0x2c3a7f8, 0x29590b8}.current()]);
+        return static_cast<NetworkRole>(image[FamilyRva{0x2c3a7f8, 0x29590b8, 0xf22d58}.current()]);
     return static_cast<NetworkRole>(image[deb8Layout() ? deb8NetworkRole : addresses().networkRole]);
 }
 
@@ -1280,7 +1286,7 @@ bool townBlockedBetween(const unsigned char* image, void* context, int x, int y,
         return true;
     // 8e26fe268: pz_collide.odin's collide_step_refused(ax, ay, bx, by, z, doors_open), matched to the source
     // build by code and an identical prologue.
-    const uintptr_t blockedBetween = eightELayout() ? FamilyRva{0x77f480, 0x544f00}.current() : f95Layout() ? 0xe9b60 :
+    const uintptr_t blockedBetween = eightELayout() ? FamilyRva{0x77f480, 0x544f00, 0x4fc850}.current() : f95Layout() ? 0xe9b60 :
         fiveAcLayout() ? 0x448840 : deb8Layout() ? 0x34d730 : 0x74c3c0;
     // The walking check uses zero so doors participate in collision.
     using Blocked = bool (*)(int64_t, int64_t, int64_t, int64_t, int64_t, uint8_t, void*);
@@ -2160,7 +2166,7 @@ uint32_t placeScriptVehicle(const unsigned char* image, void* context, std::stri
     // The fork's own vehicle_place validates the script, selects a skin and
     // initializes parts, keys, spatial indexing and the pathfinding field.
     using Place = int64_t (*)(const Slice<char>*,uint64_t,float,float,int64_t,void*);
-    const auto place = reinterpret_cast<Place>(image+FamilyRva{0x568750,0x179070}.current());
+    const auto place = reinterpret_cast<Place>(image+FamilyRva{0x568750,0x179070,0x3e810}.current());
     const auto& fields = vehicleAddresses();
     const auto before = read<Slice<uint32_t>>(image+fields.vehicleIds).size;
     if (before<0 || before>=maxRows) return 0;
@@ -2205,7 +2211,7 @@ bool editScriptVehicle(const unsigned char* image, void* context, const VehicleS
     }
     if (edit==VehicleEdit::Remove) {
         using Remove = void (*)(int64_t,void*);
-        reinterpret_cast<Remove>(image+FamilyRva{0x563260,0x173b80}.current())(row,context);
+        reinterpret_cast<Remove>(image+FamilyRva{0x563260,0x173b80,0x39320}.current())(row,context);
         return read<Slice<uint32_t>>(image+fields.vehicleIds).size == ids.size-1;
     }
     if (edit!=VehicleEdit::Position || !std::isfinite(angle) ||
@@ -2218,7 +2224,7 @@ bool editScriptVehicle(const unsigned char* image, void* context, const VehicleS
     // Keep the engine's chunk index in sync as both location and heading
     // affect which chunks contain this vehicle.
     using Index = void (*)(int64_t,uint8_t,void*);
-    const auto index=reinterpret_cast<Index>(image+FamilyRva{0x564a90,0x1753b0}.current());
+    const auto index=reinterpret_cast<Index>(image+FamilyRva{0x564a90,0x1753b0,0x3ab50}.current());
     index(row,0,context);
     const_cast<XY*>(xy.data)[row]={x,y};
     const_cast<float*>(yaw.data)[row]=angle;
@@ -2405,7 +2411,7 @@ bool nativeVehiclePartAccessible(const unsigned char* image, void* context, cons
         return false;
     // The native nearby-loot scan calls this routine for each eligible part.
     using Access = bool (*)(const void*, int64_t, int64_t, void*);
-    const auto access = eightE ? FamilyRva{0x5a4250, 0x1b4b70}.current() : f95Layout() ? 0x146440 : 0x2441f0;
+    const auto access = eightE ? FamilyRva{0x5a4250, 0x1b4b70, 0x7a2a0}.current() : f95Layout() ? 0x146440 : 0x2441f0;
     const auto player = eightE ? familyPlayerRva.current() : f95Layout() ? f95PlayerRva : deb8PlayerRva;
     return reinterpret_cast<Access>(image + access)(image + player, vehicle.row, part, context);
 }

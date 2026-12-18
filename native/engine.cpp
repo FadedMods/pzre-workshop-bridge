@@ -39,7 +39,7 @@
 
 namespace pzre {
 namespace {
-enum class ForkLayout { Imported, Legacy, De755, Ef4, Deb8, FiveAc, F95, EightE, D4 };
+enum class ForkLayout { Imported, Legacy, De755, Ef4, Deb8, FiveAc, F95, EightE, D4, A56 };
 
 ForkLayout forkLayout() noexcept
 {
@@ -66,6 +66,8 @@ ForkLayout forkLayout() noexcept
                     return ForkLayout::F95;
                 if (id == "d4f04ee7b")
                     return ForkLayout::D4;
+                if (id == "a56fb6516")
+                    return ForkLayout::A56;
                 if (id == "8e26fe268")
                     return ForkLayout::EightE;
             }
@@ -112,12 +114,17 @@ bool f95Layout() noexcept
 bool eightELayout() noexcept
 {
     const auto layout = forkLayout();
-    return layout == ForkLayout::EightE || layout == ForkLayout::D4;
+    return layout == ForkLayout::EightE || layout == ForkLayout::D4 || layout == ForkLayout::A56;
 }
 
 bool d4Layout() noexcept
 {
     return forkLayout() == ForkLayout::D4;
+}
+
+bool a56Layout() noexcept
+{
+    return forkLayout() == ForkLayout::A56;
 }
 
 bool bridgeLayout() noexcept
@@ -336,6 +343,7 @@ constexpr ItemRegistryLayout fiveAcItems{0x20c150, 0xc12ff0, 0x5b1210};
 constexpr ItemRegistryLayout f95Items{0x44ba90, 0xe785d8, 0x35ed60};
 constexpr ItemRegistryLayout eightEItems{0x19e90, 0x2c2cb20, 0x659a00};
 constexpr ItemRegistryLayout d4Items{0x6f4230, 0x294b3e0, 0x2f2d40};
+constexpr ItemRegistryLayout a56Items{0x4683e0, 0xf15080, 0x48b920};
 
 const ItemRegistryLayout& itemRegistryLayout() noexcept
 {
@@ -344,7 +352,7 @@ const ItemRegistryLayout& itemRegistryLayout() noexcept
     if (f95Layout())
         return f95Items;
     if (eightELayout())
-        return pzre::d4Layout() ? d4Items : eightEItems;
+        return pzre::a56Layout() ? a56Items : pzre::d4Layout() ? d4Items : eightEItems;
     if (ef4Layout())
         return ef4Items;
     if (deb8Layout())
@@ -736,7 +744,7 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
         constexpr uintptr_t deb8SandboxRva = 0x2c51900;
         constexpr uintptr_t fiveAcSandboxRva = 0xf3f818;
         constexpr uintptr_t f95SandboxRva = 0x11a5000;
-        constexpr FamilyRva sandboxAddress{0x2f59548, 0x2c77e08};
+        constexpr FamilyRva sandboxAddress{0x2f59548, 0x2c77e08, 0x1241eb8};
         const auto sandboxRva = eightELayout() ? sandboxAddress.current() : f95Layout() ? f95SandboxRva :
             fiveAcLayout() ? fiveAcSandboxRva : deb8Layout() ? deb8SandboxRva : ef4SandboxRva;
         const auto* record = image ? image + sandboxRva : nullptr;
@@ -2092,6 +2100,7 @@ constexpr PlayLayout fiveAcPlay{0xc11ed0, 0xc031d0, 0x71c690, 0x387d40, 0x6cccd0
 constexpr PlayLayout f95Play{0xe77508, 0xe68808, 0x58a320, 0x716260, 0x6457c0, 0x1cce50};
 constexpr PlayLayout eightEPlay{0x2c2b9f0, 0x2c1ccf0, 0x192b60, 0x23d9d0, 0x73bed0, 0x6abb00};
 constexpr PlayLayout d4Play{0x294a288, 0x293b588, 0x72acc0, 0x754f70, 0x56d580, 0x29ea0};
+constexpr PlayLayout a56Play{0xf13f28, 0xf05228, 0x384680, 0x2c6290, 0x16e0a0, 0x602530};
 enum class TownGameMode : unsigned char { Playing = 0, PauseMenu = 1, MainMenu = 2, Dead = 8 };
 struct NativeUiLayout {
     uintptr_t draw;
@@ -2103,12 +2112,13 @@ constexpr NativeUiLayout fiveAcUi{0x17d9f0, 0x319a30};
 constexpr NativeUiLayout f95Ui{0x3c0700, 0xc33c0};
 constexpr NativeUiLayout eightEUi{0x6b2f0, 0x2d2740};
 constexpr NativeUiLayout d4Ui{0xa31b0, 0x409570};
+constexpr NativeUiLayout a56Ui{0x3d9950, 0x2b13d0};
 std::atomic<pzre::UiScene> nativeUiSuppressed{pzre::UiScene::None};
 
 const NativeUiLayout& nativeUiLayout() noexcept
 {
     if (pzre::eightELayout())
-        return pzre::d4Layout() ? d4Ui : eightEUi;
+        return pzre::a56Layout() ? a56Ui : pzre::d4Layout() ? d4Ui : eightEUi;
     if (pzre::f95Layout())
         return f95Ui;
     return pzre::fiveAcLayout() ? fiveAcUi : deb8Ui;
@@ -2138,7 +2148,7 @@ const PlayLayout& playLayout() noexcept
     if (pzre::f95Layout())
         return f95Play;
     if (pzre::eightELayout())
-        return pzre::d4Layout() ? d4Play : eightEPlay;
+        return pzre::a56Layout() ? a56Play : pzre::d4Layout() ? d4Play : eightEPlay;
     if (pzre::deb8Layout())
         return deb8Play;
     return pzre::ef4Layout() ? ef4Play : de755Play;
@@ -2304,7 +2314,7 @@ extern "C" __declspec(dllexport) void PzreEightESetCursor(int64_t kind, void* co
     current = kind;
     const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
     using SetCursor = void (*)(int64_t, void*);
-    reinterpret_cast<SetCursor>(image + pzre::FamilyRva{0x23e3b0, 0x755910}.current())(kind, context);
+    reinterpret_cast<SetCursor>(image + pzre::FamilyRva{0x23e3b0, 0x755910, 0x2c6c30}.current())(kind, context);
 }
 
 extern "C" __declspec(dllexport) void PzreDe755Play(float delta, void* context) noexcept

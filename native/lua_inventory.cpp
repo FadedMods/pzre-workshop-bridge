@@ -74,8 +74,8 @@ constexpr InventoryLayout f95Inventory{
     0x363220, 0x3619c0, 0x70ffd0
 };
 // Offsets within world_items and world_containers come from pz_item.odin.
-constexpr FamilyRva familyItems{0x2c2cbf8, 0x294b4b8};
-constexpr FamilyRva familyContainers{0x2c2cd40, 0x294b600};
+constexpr FamilyRva familyItems{0x2c2cbf8, 0x294b4b8, 0xf15158};
+constexpr FamilyRva familyContainers{0x2c2cd40, 0x294b600, 0xf152a0};
 constexpr InventoryLayout eightEInventory{
     familyPlayerRva.eightE, familyContainers.eightE + 0xa0, familyContainers.eightE + 0x28,
     familyItems.eightE, familyItems.eightE + 0x28, familyItems.eightE + 0x50, familyItems.eightE + 0x78, familyItems.eightE + 0xa0,
@@ -85,6 +85,11 @@ constexpr InventoryLayout d4Inventory{
     familyPlayerRva.d4, familyContainers.d4 + 0xa0, familyContainers.d4 + 0x28,
     familyItems.d4, familyItems.d4 + 0x28, familyItems.d4 + 0x50, familyItems.d4 + 0x78, familyItems.d4 + 0xa0,
     familyItems.d4 + 0x120, 0x294b3e0, 0x2f74d0, 0x2f6db0, 0x102500
+};
+constexpr InventoryLayout a56Inventory{
+    familyPlayerRva.a56, familyContainers.a56 + 0xa0, familyContainers.a56 + 0x28,
+    familyItems.a56, familyItems.a56 + 0x28, familyItems.a56 + 0x50, familyItems.a56 + 0x78, familyItems.a56 + 0xa0,
+    familyItems.a56 + 0x120, 0xf15080, 0x4900b0, 0x48f990, 0x5b91b0
 };
 
 const InventoryLayout& layout() noexcept
@@ -96,7 +101,7 @@ const InventoryLayout& layout() noexcept
     if (f95Layout())
         return f95Inventory;
     if (eightELayout())
-        return pzre::d4Layout() ? d4Inventory : eightEInventory;
+        return pzre::a56Layout() ? a56Inventory : pzre::d4Layout() ? d4Inventory : eightEInventory;
     if (deb8Layout())
         return deb8Inventory;
     return de755WorldLayout() ? de755Inventory : legacyInventory;
@@ -133,13 +138,15 @@ constexpr InventoryOperations eightEOperations{
     0x659a00, 0x65a770, 0x284c40, familyContainers.eightE + 0x78, familyContainers.eightE + 0x140};
 constexpr InventoryOperations d4Operations{
     0x2f2d40, 0x2f3ab0, 0x7a62e0, familyContainers.d4 + 0x78, familyContainers.d4 + 0x140};
+constexpr InventoryOperations a56Operations{
+    0x48b920, 0x48c690, 0x6f22c0, familyContainers.a56 + 0x78, familyContainers.a56 + 0x140};
 
 const InventoryOperations& inventoryOperations() noexcept
 {
     if (f95Layout())
         return f95Operations;
     if (eightELayout())
-        return pzre::d4Layout() ? d4Operations : eightEOperations;
+        return pzre::a56Layout() ? a56Operations : pzre::d4Layout() ? d4Operations : eightEOperations;
     if (fiveAcLayout())
         return fiveAcOperations;
     return deb8Layout() ? deb8Operations : ef4Operations;
@@ -193,7 +200,10 @@ constexpr TownInventoryAddresses eightETownInventory{
 constexpr TownInventoryAddresses d4TownInventory{
     0x294b790, 0x2937d60, familyContainers.d4, familyContainers.d4 + 0xf0, familyItems.d4 + 0xf8, 0x361ba0, 0x364680,
     0x2937ce8, familyContainers.d4 + 0xc8, 0, 0x43b7b0};
-constexpr FamilyRva familyContainerTypeNames{0x2c19478, 0x2937d08};
+constexpr TownInventoryAddresses a56TownInventory{
+    0xf15430, 0xf01a00, familyContainers.a56, familyContainers.a56 + 0xf0, familyItems.a56 + 0xf8, 0x234a10, 0x2374f0,
+    0xf01988, familyContainers.a56 + 0xc8, 0, 0x1e41b0};
+constexpr FamilyRva familyContainerTypeNames{0x2c19478, 0x2937d08, 0xf019a8};
 
 bool stockInventoryViewsAvailable() noexcept
 {
@@ -209,7 +219,7 @@ const TownInventoryAddresses& townAddresses() noexcept
     if (f95Layout())
         return f95TownInventory;
     if (eightELayout())
-        return pzre::d4Layout() ? d4TownInventory : eightETownInventory;
+        return pzre::a56Layout() ? a56TownInventory : pzre::d4Layout() ? d4TownInventory : eightETownInventory;
     if (deb8Layout())
         return deb8TownInventory;
     return ef4Layout() ? ef4TownInventory : de755TownInventory;
@@ -225,8 +235,8 @@ constexpr uint32_t suspendedHolder = 0x80000000;
 constexpr int maxContainerCapacity = 10000;
 constexpr uintptr_t fiveAcContainerWeightReductions = 0xc13260;
 constexpr uintptr_t f95EnsureFloorContainerRva = 0x368660;
-constexpr FamilyRva familyEnsureFloorContainerRva{0x663320, 0x2fc660};
-constexpr FamilyRva familyNewContainerRva{0x659f90, 0x2f32d0};
+constexpr FamilyRva familyEnsureFloorContainerRva{0x663320, 0x2fc660, 0x4952d0};
+constexpr FamilyRva familyNewContainerRva{0x659f90, 0x2f32d0, 0x48beb0};
 constexpr float eightEPlayerInventoryCapacity = 50.f;
 
 struct Array {

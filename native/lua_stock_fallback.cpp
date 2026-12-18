@@ -6,6 +6,8 @@
 #include "lauxlib.h"
 
 #include <algorithm>
+#include <cctype>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -377,6 +379,132 @@ int wrappedIndex(lua_State* l)
     return 1;
 }
 
+// A stock getter the bridge answers with a plain table (getGameTime's clock, getClimateManager, getClimateMoon)
+// hands out an object no class metatable covers, so a stock method the bridge lacks raised "attempt to call a nil
+// value" there (Project A-Life's GameTime:getMinutesPerDay). Each such getter is wrapped: a plain table it returns,
+// without a metatable, gets the fallback for the getter's declared stock return class. Upvalues: the getter, the
+// metatable this getter's tables share, the last table seen and the global's name. The wrapper puts the getter
+// back in _G once it has shown it returns userdata or the same table again; a mod that kept the wrapper in a local
+// still gets the same results. Errors keep the caller's position, which a C wrapper would otherwise hide.
+int coveredGetter(lua_State* l)
+{
+    const int arguments = lua_gettop(l);
+    lua_pushvalue(l, lua_upvalueindex(1));
+    lua_insert(l, 1);
+    if (lua_pcall(l, arguments, LUA_MULTRET, 0) != LUA_OK) {
+        if (lua_type(l, -1) == LUA_TSTRING) {
+            const char* message = lua_tostring(l, -1);
+            const char* colon = std::strchr(message, ':');
+            const bool located = colon && colon != message && std::isdigit(static_cast<unsigned char>(colon[1]));
+            if (!located) {
+                luaL_where(l, 1);
+                lua_insert(l, -2);
+                lua_concat(l, 2);
+            }
+        }
+        return lua_error(l);
+    }
+    const int results = lua_gettop(l);
+    bool settled = results >= 1 && lua_type(l, 1) == LUA_TUSERDATA;
+    if (results >= 1 && lua_type(l, 1) == LUA_TTABLE) {
+        settled = lua_rawequal(l, 1, lua_upvalueindex(3)) != 0;
+        if (!lua_getmetatable(l, 1)) {
+            lua_pushvalue(l, lua_upvalueindex(2));
+            lua_setmetatable(l, 1);
+        } else {
+            lua_pop(l, 1);
+        }
+        lua_pushvalue(l, 1);
+        lua_replace(l, lua_upvalueindex(3));
+    }
+    if (settled) {
+        lua_pushglobaltable(l);
+        lua_pushvalue(l, lua_upvalueindex(4));
+        if (lua_rawget(l, -2) == LUA_TFUNCTION && lua_tocfunction(l, -1) == coveredGetter) {
+            lua_pop(l, 1);
+            lua_pushvalue(l, lua_upvalueindex(4));
+            lua_pushvalue(l, lua_upvalueindex(1));
+            lua_rawset(l, -3);
+            lua_pop(l, 1);
+        } else {
+            lua_pop(l, 2);
+        }
+    }
+    return results;
+}
+
+void coverMetatable(lua_State* l, int metatable);
+
+// Lua's setmetatable, unchanged (same checks and messages, so errors keep the caller's position), that first
+// covers a metatable naming a stock class (__metatable = "ItemContainer") the registry scan cannot reach: the
+// bridge's own Lua classes (an NPC's detached inventory, worn items, timed actions) keep theirs in locals.
+int coveringSetMetatable(lua_State* l)
+{
+    const int type = lua_type(l, 2);
+    luaL_checktype(l, 1, LUA_TTABLE);
+    luaL_argexpected(l, type == LUA_TNIL || type == LUA_TTABLE, 2, "nil or table");
+    if (luaL_getmetafield(l, 1, "__metatable") != LUA_TNIL)
+        return luaL_error(l, "cannot change a protected metatable");
+    lua_settop(l, 2);
+    if (type == LUA_TTABLE) {
+        // Metatables already looked at, per Lua state, held weakly.
+        static char seenKey;
+        if (lua_rawgetp(l, LUA_REGISTRYINDEX, &seenKey) != LUA_TTABLE) {
+            lua_pop(l, 1);
+            lua_newtable(l);
+            lua_newtable(l);
+            lua_pushliteral(l, "k");
+            lua_setfield(l, -2, "__mode");
+            lua_setmetatable(l, -2);
+            lua_pushvalue(l, -1);
+            lua_rawsetp(l, LUA_REGISTRYINDEX, &seenKey);
+        }
+        lua_pushvalue(l, 2);
+        if (lua_rawget(l, 3) == LUA_TNIL) {
+            lua_pushvalue(l, 2);
+            lua_pushboolean(l, 1);
+            lua_rawset(l, 3);
+            lua_pushliteral(l, "__metatable");
+            const bool named = lua_rawget(l, 2) == LUA_TSTRING;
+            lua_pop(l, 1);
+            if (named && load())
+                coverMetatable(l, 2);
+        }
+    }
+    lua_settop(l, 2);
+    lua_setmetatable(l, 1);
+    return 1;
+}
+
+// Wraps every stock getter global (kind object, with a stock return class) that _G holds as a function. Raw reads
+// only: _G's own fallback must not answer the names the bridge leaves out.
+void coverGetters(lua_State* l, int globals)
+{
+    // Per Lua state: a new world can start a second state in the same process.
+    for (const auto& [name, global] : api().globals) {
+        if (global.kind != 'o' || global.returns.empty() || name == "require" || !api().classes.count(global.returns))
+            continue;
+        lua_pushlstring(l, name.data(), name.size());
+        if (lua_rawget(l, globals) != LUA_TFUNCTION || isStockFallbackStub(l, -1) ||
+                lua_tocfunction(l, -1) == coveredGetter) {
+            lua_pop(l, 1);
+            continue;
+        }
+        auto& sets = classSets();
+        sets.push_back({{global.returns}, false});
+        lua_newtable(l);
+        lua_pushlightuserdata(l, &sets.back());
+        lua_pushcclosure(l, fallbackIndex, 1);
+        lua_setfield(l, -2, "__index");
+        lua_pushnil(l);
+        lua_pushlstring(l, name.data(), name.size());
+        lua_pushcclosure(l, coveredGetter, 4);
+        lua_pushlstring(l, name.data(), name.size());
+        lua_insert(l, -2);
+        lua_rawset(l, globals);
+    }
+}
+
 // A registry metatable named after a stock class: the end of its __index chain gets the fallback.
 void coverMetatable(lua_State* l, int metatable)
 {
@@ -458,6 +586,16 @@ void installStockFallback(lua_State* l) noexcept
             }
             lua_pop(l, 1);
         }
+        coverGetters(l, globals);
+        lua_pushliteral(l, "setmetatable");
+        // Only the base library's: a mod's own replacement stays.
+        if (lua_rawget(l, globals) == LUA_TFUNCTION && lua_iscfunction(l, -1) &&
+                lua_tocfunction(l, -1) != coveringSetMetatable) {
+            lua_pushliteral(l, "setmetatable");
+            lua_pushcfunction(l, coveringSetMetatable);
+            lua_rawset(l, globals);
+        }
+        lua_pop(l, 1);
         if (!covered().count(lua_topointer(l, globals))) {
             if (!lua_getmetatable(l, globals)) {
                 lua_newtable(l);

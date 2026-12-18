@@ -446,7 +446,7 @@ const GeneratorState* generatorState(jlong world, jint x, jint y, jint z, jint s
         return nullptr;
     // The native lookup initializes a map-placed generator when its sprite is first inspected.
     using GeneratorAt = bool (*)(int64_t, int64_t, int64_t, const GeneratorState**, void*);
-    const uintptr_t generatorAtRva = FamilyRva{0x7257d0, 0x39a510}.current();
+    const uintptr_t generatorAtRva = FamilyRva{0x7257d0, 0x39a510, 0x5861b0}.current();
     const GeneratorState* state = nullptr;
     if (!nativeFunction<GeneratorAt>(activeGridImage, generatorAtRva)(x, y, z, &state, activeContext) ||
         !state || !readable(state, sizeof(*state)) || state->sprite != static_cast<uint32_t>(sprite))
@@ -478,8 +478,8 @@ jfloat JNICALL generatorPower(JNIEnv*, jclass, jlong world, jint x, jint y, jint
     struct UsageList { const void* entries; int64_t count; } uses{};
     // Odin returns the appliance list through RDX and the total through XMM0.
     using GeneratorUses = float (*)(const int32_t*, UsageList*, void*);
-    const uintptr_t generatorUsesRva = FamilyRva{0x726280, 0x39afc0}.current();
-    const uintptr_t generatorFuelConsumptionRva = FamilyRva{0x2f59710, 0x2c77fd0}.current();
+    const uintptr_t generatorUsesRva = FamilyRva{0x726280, 0x39afc0, 0x586c60}.current();
+    const uintptr_t generatorFuelConsumptionRva = FamilyRva{0x2f59710, 0x2c77fd0, 0x1242080}.current();
     const auto total = nativeFunction<GeneratorUses>(activeGridImage, generatorUsesRva)(key.data(), &uses, activeContext);
     return total * read<float>(activeGridImage + generatorFuelConsumptionRva);
 }

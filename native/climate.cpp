@@ -36,7 +36,7 @@ const unsigned char* activeWeather() noexcept
     if (!ef4Layout() && !eightELayout())
         return nullptr;
     const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
-    const auto clock = eightELayout() ? FamilyRva{0xbe3be0,0xbe52a0}.current() : weatherRva;
+    const auto clock = eightELayout() ? FamilyRva{0xbe3be0,0xbe52a0,0xbf14c0}.current() : weatherRva;
     return image && image[clock + simulation] != 0 ? image + clock : nullptr;
 }
 
@@ -85,6 +85,12 @@ jint JNICALL precipitationKind(JNIEnv*, jclass, jlong world) noexcept
 {
     return world > 0 && worldSaveState().revision == static_cast<uint64_t>(world) ? kind(activeWeather()) : 0;
 }
+}
+
+float climateNightStrength() noexcept
+{
+    const float night = value(activeWeather(), fields[8].offset);
+    return std::isfinite(night) ? night : 0.f;
 }
 
 void exposeClimate(lua_State* state)

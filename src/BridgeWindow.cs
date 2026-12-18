@@ -131,7 +131,7 @@ namespace PzreWorkshopBridge
             replaceNativeUi.BackColor = Ink;
             replaceNativeUi.Margin = new Padding(8, 8, 0, 0);
             actions.Controls.Add(replaceNativeUi, 5, 0);
-            tips.SetToolTip(replaceNativeUi, "Use the selected mods' interface during gameplay and on the title and pause screens on deb8f98f7, 5ac21e1a8, f95f254a1, 8e26fe268, and d4f04ee7b. The fork interface returns when the mods have nothing to draw.");
+            tips.SetToolTip(replaceNativeUi, "Use the selected mods' interface during gameplay and on the title and pause screens on deb8f98f7, 5ac21e1a8, f95f254a1, 8e26fe268, d4f04ee7b, and a56fb6516. The fork interface returns when the mods have nothing to draw.");
             actions.Controls.Add(Caption("Stock"), 7, 0);
             version.Margin = new Padding(8, 2, 0, 0);
             actions.Controls.Add(Wrap(version), 8, 0);

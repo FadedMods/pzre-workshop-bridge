@@ -107,6 +107,11 @@ function container:Remove(value)
     return true
 end
 container.removeItem = container.Remove
+function container:haveThisKeyId(id) return pzreFindKey and pzreFindKey(self, id) end
+-- A script actor's inventory has no weight limit or item filter. Answer as such rather than leave these to the
+-- stock fallback, whose boolean default (false) would refuse every transfer that asks first.
+function container:hasRoomFor() return true end
+function container:isItemAllowed() return true end
 function container:clear()
     for i = 0, self.items:size() - 1 do locations[self.items:get(i)] = nil end
     self.items:clear()

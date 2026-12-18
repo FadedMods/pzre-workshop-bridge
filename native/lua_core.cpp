@@ -443,7 +443,9 @@ const CameraLayout& cameraLayout() noexcept
         0x29447f8, 0xbe77e4, 0xbe7804, 0x2919850, 0x2919858, 0x291985c, 0x2f46a98, 0x2f5feb0, 0x2f46a90};
     static constexpr CameraLayout d4{
         0x2fd4ce8, 0xbe8ea4, 0xbe8ec4, 0x2fe6748, 0x2fe6750, 0x2fe6754, 0x2c65358, 0x2c7e770, 0x2c65350};
-    return fiveAcLayout() ? fiveAc : d4Layout() ? d4 : eightE;
+    static constexpr CameraLayout a56{
+        0x301e808, 0xbf50c4, 0xbf50e4, 0xef44c8, 0xef44d0, 0xef44d4, 0x122eff8, 0x1248820, 0x122eff0};
+    return fiveAcLayout() ? fiveAc : a56Layout() ? a56 : d4Layout() ? d4 : eightE;
 }
 
 template <bool X>

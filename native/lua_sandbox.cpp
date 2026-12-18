@@ -732,6 +732,19 @@ int sandboxDayLengthMinutes(const unsigned char* state)
     return setting >= 1 && setting <= 4 ? minutes[setting - 1] : (std::max(4, setting) - 3) * 60;
 }
 
+int sandboxStartHour(const unsigned char* state)
+{
+    // Stock StartTime: 7 AM, 9 AM (default), 12 PM, 2 PM, 5 PM, 9 PM, 12 AM, 2 AM, 5 AM.
+    constexpr int hours[] = {7, 9, 12, 14, 17, 21, 0, 2, 5};
+    const int setting = state ? state[nativeField("StartTime")->offset] : 2;
+    return setting >= 1 && setting <= 9 ? hours[setting - 1] : 9;
+}
+
+const unsigned char* sandboxRecord(lua_State* l)
+{
+    return nativeState(l);
+}
+
 void refreshSandboxVars(lua_State* l)
 {
     const auto* state = nativeState(l);

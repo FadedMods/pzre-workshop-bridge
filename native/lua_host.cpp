@@ -43,6 +43,7 @@
 #include "lua_tile_overlays.hpp"
 #include "item_model_render.hpp"
 #include "lua_vehicle_control.hpp"
+#include "lua_vehicle_keys.hpp"
 #include "lua_skills.hpp"
 #include "lua_text_files.hpp"
 #include "lua_traits.hpp"
@@ -591,13 +592,23 @@ public:
         }
         method(l, "getNightsSurvived", getNightsSurvived);
         method(l, "getMinutesStamp", getMinutesStamp);
+        method(l, "getMinutesPerDay", getMinutesPerDay);
+        method(l, "getStartTimeOfDay", getStartTimeOfDay);
+        method(l, "getHelicopterDay", getHelicopterDay);
+        method(l, "setHelicopterDay", setHelicopterDay);
+        method(l, "getHelicopterStartHour", helicopterHour);
+        method(l, "getHelicopterEndHour", helicopterHour);
+        if (ef4Layout() || eightELayout())
+            method(l, "getNight", getNight);
         if (nativeWorldLifecycle()) {
             method(l, "getRealworldSecondsSinceLastUpdate", getWorldFrameSeconds);
             method(l, "getGameWorldSecondsSinceLastUpdate", getWorldFrameSeconds);
             method(l, "getTimeDelta", getWorldFrameSeconds);
         }
-        if (bridgeLayout() || eightELayout())
+        if (bridgeLayout() || eightELayout()) {
             method(l, "getMultiplier", gameTimeMultiplier);
+            method(l, "getTrueMultiplier", gameTimeMultiplier);
+        }
         method(l, "getModData", gameTimeModData);
         lua_rawsetp(l, LUA_REGISTRYINDEX, &clockKey);
         lua_pushcfunction(l, gameTime);
@@ -848,6 +859,10 @@ end
         }
         if (eightELayout() && luaL_dostring(l, vehicleControlApi) != LUA_OK) {
             log("Cannot install vehicle control", lua_tostring(l, -1));
+            lua_pop(l, 1);
+        }
+        if (luaL_dostring(l, vehicleKeyApi) != LUA_OK) {
+            log("Cannot install vehicle keys", lua_tostring(l, -1));
             lua_pop(l, 1);
         }
         if (townWorldLayout() || fiveAcLayout() || f95Layout() || eightELayout())
@@ -3981,6 +3996,37 @@ private:
     static int getTimeOfDay(lua_State* l) { lua_pushnumber(l, checkedClock(l).timeOfDay); return 1; }
     static int getWorldAgeHours(lua_State* l) { lua_pushnumber(l, checkedClock(l).hours); return 1; }
     static int getWorldAgeDays(lua_State* l) { lua_pushnumber(l, checkedClock(l).hours / 24.0); return 1; }
+    // Real minutes per game day, from the sandbox DayLength the native clock was initialized with.
+    static int getMinutesPerDay(lua_State* l)
+    {
+        lua_pushnumber(l, sandboxDayLengthMinutes(sandboxRecord(l)));
+        return 1;
+    }
+    static int getStartTimeOfDay(lua_State* l)
+    {
+        lua_pushnumber(l, sandboxStartHour(sandboxRecord(l)));
+        return 1;
+    }
+    static int getNight(lua_State* l)
+    {
+        lua_pushnumber(l, climateNightStrength());
+        return 1;
+    }
+    static int getHelicopterDay(lua_State* l)
+    {
+        lua_pushinteger(l, host(l).helicopterDay);
+        return 1;
+    }
+    static int setHelicopterDay(lua_State* l)
+    {
+        host(l).helicopterDay = std::max<lua_Integer>(0, luaL_checkinteger(l, 2));
+        return 0;
+    }
+    static int helicopterHour(lua_State* l)
+    {
+        lua_pushinteger(l, 0);
+        return 1;
+    }
     static int getHoursSurvived(lua_State* l)
     {
         checkedPlayer(l);
@@ -4002,7 +4048,7 @@ private:
         // Kahlua's GameTime exposes zero-based calendar fields.
         const auto& clock = checkedClock(l);
         const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
-        const auto* sandbox = image + FamilyRva{0x2f59548, 0x2c77e08}.current();
+        const auto* sandbox = image + FamilyRva{0x2f59548, 0x2c77e08, 0x1241eb8}.current();
         SYSTEMTIME date{};
         date.wYear = 1993;
         date.wMonth = sandbox[0x15] >= 1 && sandbox[0x15] <= 12 ? sandbox[0x15] : 7;
@@ -7455,6 +7501,9 @@ private:
     lua_Integer playerGeneration = 0;
     lua_Integer worldTicks = 0;
     int budget = 0;
+    // GameTime's helicopter day. The fork has no stock helicopter event, which reads as one parked on a day no
+    // world reaches; setHelicopterDay (how stock and mods park or move it) changes only this value.
+    lua_Integer helicopterDay = 2147483647;
     bool closing = false;
     bool seeDesignationZone = false;
     bool javaLua = false;

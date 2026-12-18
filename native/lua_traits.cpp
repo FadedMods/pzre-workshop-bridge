@@ -22,7 +22,7 @@ constexpr uintptr_t traitDefinitionSlice = 0x2c550e8;
 constexpr uintptr_t fiveAcTraitDefinitionSlice = 0xf43000;
 constexpr uintptr_t f95TraitDefinitionSlice = 0x11a87d8;
 constexpr uintptr_t f95PlayerTraitMask = 0xba6a38;
-constexpr FamilyRva familyTraitDefinitionSlice{0x2f5cd30, 0x2c7b5f0};
+constexpr FamilyRva familyTraitDefinitionSlice{0x2f5cd30, 0x2c7b5f0, 0x12456a0};
 
 using TraitMask = std::array<uint64_t, 4>;
 constexpr size_t maxTraits = sizeof(TraitMask) * 8;
