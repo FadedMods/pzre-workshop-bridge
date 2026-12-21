@@ -68,10 +68,10 @@ float nativeGameSpeedMultiplier() noexcept
 {
     if (eightELayout()) {
         const auto* base=reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
-        const auto current=base[FamilyRva{0xbf27bc,0xbf3e7c,0xc0009c}.current()];
+        const auto current=base[FamilyRva{0xbf27bc,0xbf3e7c,0xc0009c, 0xc0637c}.current()];
         if (current>maxSpeed) return 1.f;
         float multiplier;
-        std::memcpy(&multiplier,base+FamilyRva{0x998188,0x8f3a48,0x948ea8}.current()+sizeof(float)*current,sizeof(float));
+        std::memcpy(&multiplier,base+FamilyRva{0x998188,0x8f3a48,0x948ea8, 0x97ac08}.current()+sizeof(float)*current,sizeof(float));
         return multiplier;
     }
     const auto* image = speedImage();

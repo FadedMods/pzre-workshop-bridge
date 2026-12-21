@@ -10,6 +10,7 @@ struct lua_State;
 
 namespace pzre {
 bool bindJavaLua(JavaVM* vm, JNIEnv* env);
+void publishJavaButtons(int mask);
 bool initializeJavaLua(lua_State* l);
 int loadThroughJava(lua_State* l, std::string_view path);
 void resetJavaLuaWorld(lua_State* l) noexcept;
@@ -17,6 +18,7 @@ void retireJavaLuaWorld(lua_State* l) noexcept;
 void detachPublishedLuaState(lua_State* l) noexcept;
 void callJavaInLuaScope(lua_State* l, JNIEnv* env, jclass type, jmethodID method, const jvalue* arguments = nullptr);
 void runJavaModBoot(JNIEnv* env, jclass type, jmethodID method, const jvalue* arguments);
+jbyteArray runLegacyJavaBoot(JNIEnv* env, jclass type, jmethodID method, jstring path);
 bool hasJavaLuaWorldScope() noexcept;
 using AnimalWalkStep = bool (*)(void* context);
 std::optional<bool> dispatchJavaAnimalWalk(lua_State* l, uint32_t id, int64_t revision,

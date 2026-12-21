@@ -17,6 +17,8 @@ struct WardrobeItem {
 
 void exposeItemVisuals(lua_State* l, const ItemEdits& items);
 int instanceVisualItem(lua_State* l);
+void pushClothingAsset(lua_State* l, std::string_view name);
+void pushInventoryVisual(lua_State* l, std::string_view canonical);
 void registerWardrobeItem(lua_State* l, WardrobeItem item);
 void pushItemVisuals(lua_State* l, const std::vector<ZombieGarment>& garments);
 std::vector<ZombieGarment> readItemVisuals(lua_State* l, int list);

@@ -11,7 +11,6 @@ import se.krka.kahlua.vm.KahluaTable;
 import zombie.characters.IsoGameCharacter;
 import zombie.characters.skills.PerkFactory.Perks;
 import zombie.inventory.InventoryItem;
-import zombie.scripting.objects.AmmoType;
 import zombie.scripting.objects.WeaponReloadType;
 
 /** A melee weapon or firearm backed by the fork's item and combat definitions. */
@@ -34,7 +33,6 @@ public class HandWeapon extends InventoryItem {
     public boolean isRequiresEquippedBothHands() { return weaponDefinition().requiresBothHands(); }
     public boolean haveChamber() { return weaponDefinition().hasChamber(); }
     public boolean isRackAfterShoot() { return weaponDefinition().rackAfterShot(); }
-    public AmmoType getAmmoType() { return weaponDefinition().ammoType(); }
     public String getMagazineType() { return weaponDefinition().magazineType(); }
     public WeaponReloadType getWeaponReloadType() { return weaponDefinition().reloadType(); }
     public int getAmmoPerShoot() { return weaponDefinition().ammoPerShot(); }
@@ -143,6 +141,30 @@ public class HandWeapon extends InventoryItem {
     }
 
     public WeaponPart getActiveLight() { return accessory(NativeWeaponAccessories.LIGHT_SLOT); }
+
+    public WeaponPart getWeaponPart(WeaponPart part) {
+        return part == null ? null : getWeaponPart(part.getPartType());
+    }
+
+    private IsoGameCharacter localOwner() {
+        if (isDetached()) return null;
+        var inventory = getContainer();
+        var local = zombie.characters.IsoPlayer.getInstance();
+        return inventory != null && inventory.isInCharacterInventory(local) ? local : null;
+    }
+
+    public void attachWeaponPart(WeaponPart part) { attachWeaponPart(part, true); }
+    public void attachWeaponPart(WeaponPart part, boolean doChange) {
+        attachWeaponPart(localOwner(), part, doChange);
+    }
+    public void attachWeaponPart(IsoGameCharacter character, WeaponPart part) {
+        attachWeaponPart(character, part, true);
+    }
+    public void detachWeaponPart(WeaponPart part) { detachWeaponPart(localOwner(), part, true); }
+    public void detachWeaponPart(String slot) { detachWeaponPart(getWeaponPart(slot)); }
+    public void detachWeaponPart(IsoGameCharacter character, WeaponPart part) {
+        detachWeaponPart(character, part, true);
+    }
 
     public boolean isActivated() {
         WeaponPart light = getActiveLight();

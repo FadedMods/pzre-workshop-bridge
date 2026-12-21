@@ -54,6 +54,12 @@ namespace PzreWorkshopBridge
         {
             if (!path.StartsWith(Media, StringComparison.OrdinalIgnoreCase)) return false;
             string relative = path.Substring(Media.Length);
+            // Packs can namespace their Clothes tree, including mask sets.
+            // Keep the media-relative path used by the clothing XML.
+            if (relative.StartsWith(@"textures\", StringComparison.OrdinalIgnoreCase) &&
+                relative.EndsWith(".png", StringComparison.OrdinalIgnoreCase) &&
+                relative.IndexOf(@"\Clothes\", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
             return Definitions.Contains(relative, Paths) ||
                 Inputs.Any(directory => relative.StartsWith(directory + "\\", StringComparison.OrdinalIgnoreCase));
         }
@@ -189,7 +195,7 @@ namespace PzreWorkshopBridge
                     !produced.Any(file => file.StartsWith(@"textures\zombie\clothes\", StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidDataException("The native wardrobe bake needs its mesh archive, skeleton and clothing textures together.");
                 File.WriteAllLines(Path.Combine(output, "wardrobe-assets.txt"), produced, Utf8);
-                BakeCache.Publish(output, cache, produced.Concat(new[] { "wardrobe-assets.txt" }).ToArray());
+                BakeCache.PublishStaged(output, cache, produced.Concat(new[] { "wardrobe-assets.txt" }).ToArray());
                 message = "Prepared the selected Workshop wardrobe and " +
                     produced.Count(file => file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) + " textures." +
                     (resized > 0 ? " Resized " + resized + " staged wardrobe masks and patches." : "") +
@@ -536,8 +542,8 @@ namespace PzreWorkshopBridge
             using (var values = new MemoryStream())
             using (var writer = new BinaryWriter(values, Utf8, true))
             {
-                writer.Write("wardrobe-v5");
-                // Keep v5 caches for selections without these texture conversions.
+                // v6 preserves custom body slots with path components, e.g. apk:3/4Hat.
+                writer.Write("wardrobe-v6");
                 if (adaptTextures)
                     writer.Write("wardrobe-textures-v1");
                 writer.Write(outfits);

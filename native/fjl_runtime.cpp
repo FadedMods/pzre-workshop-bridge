@@ -5,12 +5,16 @@
 #include "runtime_performance.hpp"
 #include "save_hooks.hpp"
 #include "lua.h"
+#include <mutex>
+#include <unordered_map>
 #include <windows.h>
 #include <atomic>
 #include <stdexcept>
 
 namespace pzre {
 namespace {
+std::mutex patchLock;
+std::unordered_map<std::string, std::string> missingTargets;
 struct FjlMethods {
     JavaVM* vm = nullptr;
     jclass api = nullptr;
@@ -272,6 +276,45 @@ std::string captureFjlPopulationCheckpoint(uint64_t world)
     return result ? luaString(env, result) : std::string{};
 }
 
+// Only expose a validated game symbol. Loader exceptions may contain local
+// paths or unrelated mod text and remain in the normal startup report.
+void recordFjlPatchResult(const std::string& modId, std::string_view error)
+{
+    std::string_view target;
+    const auto arrow = error.rfind(" -> zombie.");
+    if (error.rfind("Patch validation failed for zombie.", 0) == 0 &&
+            error.find("No matching method for ") != std::string_view::npos && arrow != std::string_view::npos) {
+        target = error.substr(arrow + 4);
+        const auto separator = target.find('#');
+        if (target.size() > 180 || separator == std::string_view::npos || separator + 1 >= target.size() ||
+                target.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_$.#") !=
+                    std::string_view::npos)
+            target = {};
+    }
+    constexpr std::string_view prefix = "Patch validation failed for ";
+    constexpr std::string_view marker = ": Patch target not found: ";
+    if (error.rfind(prefix, 0) == 0) {
+        const auto split = error.find(marker, prefix.size());
+        if (split != error.npos) {
+            const auto owner = error.substr(prefix.size(), split - prefix.size());
+            if (owner == error.substr(split + marker.size()) && owner.rfind("zombie.", 0) == 0 &&
+                owner.size() > 7 && owner.size() <= 180 &&
+                owner.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_$.") == owner.npos)
+                target = owner;
+        }
+    }
+    const std::lock_guard guard(patchLock);
+    if (target.empty()) missingTargets.erase(modId);
+    else missingTargets.insert_or_assign(modId, std::string(target));
+}
+
+std::string missingFjlPatchTarget(const std::string& modId)
+{
+    const std::lock_guard guard(patchLock);
+    const auto it = missingTargets.find(modId);
+    return it == missingTargets.end() ? std::string{} : it->second;
+}
+
 void exposeFjlRuntime(lua_State* l)
 {
     lua_newtable(l);
@@ -287,6 +330,15 @@ void exposeFjlRuntime(lua_State* l)
     lua_setfield(l, -2, "getLoaderVersion");
     lua_pushcfunction(l, statusText);
     lua_setfield(l, -2, "getStatusText");
+    lua_pushcfunction(l, [](lua_State* state) {
+        const char* id = lua_type(state, 1) == LUA_TSTRING ? lua_tostring(state, 1) : nullptr;
+        if (!id) return 0;
+        const auto target = missingFjlPatchTarget(id);
+        if (target.empty()) return 0;
+        lua_pushlstring(state, target.data(), target.size());
+        return 1;
+    });
+    lua_setfield(l, -2, "getMissingPatchTarget");
     lua_setglobal(l, "FadedJavaLoaderBridge");
 }
 

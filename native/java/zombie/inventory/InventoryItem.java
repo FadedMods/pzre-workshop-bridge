@@ -16,6 +16,8 @@ import zombie.entity.components.fluids.FluidContainer;
 import zombie.iso.objects.IsoWorldInventoryObject;
 import zombie.scripting.ScriptManager;
 import zombie.scripting.objects.Item;
+import zombie.scripting.objects.AmmoType;
+import zombie.scripting.objects.ResourceLocation;
 import zombie.scripting.objects.ItemBodyLocation;
 
 /** The item identity owned by the fork's inventory registry. */
@@ -107,6 +109,31 @@ public class InventoryItem extends GameEntity {
 
     public int getMaxAmmo() { return weaponDefinition().maxAmmo(); }
 
+    // Keep Lua and Java round choices on the item, including detached items that
+    // will later transfer their ModData into a live container.
+    public AmmoType getAmmoType() {
+        if (hasModData()) {
+            var data = getModData();
+            var value = data.rawget("pzre.weapon.ammo");
+            if (Boolean.FALSE.equals(value)) return null;
+            if (value instanceof String id) {
+                var key = ResourceLocation.of(id);
+                var type = AmmoType.get(key);
+                if (type == null && data.rawget("pzre.weapon.ammoItem") instanceof String item
+                        && !ResourceLocation.DEFAULT_NAMESPACE.equals(key.getNamespace()))
+                    type = AmmoType.register(id, item);
+                return type;
+            }
+        }
+        return weaponDefinition().ammoType();
+    }
+
+    public void setAmmoType(AmmoType value) {
+        var data = getModData();
+        data.rawset("pzre.weapon.ammo", value == null ? Boolean.FALSE : value.toString());
+        data.rawset("pzre.weapon.ammoItem", value == null ? null : value.getItemKey());
+    }
+
     public int getMaxUses() {
         int count = isDetached() ? -1 : NativeTransactions.readItemUses(world, id, true);
         return count >= 0 ? count : weaponDefinition().maxUses();
@@ -144,6 +171,12 @@ public class InventoryItem extends GameEntity {
 
     public Item getScriptItem() { return ScriptManager.instance.getItem(getFullType()); }
 
+    private zombie.core.textures.Texture texture;
+    public zombie.core.textures.Texture getTexture() {
+        return texture == null ? zombie.core.textures.Texture.itemTexture(getFullType()) : texture;
+    }
+    public void setTexture(zombie.core.textures.Texture value) { texture = value; }
+
     public String getDisplayName() {
         String name = OutfitManager.instance.displayName(getFullType());
         return name == null ? getType() : name;
@@ -166,7 +199,22 @@ public class InventoryItem extends GameEntity {
         return isDetached() ? null : NativeTransactions.container(world, NativeTransactions.itemData(world, id).owner());
     }
 
-    public IsoWorldInventoryObject getWorldItem() { return isDetached() ? null : NativeTransactions.worldItem(world, id); }
+    private IsoWorldInventoryObject worldItem;
+
+    public IsoWorldInventoryObject getWorldItem() {
+        if (isDetached()) return null;
+        // A floor reference can go stale between Lua callbacks. Check the native
+        // floor before returning it, including after a container transfer.
+        var linked = worldItem;
+        if (linked != null && linked.getSquare() != null && linked.getItem() == this) return linked;
+        return NativeTransactions.worldItem(world, id);
+    }
+
+    public void setWorldItem(IsoWorldInventoryObject object) {
+        if (object != null && object.getItem() != this)
+            throw new IllegalArgumentException("Floor object belongs to a different item");
+        worldItem = object;
+    }
 
     public String getFullType() { return isDetached() ? detachedType : NativeTransactions.itemFullType(world, id); }
 

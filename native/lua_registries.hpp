@@ -8,6 +8,7 @@ void exposeRegistries(lua_State* l);
 std::string_view checkItemTag(lua_State* l, int argument);
 std::string_view checkItemType(lua_State* l, int argument);
 void pushItemType(lua_State* l, std::string_view id);
+void pushAmmoType(lua_State* l, std::string_view id);
 void pushItemTag(lua_State* l, std::string_view id);
 void pushBodyLocation(lua_State* l, std::string_view id);
 std::string_view checkIsoFlag(lua_State* l, int argument);

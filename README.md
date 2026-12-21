@@ -1,22 +1,20 @@
 # PZ: RE Workshop Bridge
 
-[Download 0.35.5.4 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.5.4/PZRE-Workshop-Bridge-0.35.5.4.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.5.4) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
+[Download 0.35.8.0 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.8.0/PZRE-Workshop-Bridge-0.35.8.0.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.8.0) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
 
-This **preview** runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. Version **0.35.5.4** fixes sliding Project A-Life survivors and missing on-screen dialogue. It keeps dependency selection, Auto-sort and the previous Lua fixes. Compatibility varies by mod and feature. Java support remains experimental.
-
-> **Source update 0.35.7 (this branch, December 18):** adds the PZ: RE `a56fb6516` build and fixes several Project A-Life failures found in a full A-Life check on it. See [0.35.7 on a56fb6516](#0357-on-a56fb6516). There is no prebuilt download for 0.35.7 yet. Build it from source, or use 0.35.5.4 on `d4f04ee7b`.
+This **preview** runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. Version **0.35.8.0** adds PZ: RE `1b6561cfb` and focuses on Armor Pk 2.0. Install the mod separately and select **ArmorPk2** by itself for the tested setup. Java support remains experimental.
 
 The launcher creates a separate `pz-workshop.exe`, leaves `pz.exe` intact and prepares mod assets in a separate cache. It reads game files from your own installation. This project is unaffiliated with The Indie Stone and the PZ: RE authors.
 
 ## Install or update
 
-1. Use Windows 10 or 11 x64 with .NET Framework 4.8 and a Steam installation of Project Zomboid Build 42. We tested the 0.35.5.4 download on PZ: RE `d4f04ee7b` and the 0.35.7 source on `a56fb6516`, both with the 42.23.0 catalog. The launcher checks the fork executable before starting.
+1. Use Windows 10 or 11 x64 with .NET Framework 4.8 and a Steam installation of Project Zomboid Build 42. This preview targets PZ: RE `1b6561cfb`. The launcher checks the fork executable before starting.
 2. Close the game and launcher. **Back up your saves**, including the matching `.workshop` files and the `workshop-bridge` folder. Try a fresh solo world first. Keep the same mod selection when reopening it.
-3. Extract [PZRE-Workshop-Bridge-0.35.5.4.zip](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.5.4/PZRE-Workshop-Bridge-0.35.5.4.zip) and run `PZRE-Workshop-Bridge.exe`. To update, replace the previous launcher with the extracted executable. The source archives on GitHub are for developers.
+3. Extract [PZRE-Workshop-Bridge-0.35.8.0.zip](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.8.0/PZRE-Workshop-Bridge-0.35.8.0.zip) and run `PZRE-Workshop-Bridge.exe`. To update, replace the previous launcher with the extracted executable. The source archives on GitHub are for developers.
 4. Select the fork folder containing `pz.exe`. Choose Workshop subscriptions and local mods. Review the order and dependencies below. **Load mods** saves and prepares the selection, **Launch** also starts the game, and **Restore** clears the selection. The first bake can take several minutes.
-5. Use the fork UI for the A-Life tests below. For mods supplying a replacement interface, try **Replace fork UI**.
+5. For Armor Pk 2.0 select **Replace fork UI** and try a fresh solo save.
 
-The older profiles for `8e26fe268`, `f95f254a1`, `5ac21e1a8`, `deb8f98f7`, `ef4deb575`, `de755460d` and `3813ee58b` remain available. They were not retested for this preview. New fork builds may require an updated bridge.
+The older profiles for `a56fb6516`, `d4f04ee7b`, `8e26fe268`, `f95f254a1`, `5ac21e1a8`, `deb8f98f7`, `ef4deb575`, `de755460d` and `3813ee58b` remain available. They were not retested for this preview. New fork builds may require an updated bridge.
 
 To uninstall, close the game and keep your backups. Remove the bridge copies of `pz-workshop.exe`, `pz-workshop.exe.stamp`, `PzreWorkshopRuntime.dll` and `PZRE-Workshop-Bridge.exe` from the fork folder. Preserve any settings and mod data you need before removing the bridge's `workshop-bridge` folder.
 
@@ -26,7 +24,15 @@ To uninstall, close the game and keep your backups. Remove the bridge copies of 
 - Uncheck dependent mods before removing a shared requirement. Removing a mod leaves its libraries checked.
 - Click **Auto-sort** to put requirements first and apply `loadModBefore` and `loadModAfter` hints where possible. Optional mods stay off. Check the **Order** column and review any conflicting hints before saving. Sorting cannot resolve every conflict or guarantee higher FPS.
 
-## What works in this preview
+## Armor Pk 2.0 on 1b6561cfb
+
+The bridge handles nested clothing locations, custom equipment slots, clothing changes and character appearance calls. In solo play it connects Lua night vision to the game renderer. First-time asset preparation may take several minutes.
+
+In a fresh solo world, Lua created 1,361 Armor Pack items. The Wolf jacket upgrade and GPNVG-18 battery charge survived save and reload. The Fit Room opened with 27 controls. An equipped survivor blocked an upper torso scratch at the same step the unarmored control was injured. Three Armor Pack items appeared in filled world containers.
+
+**Limits.** Night vision toggles but the green image is severely overexposed. A character preview appeared over the test scene. Full outfit coverage, multiplayer, mixed profiles and EFZ Java are unverified on this build. The distant zombie population function changed. This build leaves that function untouched, so script-owned NPCs may disappear at distance. The older A-Life results below apply only to their named game versions.
+
+## Earlier test results
 
 ### 0.35.7 on a56fb6516
 

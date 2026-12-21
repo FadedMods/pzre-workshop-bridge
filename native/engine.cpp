@@ -1,3 +1,4 @@
+#include "item_definition.hpp"
 #include "runtime.hpp"
 #include "model_preview.hpp"
 #include "craft_recipes.hpp"
@@ -39,7 +40,7 @@
 
 namespace pzre {
 namespace {
-enum class ForkLayout { Imported, Legacy, De755, Ef4, Deb8, FiveAc, F95, EightE, D4, A56 };
+enum class ForkLayout { Imported, Legacy, De755, Ef4, Deb8, FiveAc, F95, EightE, D4, A56, B1 };
 
 ForkLayout forkLayout() noexcept
 {
@@ -66,6 +67,8 @@ ForkLayout forkLayout() noexcept
                     return ForkLayout::F95;
                 if (id == "d4f04ee7b")
                     return ForkLayout::D4;
+                if (id == "1b6561cfb")
+                    return ForkLayout::B1;
                 if (id == "a56fb6516")
                     return ForkLayout::A56;
                 if (id == "8e26fe268")
@@ -114,12 +117,17 @@ bool f95Layout() noexcept
 bool eightELayout() noexcept
 {
     const auto layout = forkLayout();
-    return layout == ForkLayout::EightE || layout == ForkLayout::D4 || layout == ForkLayout::A56;
+    return layout == ForkLayout::EightE || layout == ForkLayout::D4 || layout == ForkLayout::A56 || layout == ForkLayout::B1;
 }
 
 bool d4Layout() noexcept
 {
     return forkLayout() == ForkLayout::D4;
+}
+
+bool b1Layout() noexcept
+{
+    return forkLayout() == ForkLayout::B1;
 }
 
 bool a56Layout() noexcept
@@ -244,6 +252,7 @@ std::string loadField(const char* text)
     return value;
 }
 
+thread_local unsigned loadBatchDepth = 0;
 void writeLoad(const char* kind, const char* name, bool ok, const char* detail, bool start, bool finish = false)
 {
     static std::mutex gate;
@@ -268,7 +277,10 @@ void writeLoad(const char* kind, const char* name, bool ok, const char* detail, 
         pending.clear();
         reset = true;
     }
-    pending += loadField(kind) + '\t' + loadField(name) + '\t' + (ok ? "ok" : "fail") + '\t' + loadField(detail) + "\r\n";
+    if (kind)
+        pending += loadField(kind) + '\t' + loadField(name) + '\t' + (ok ? "ok" : "fail") + '\t' + loadField(detail) + "\r\n";
+    if (pending.empty() || (loadBatchDepth && ok && !start && !finish && pending.size() < 65536))
+        return;
 
     // Preserve rows while a reader has the report open without write sharing.
     for (unsigned attempt = 0; ; ++attempt) {
@@ -292,6 +304,15 @@ void writeLoad(const char* kind, const char* name, bool ok, const char* detail, 
         return;
     }
 }
+}
+
+LuaLoadBatch::LuaLoadBatch() noexcept { ++loadBatchDepth; }
+LuaLoadBatch::~LuaLoadBatch() noexcept
+{
+    if (--loadBatchDepth == 0) {
+        try { writeLoad(nullptr, nullptr, true, nullptr, false, true); }
+        catch (...) {}
+    }
 }
 
 void beginLoadReport() noexcept
@@ -344,6 +365,7 @@ constexpr ItemRegistryLayout f95Items{0x44ba90, 0xe785d8, 0x35ed60};
 constexpr ItemRegistryLayout eightEItems{0x19e90, 0x2c2cb20, 0x659a00};
 constexpr ItemRegistryLayout d4Items{0x6f4230, 0x294b3e0, 0x2f2d40};
 constexpr ItemRegistryLayout a56Items{0x4683e0, 0xf15080, 0x48b920};
+constexpr ItemRegistryLayout b1Items{0x763880, 0x2bf5470, 0x2a64f0};
 
 const ItemRegistryLayout& itemRegistryLayout() noexcept
 {
@@ -352,7 +374,7 @@ const ItemRegistryLayout& itemRegistryLayout() noexcept
     if (f95Layout())
         return f95Items;
     if (eightELayout())
-        return pzre::a56Layout() ? a56Items : pzre::d4Layout() ? d4Items : eightEItems;
+        return pzre::b1Layout() ? b1Items : pzre::a56Layout() ? a56Items : pzre::d4Layout() ? d4Items : eightEItems;
     if (ef4Layout())
         return ef4Items;
     if (deb8Layout())
@@ -360,7 +382,6 @@ const ItemRegistryLayout& itemRegistryLayout() noexcept
     return de755WorldLayout() ? de755Items : legacyItems;
 }
 
-constexpr size_t itemStride = 0xd0;
 constexpr size_t itemDisplayName = 0x10;
 constexpr size_t itemKindOffset = 0x30;
 constexpr size_t itemWeight = 0x34;
@@ -583,6 +604,12 @@ Config readConfig(const fs::path& path)
                 start = next + 1;
             }
         }
+        else if (kind == "model-script") {
+            const auto tab = value.find('\t');
+            if (tab == 0 || tab == std::string::npos || value.find('\t', tab+1) != std::string::npos)
+                throw std::runtime_error("Malformed model script row");
+            config.modelScripts.insert_or_assign(value.substr(0, tab), value.substr(tab + 1));
+        }
         else if (kind == "item-text") {
             const auto tab = value.find('\t');
             const auto next = tab == std::string::npos ? tab : value.find('\t', tab + 1);
@@ -592,9 +619,18 @@ Config readConfig(const fs::path& path)
             const auto property = field == "doubleclickrecipe" ? std::optional(ItemTextField::DoubleClickRecipe) :
                 field == "tooltip" ? std::optional(ItemTextField::Tooltip) :
                 field == "canbandage" ? std::optional(ItemTextField::CanBandage) :
-                field == "canbeactivated" ? std::optional(ItemTextField::CanBeActivated) : std::nullopt;
+                field == "canbeactivated" ? std::optional(ItemTextField::CanBeActivated) :
+                field == "ammotype" ? std::optional(ItemTextField::AmmoType) :
+                field == "maxammo" ? std::optional(ItemTextField::MaxAmmo) :
+                field == "ammobox" ? std::optional(ItemTextField::AmmoBox) :
+                field == "magazinetype" ? std::optional(ItemTextField::MagazineType) :
+                field == "ranged" ? std::optional(ItemTextField::Ranged) :
+                field == "parttype" ? std::optional(ItemTextField::PartType) :
+                field == "mounton" ? std::optional(ItemTextField::MountOn) : std::nullopt;
             if (property)
                 config.itemTexts[value.substr(0, tab)].insert_or_assign(*property, value.substr(next + 1));
+            else if (!field.empty() && field.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789") == field.npos)
+                config.itemProperties[value.substr(0, tab)].insert_or_assign(std::string(field), value.substr(next + 1));
         }
         else if (kind == "item-unbaked") {
             if (value.empty() || value.find('\t') != std::string::npos)
@@ -744,7 +780,7 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
         constexpr uintptr_t deb8SandboxRva = 0x2c51900;
         constexpr uintptr_t fiveAcSandboxRva = 0xf3f818;
         constexpr uintptr_t f95SandboxRva = 0x11a5000;
-        constexpr FamilyRva sandboxAddress{0x2f59548, 0x2c77e08, 0x1241eb8};
+        constexpr FamilyRva sandboxAddress{0x2f59548, 0x2c77e08, 0x1241eb8, 0x2f22318};
         const auto sandboxRva = eightELayout() ? sandboxAddress.current() : f95Layout() ? f95SandboxRva :
             fiveAcLayout() ? fiveAcSandboxRva : deb8Layout() ? deb8SandboxRva : ef4SandboxRva;
         const auto* record = image ? image + sandboxRva : nullptr;
@@ -784,7 +820,7 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
     static constexpr auto itemPath = "data/items/items.txt";
     auto baked = config.bakedAssets.find(itemPath);
     items->readCatalog(root / fs::u8path(baked == config.bakedAssets.end() ? itemPath : baked->second),
-        config.itemTags, config.unbakedItems, config.itemTexts);
+        config.itemTags, config.unbakedItems, config.itemTexts, config.itemProperties);
     std::shared_ptr<LootEdits> loot;
     if (withLoot && !config.lua.empty()) {
         try {
@@ -1319,14 +1355,14 @@ ItemEdits::ItemEdits(const unsigned char* image, const ItemModules& moduleNames,
     OdinArray table{};
     std::memcpy(&table, image + registry.table, sizeof table);
     if (table.size <= 0 || table.size > UINT16_MAX ||
-        !readable(table.data, static_cast<size_t>(table.size) * itemStride, true))
+        !readable(table.data, static_cast<size_t>(table.size) * nativeItemDefinitionStride(), true))
         return;
     itemRecords = table.data;
     // The 8e native game builds item_defs once at startup and never replaces its names.
     if (eightELayout())
         nativeItemNames.resize(static_cast<size_t>(table.size));
     for (int64_t index = 0; index < table.size; ++index) {
-        unsigned char* record = table.data + index * itemStride;
+        unsigned char* record = table.data + index * nativeItemDefinitionStride();
         OdinString name{};
         std::memcpy(&name, record, sizeof name);
         if (name.size <= 0 || name.size > 512 || !readable(name.data, static_cast<size_t>(name.size)))
@@ -1349,7 +1385,7 @@ ItemEdits::ItemEdits(const unsigned char* image, const ItemModules& moduleNames,
                 : reinterpret_cast<FindLegacy>(find)(&query, context);
             const auto index = match & 0xffff;
             if ((match & 0x10000) != 0 && index < static_cast<uint64_t>(table.size))
-                entry.second = reinterpret_cast<float*>(table.data + index * itemStride + itemWeight);
+                entry.second = reinterpret_cast<float*>(table.data + index * nativeItemDefinitionStride() + itemWeight);
         }
         if (entry.second)
             itemNames.push_back(entry.first);
@@ -1380,7 +1416,7 @@ std::optional<uint16_t> ItemEdits::nativeIndex(std::string_view id) const noexce
     const auto* weight = reinterpret_cast<const unsigned char*>(find(id));
     if (!weight || !itemRecords)
         return std::nullopt;
-    return static_cast<uint16_t>((weight - itemRecords - itemWeight) / itemStride);
+    return static_cast<uint16_t>((weight - itemRecords - itemWeight) / nativeItemDefinitionStride());
 }
 
 bool ItemEdits::hasFluidContainer(std::string_view id) const noexcept
@@ -1435,10 +1471,11 @@ std::optional<uint8_t> ItemEdits::kind(std::string_view id) const noexcept
 }
 
 void ItemEdits::readCatalog(const fs::path& file, const ItemTags& declared, const UnbakedItemNames& unbaked,
-    const ItemTexts& texts)
+    const ItemTexts& texts, const ItemProperties& properties)
 {
     unbakedNames = unbaked;
     declaredText = texts;
+    bakedScriptProperties = properties;
     for (const auto& name : unbaked)
         if (name.compare(0, 5, "Base.") == 0)
             unbakedNames.insert(name.substr(5));
@@ -1484,7 +1521,7 @@ void ItemEdits::readCatalog(const fs::path& file, const ItemTags& declared, cons
             }
         }
         constexpr std::pair<std::string_view, const char*> bakedFields[] = {
-            {"\tuses=", "maxuses"},
+            {"\twear=", "wear"}, {"\tuses=", "maxuses"},
             {"\tattach=", "attachmenttype"}, {"\tattach_provides=", "attachmentsprovided"},
             {"\tattach_replace=", "attachmentreplacement"}, {"\ttwo_hand=", "twohandweapon"}
         };
@@ -1669,7 +1706,7 @@ std::optional<double> ItemEdits::scriptNumber(std::string_view id, ItemNumberFie
     const auto definition = nativeIndex(id);
     if (!definition)
         return std::nullopt;
-    const auto* record = itemRecords + *definition * itemStride;
+    const auto* record = itemRecords + *definition * nativeItemDefinitionStride();
     if ((field == ItemNumberField::Capacity || field == ItemNumberField::WeightReduction) && record[itemKindOffset] != 2)
         return std::nullopt;
     const auto staged = pendingScriptNumbers.find({*definition, field});
@@ -1713,8 +1750,8 @@ bool ItemEdits::acceptsScriptProperty(std::string_view key) const
             "attachmenttype", "attachmentsprovided", "clothingitemextra", "clothingitemextraoption",
             "clothingextrasubmenu", "onbreak", "secondaryanimmask", "secondaryanimmaskattachment",
             "evolvedrecipename", "replaceondeplete", "replaceonuse", "replaceonuseon",
-            "replaceinprimaryhand", "replaceinsecondhand", "foodtype", "visionmodifier", "bloodlocation"}) ||
-        listedProperty(name, {"canhaveholes", "keepondeplete", "disappearonuse", "twohandweapon", "requiresequippedbothhands",
+            "replaceinprimaryhand", "replaceinsecondhand", "foodtype", "visionmodifier", "bloodlocation", "consolidateoption", "modelweaponpart"}) ||
+        listedProperty(name, {"cantbeconsolided", "canhaveholes", "keepondeplete", "disappearonuse", "twohandweapon", "requiresequippedbothhands",
             "splatbloodonnodeath", "removeunhappinesswhencooked"}) ||
         listedProperty(name, {"usedelta", "maxuses", "mindamage", "maxdamage", "weightempty", "insulation",
             "windresistance", "waterresistance", "discomfortmodifier", "maxhitcount", "criticalchance",
@@ -1745,7 +1782,7 @@ bool ItemEdits::setScriptProperty(std::string_view id, std::string_view key, std
     if (!canonical || !acceptsScriptProperty(property))
         return false;
     std::string stored(value);
-    if (listedProperty(property, {"canhaveholes", "keepondeplete", "disappearonuse", "twohandweapon", "requiresequippedbothhands",
+    if (listedProperty(property, {"cantbeconsolided", "canhaveholes", "keepondeplete", "disappearonuse", "twohandweapon", "requiresequippedbothhands",
             "splatbloodonnodeath", "removeunhappinesswhencooked"})) {
         bool flag = false;
         if (!booleanText(value, flag))
@@ -1808,7 +1845,7 @@ void ItemEdits::applyScriptNumbers(const NumericEdits& changes, void* context)
     if (context) {
         for (const auto& [key, value] : changes) {
             const auto [definition, field] = key;
-            const auto* record = itemRecords + definition * itemStride;
+            const auto* record = itemRecords + definition * nativeItemDefinitionStride();
             const auto previous = readItemNumber(itemImage, record, field);
             if (!previous || *previous == value)
                 continue;
@@ -1821,7 +1858,7 @@ void ItemEdits::applyScriptNumbers(const NumericEdits& changes, void* context)
     }
     for (const auto& [key, value] : changes) {
         const auto [definition, field] = key;
-        writeItemNumber(itemImage, itemRecords + definition * itemStride, field, value);
+        writeItemNumber(itemImage, itemRecords + definition * nativeItemDefinitionStride(), field, value);
     }
     if (!bags.empty())
         nativeInventoryRefreshBagDefinitions(itemImage, context, bags);
@@ -1851,7 +1888,7 @@ void ItemEdits::commit(bool fromLua, void* context)
         for (const auto& edit : pendingScriptNumbers) {
             const auto [definition, field] = edit.first;
             if (fromLua) {
-                const auto previous = readItemNumber(itemImage, itemRecords + definition * itemStride, field);
+                const auto previous = readItemNumber(itemImage, itemRecords + definition * nativeItemDefinitionStride(), field);
                 if (previous)
                     luaNumberBaseline.try_emplace(edit.first, *previous);
             }
@@ -2101,6 +2138,7 @@ constexpr PlayLayout f95Play{0xe77508, 0xe68808, 0x58a320, 0x716260, 0x6457c0, 0
 constexpr PlayLayout eightEPlay{0x2c2b9f0, 0x2c1ccf0, 0x192b60, 0x23d9d0, 0x73bed0, 0x6abb00};
 constexpr PlayLayout d4Play{0x294a288, 0x293b588, 0x72acc0, 0x754f70, 0x56d580, 0x29ea0};
 constexpr PlayLayout a56Play{0xf13f28, 0xf05228, 0x384680, 0x2c6290, 0x16e0a0, 0x602530};
+constexpr PlayLayout b1Play{0x2bf4318, 0x2be5558, 0x348250, 0x627a50, 0x7a2630, 0x176860};
 enum class TownGameMode : unsigned char { Playing = 0, PauseMenu = 1, MainMenu = 2, Dead = 8 };
 struct NativeUiLayout {
     uintptr_t draw;
@@ -2113,12 +2151,13 @@ constexpr NativeUiLayout f95Ui{0x3c0700, 0xc33c0};
 constexpr NativeUiLayout eightEUi{0x6b2f0, 0x2d2740};
 constexpr NativeUiLayout d4Ui{0xa31b0, 0x409570};
 constexpr NativeUiLayout a56Ui{0x3d9950, 0x2b13d0};
+constexpr NativeUiLayout b1Ui{0x36d4d0, 0x78a300};
 std::atomic<pzre::UiScene> nativeUiSuppressed{pzre::UiScene::None};
 
 const NativeUiLayout& nativeUiLayout() noexcept
 {
     if (pzre::eightELayout())
-        return pzre::a56Layout() ? a56Ui : pzre::d4Layout() ? d4Ui : eightEUi;
+        return pzre::b1Layout() ? b1Ui : pzre::a56Layout() ? a56Ui : pzre::d4Layout() ? d4Ui : eightEUi;
     if (pzre::f95Layout())
         return f95Ui;
     return pzre::fiveAcLayout() ? fiveAcUi : deb8Ui;
@@ -2148,7 +2187,7 @@ const PlayLayout& playLayout() noexcept
     if (pzre::f95Layout())
         return f95Play;
     if (pzre::eightELayout())
-        return pzre::a56Layout() ? a56Play : pzre::d4Layout() ? d4Play : eightEPlay;
+        return pzre::b1Layout() ? b1Play : pzre::a56Layout() ? a56Play : pzre::d4Layout() ? d4Play : eightEPlay;
     if (pzre::deb8Layout())
         return deb8Play;
     return pzre::ef4Layout() ? ef4Play : de755Play;
@@ -2314,7 +2353,7 @@ extern "C" __declspec(dllexport) void PzreEightESetCursor(int64_t kind, void* co
     current = kind;
     const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
     using SetCursor = void (*)(int64_t, void*);
-    reinterpret_cast<SetCursor>(image + pzre::FamilyRva{0x23e3b0, 0x755910, 0x2c6c30}.current())(kind, context);
+    reinterpret_cast<SetCursor>(image + pzre::FamilyRva{0x23e3b0, 0x755910, 0x2c6c30, 0x6283f0}.current())(kind, context);
 }
 
 extern "C" __declspec(dllexport) void PzreDe755Play(float delta, void* context) noexcept

@@ -14,9 +14,80 @@ import LuaCoverage as coverage
 import LuaFailureDiff as failures
 import LuaPerformance as performance
 from LuaBoot import verify_checks
+from WorkshopRunReport import firearms_evidence, interaction_evidence
 
 
 class CoverageTest(unittest.TestCase):
+    def test_efz_needs_the_loader_exports_and_matching_save(self):
+        phases = dict(active=["EscapeFromZomboidFirearms", "SWMG", "ProjectALifeNPCs"])
+        checks = "script item key ammo magazines registration rounds parts variables stats assembly model js5 hands"
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            for phase, action in (("create", "created"), ("reopen", "restored")):
+                phases[phase] = dict(lua_failure_rows=0, harness_complete=True)
+                log = "".join(f"PZRE-EFZ {check} ok value\n" for check in checks.split())
+                log += "PZRE-EFZ java ok version=1.2.5.2 weaponDrawn=false\n"
+                log += f"PZRE-EFZ inventory ok {action} gun round\n"
+                (folder / (phase + ".log")).write_text(log)
+                (folder / (phase + ".tsv")).write_text("java\tEscapeFromZomboidFirearms\tok\t\n")
+            self.assertTrue(firearms_evidence(folder, phases, True)["same_saved_weapon_and_round"])
+            created = (folder / "create.log").read_text()
+            warmup = "PZRE-EFZ inventory ok created other gun\nharness: save world test\n"
+            (folder / "create.log").write_text(warmup + created)
+            self.assertTrue(firearms_evidence(folder, phases, True)["same_saved_weapon_and_round"])
+            (folder / "create.log").write_text("PZRE-EFZ stats fail invalid\n" + warmup + created)
+            with self.assertRaises(ValueError):
+                firearms_evidence(folder, phases, True)
+            (folder / "create.log").write_text(created)
+            for bad in (log.replace("java ok", "java fail"), log.replace("js5 ok", "other ok"),
+                        log.replace("1.2.5.2", "1.2.5.1"), log.replace("false", "nil"),
+                        log.replace("hands ok", "hands fail"),
+                        log.replace("gun round", "gun other"), log + "[TW] Java part not loaded\n",
+                        log + "PZRE-EFZ java ok duplicate\n"):
+                (folder / "reopen.log").write_text(bad)
+                with self.assertRaises(ValueError):
+                    firearms_evidence(folder, phases, True)
+            (folder / "reopen.log").write_text(log)
+            (folder / "reopen.tsv").write_text("java\tEscapeFromZomboidFirearms\tfail\tmissing\n")
+            with self.assertRaises(ValueError):
+                firearms_evidence(folder, phases, True)
+            phases["active"].append("TimedActionHandsProbe")
+            ready = ("Started ZombieBuddy Java mod zb.bridgeprobe.hands.owner.test\n"
+                     "Lua session published after legacy Java startup\n")
+            menu = "Lua executed: OnMainMenuEnter\n"
+            for phase, text in (("create", created), ("reopen", log)):
+                (folder / (phase + ".tsv")).write_text("java\tTimedActionHandsProbe\tok\t\n"
+                                                       "java\tEscapeFromZomboidFirearms\tok\t\n")
+                body = text.replace("hands ok value", "hands ok Lua and Java")
+                (folder / (phase + ".log")).write_text(ready + menu + body)
+            self.assertTrue(firearms_evidence(folder, phases, True)["create"]["test_plugin_started_before_menu"])
+            (folder / "reopen.log").write_text(menu + ready + body)
+            with self.assertRaisesRegex(ValueError, "startup-order"):
+                firearms_evidence(folder, phases, True)
+
+    def test_interaction_report_requires_projection_and_hyphenated_speech(self):
+        checks = ["arrival", "prepare", "entrance", "fit", "visibility", "projection",
+                  "player-speech", "conversation", "boundary", "board", "route", "exit"]
+        log = "".join("PZRE-INTERACT " + key + " ok yes\n" for key in checks)
+        log += ("PZRE-INTERACT strike ok 1 -> 0.5\nPZRE-INTERACT drive ok 22 at 1,2\n"
+                "PZRE-INTERACT talk heard=1 answered=1\nPZRE-INTERACT speech drawn=1\n"
+                "PZRE-INTERACT bubbles shown=1\n")
+        phase = {"project_a_life": {"runtime_faults": 0}, "lua_failures_by_source": {}}
+        phases = dict(create=phase, reopen=phase)
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder/"reopen.log").write_text(log + "PZRE-INTERACT restored ok 22\n")
+            create = folder/"create.log"
+            create.write_text(log)
+            result = interaction_evidence(folder, phases, True)
+            self.assertIn("player-speech", result["create"]["observed"])
+            for bad in (log.replace("projection ok", "unrelated ok"),
+                        log.replace("player-speech ok", "player-speech fail"),
+                        log + "PZRE-INTERACT player-speech ok yes\n"):
+                create.write_text(bad)
+                with self.assertRaises(ValueError):
+                    interaction_evidence(folder, phases, True)
+
     def test_exports_require_one_current_provider_and_no_duplicate_check(self):
         db=sqlite3.connect(":memory:")
         self.addCleanup(db.close)

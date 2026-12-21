@@ -1007,6 +1007,13 @@ bool LootEdits::capture(lua_State* l, const ItemEdits& items, bool startup)
             }
             const auto field = stringValue(l, -2);
             if (group.fields.count(field) == 0) {
+                // Mods keep idempotency flags beside ProceduralDistributions.list.
+                // Leave those Lua values alone. Pool entries inside list still
+                // go through the normal validation and rollback path.
+                if (group.parent < 0 && group.name == "ProceduralDistributions" && lua_isboolean(l, -1)) {
+                    lua_pop(l, 1);
+                    continue;
+                }
                 if (!lua_istable(l, -1) || !adoptPool(l, groupIndex, field, items, problem))
                     return fail(field.empty() ? group.name : field);
                 // Non-pool keys are accepted without a list. Remember them so a later

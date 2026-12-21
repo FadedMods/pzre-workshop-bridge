@@ -172,7 +172,9 @@ public:
     int64_t worldObjectIndex(lua_State* l, int argument, int x, int y, int z) const noexcept;
     bool pushWorldObjectAt(lua_State* l, int x, int y, int z, int64_t index) const;
     bool isContainerItem(lua_State* l, int index) const noexcept;
+    std::string_view itemKind(lua_State* l, int index) const noexcept;
     bool playerItemEquipped(lua_State* l, int index) const noexcept;
+    bool playerItemAttached(lua_State* l, int index) const;
 
 private:
     void bindDetachedItem(lua_State* l, int index, uint32_t id) const;

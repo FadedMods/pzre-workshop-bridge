@@ -106,6 +106,7 @@ public final class NativeWeapons {
     public static native boolean setGunFlags(long world, int item, int mask, int value);
     public static native float readPartModifier(long world, int weapon, int stat);
     public static native long playActorSound(long world, long actor, String name);
+    public static native boolean actorVoiceActive(long handle);
     public static native boolean attachPart(long world, long actor, int weapon, int part, String detachedType);
     public static native int detachPart(long world, long actor, int weapon, int slot);
     public static native boolean zombieOnFloor(long world, int zombie, float x, float y);

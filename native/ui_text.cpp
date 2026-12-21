@@ -1,4 +1,5 @@
 #include "ui_text.hpp"
+#include "fjl_runtime.hpp"
 #include "lua.h"
 #include "lauxlib.h"
 #include <windows.h>
@@ -291,6 +292,23 @@ int UiText::getText(lua_State* l)
     try {
         const std::string id(key, size);
         const auto found = ui.translations.find(id);
+        // EFZ infers a user denial from a missing export alone. Keep its dialog,
+        // title, feature list and preferences. Only correct the English diagnosis
+        // if this JVM's loader actually reported a missing game class or method.
+        if (found != ui.translations.end() &&
+                ((id == "UI_TW_JavaBlocked" && found->second.find("denied or not approved") != std::string::npos) ||
+                 (id == "UI_TW_JavaAllow" && found->second.find("hold Shift") != std::string::npos))) {
+            auto target = missingFjlPatchTarget("EscapeFromZomboidFirearms");
+            if (!target.empty()) {
+                target.erase(0, target.rfind('.') + 1);
+                std::replace(target.begin(), target.end(), '#', '.');
+                if (id == "UI_TW_JavaBlocked")
+                    lua_pushfstring(l, "PZRE could not load EFZ Java. The bridge lacks %s.", target.c_str());
+                else
+                    lua_pushliteral(l, "This needs a bridge update. Leave your ZombieBuddy approvals unchanged.");
+                return 1;
+            }
+        }
         if (found == ui.translations.end() && orNull) {
             lua_pushnil(l);
         } else {

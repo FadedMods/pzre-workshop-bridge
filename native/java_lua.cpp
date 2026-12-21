@@ -48,6 +48,7 @@ struct Methods {
     jmethodID initialize = nullptr;
     jmethodID load = nullptr;
     jmethodID invoke = nullptr;
+    jmethodID playerButtons = nullptr;
     jmethodID findObjectMethod = nullptr;
     jmethodID liveSquare = nullptr;
     jmethodID squareCoordinates = nullptr;
@@ -736,6 +737,10 @@ int invokeJava(lua_State* l)
     const int arguments = lua_gettop(l);
     if (arguments > maximumArguments)
         return luaL_error(l, "Too many Lua arguments for Java");
+    const auto* reference = static_cast<const jobject*>(luaL_testudata(l, lua_upvalueindex(1), javaFunctionClass));
+    if (!reference || !*reference)
+        return luaL_error(l, "Java callback is missing its function reference");
+    const auto target = *reference;
     auto* env = javaEnvironment(java.vm);
     if (!env)
         return luaL_error(l, "Cannot attach to the Java Lua runtime");
@@ -745,7 +750,6 @@ int invokeJava(lua_State* l)
         try {
             if (!locals.ok)
                 throw std::runtime_error("Cannot allocate Java Lua arguments");
-            const auto target = *static_cast<const jobject*>(lua_touserdata(l, lua_upvalueindex(1)));
             const auto values = javaValues(env, 1, arguments, env->IsInstanceOf(target, java.exportedFunction));
             const auto returned = static_cast<jobjectArray>(env->CallStaticObjectMethod(java.api, java.invoke, target, values));
             checkJava(env);
@@ -1570,6 +1574,33 @@ jobjectArray JNICALL modDataNames(JNIEnv* env, jclass)
     return nullptr;
 }
 
+jobjectArray JNICALL playerActionHands(JNIEnv* env, jclass, jlong revision)
+{
+    // Snapshot the currently scheduled Lua action. Never publish a reference to
+    // its table or resolve an inventory handle from a previous world.
+    auto* l = activeWorld.state;
+    if (!worldAccess(l) || !activeWorld.player || static_cast<uint64_t>(revision) != activeWorld.revision)
+        return nullptr;
+    try {
+        jobjectArray result = nullptr;
+        runLuaOperation(l, [&] {
+            if (lua_getfield(l, LUA_REGISTRYINDEX, "pzre.currentTimedAction") != LUA_TTABLE)
+                return;
+            const int action = lua_gettop(l);
+            for (auto field : {"overridesHands", "primaryHandItem", "secondaryHandItem",
+                               "primaryHandMdl", "secondaryHandMdl"}) {
+                lua_pushstring(l, field);
+                lua_rawget(l, action);
+            }
+            result = javaValues(env, action + 1, 5, true);
+        });
+        return result;
+    }
+    catch (const std::exception& failure) { throwJava(env, failure.what()); }
+    catch (...) { throwJava(env, "Cannot read timed action hand models"); }
+    return nullptr;
+}
+
 jobject JNICALL playerModData(JNIEnv* env, jclass, jlong revision)
 {
     try {
@@ -1814,12 +1845,26 @@ jobject JNICALL loadObjectModData(JNIEnv* env, jclass, jbyteArray saved)
 }
 }
 
+void publishJavaButtons(int mask)
+{
+    if (!java.vm || !java.playerButtons) return;
+    if (auto* env = javaEnvironment(java.vm)) {
+        env->CallStaticVoidMethod(java.api, java.playerButtons, static_cast<jint>(mask));
+        if (env->ExceptionCheck()) {
+            env->ExceptionDescribe();
+            env->ExceptionClear();
+            log("Java player input callback failed");
+        }
+    }
+}
+
 bool bindJavaLua(JavaVM* vm, JNIEnv* env)
 {
     const JavaLocals locals(env);
     if (!locals.ok)
         return false;
     java.api = retainClass(env, "pzre/bridge/NativeLua");
+    if (java.api) java.playerButtons = env->GetStaticMethodID(java.api, "playerButtons", "(I)V");
     java.reference = retainClass(env, "pzre/bridge/NativeLua$Reference");
     java.table = retainClass(env, "se/krka/kahlua/j2se/KahluaTableImpl");
     java.javaFunction = retainClass(env, "se/krka/kahlua/vm/JavaFunction");
@@ -1895,6 +1940,7 @@ bool bindJavaLua(JavaVM* vm, JNIEnv* env)
         {const_cast<char*>("putGlobalModData"), const_cast<char*>("(Ljava/lang/String;Lpzre/bridge/NativeLua$Table;)V"), reinterpret_cast<void*>(putModData)},
         {const_cast<char*>("globalModDataNames"), const_cast<char*>("()[Ljava/lang/String;"), reinterpret_cast<void*>(modDataNames)},
         {const_cast<char*>("saveGlobalModData"), const_cast<char*>("()V"), reinterpret_cast<void*>(saveGlobalModData)},
+        {const_cast<char*>("playerActionHands"), const_cast<char*>("(J)[Ljava/lang/Object;"), reinterpret_cast<void*>(playerActionHands)},
         {const_cast<char*>("playerModData"), const_cast<char*>("(J)Lse/krka/kahlua/vm/KahluaTable;"), reinterpret_cast<void*>(playerModData)},
         {const_cast<char*>("survivorModData"), const_cast<char*>("(JJ)Lse/krka/kahlua/vm/KahluaTable;"), reinterpret_cast<void*>(survivorModData)},
         {const_cast<char*>("adoptSurvivorModData"), const_cast<char*>("(JJLse/krka/kahlua/vm/KahluaTable;)V"), reinterpret_cast<void*>(adoptSurvivorModData)},

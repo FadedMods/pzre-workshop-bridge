@@ -180,12 +180,54 @@ public final class ProbeApi {
         return "ZbProbe";
     }
 
+    public static String ammunition() {
+        var base = zombie.scripting.objects.AmmoType.get(
+                zombie.scripting.objects.ResourceLocation.of("Bullets_556"));
+        if (base != zombie.scripting.objects.AmmoType.BULLETS_556) return "wrong base";
+        var custom = zombie.scripting.objects.AmmoType.register("bridgeprobe:match", "Probe.Match");
+        if (custom != zombie.scripting.objects.AmmoType.getByItemKey("Probe.Match").orElseThrow())
+            return "wrong registration";
+        zombie.inventory.InventoryItem item = new zombie.inventory.types.HandWeapon("Base.AssaultRifle");
+        item.setAmmoType(custom);
+        if (item.getAmmoType() != custom) return "wrong override";
+        item.setAmmoType(null);
+        if (item.getAmmoType() != null) return "clear failed";
+        return base.getItemKey() + "/" + custom.getItemKey();
+    }
+
     public static IsoGridSquare sameSquare(IsoGridSquare square) {
         return square;
     }
+    AMMO_COMPONENT_TEST
     REWRITE_METHOD
     KAHLUA_CORE_METHOD
 }
+"""
+
+# Optional isolated interop test. Exercise the original pure AmmoKind helper
+# against the bridge's own tables and item, without installing any EFZ advice.
+# Do not count this as loading the EFZ mod or receiving a native load callback.
+AMMO_CLASS = "pz/escapefromzomboidfirearms/zb/AmmoKind.class"
+AMMO_COMPONENT_TEST = """
+    public static String savedRounds() {
+        var weapon = new zombie.inventory.types.HandWeapon("EscapeFromZomboidFirearms.M4A1");
+        var base = zombie.scripting.objects.AmmoType.BULLETS_556;
+        var custom = zombie.scripting.objects.AmmoType.register("bridgeprobe:ap", "Probe.ArmorPiercing");
+        weapon.setAmmoType(base);
+        var rounds = pzre.bridge.NativeLua.newTable();
+        rounds.rawset(1, base.getItemKey());
+        rounds.rawset(2, custom.getItemKey());
+        var data = weapon.getModData();
+        data.rawset("AmmoList", rounds);
+        data.rawset("TWAmmoKind", base.getItemKey());
+        if (!pz.escapefromzomboidfirearms.zb.AmmoKind.restore(weapon)
+            || weapon.getAmmoType() != custom) return "next round not applied";
+        if (pz.escapefromzomboidfirearms.zb.AmmoKind.restore(weapon)) return "not idempotent";
+        data.rawset("AmmoList", null);
+        if (!pz.escapefromzomboidfirearms.zb.AmmoKind.restore(weapon)
+            || weapon.getAmmoType() != base) return "empty magazine not restored";
+        return "list/mark";
+    }
 """
 
 ZB_KAHLUA_CORE_METHOD = """
@@ -291,6 +333,8 @@ end)
 LUA_EXPORT_PROBE = """
 function verifyCoexistenceExports()
     assert(Coexistence.ZbApi.ping() == "ZbProbe")
+    assert(not FadedJavaLoaderBridge.getMissingPatchTarget("ZbProbe"))
+    assert(Coexistence.ZbApi.ammunition() == "Base.556Bullets/Probe.Match", "ZB Java ammunition")
     assert(ZombieBuddy.getActiveJavaMods)
     return assert(FadedJavaLoaderBridge.callJava("pzre.coexistenceprobe", "version"))
 end
@@ -347,7 +391,8 @@ end)
 """
 
 
-def write_fixture(work, runtime, java_home, *, live=False, generator=False, rewrite=False, kahlua_core=False):
+def write_fixture(work, runtime, java_home, *, live=False, generator=False, rewrite=False, kahlua_core=False,
+                  efz_client=None):
     export = 'context.getRuntime().export("generator", List.of(), arguments -> liveGenerator());' if generator else ""
     plugin = FJL_PLUGIN.replace("RUNNING_IN_GAME", str(live).lower()).replace("GENERATOR_EXPORT", export)
     plugin = plugin.replace("GENERATOR_METHOD", GENERATOR_METHOD if generator else "")
@@ -358,6 +403,16 @@ def write_fixture(work, runtime, java_home, *, live=False, generator=False, rewr
         live_lua += LUA_KAHLUA_CORE_PROBE
     zb_api_source = (ZB_LUA_API.replace("REWRITE_METHOD", ZB_REWRITE_METHOD if rewrite else "")
                     .replace("KAHLUA_CORE_METHOD", ZB_KAHLUA_CORE_METHOD if kahlua_core else ""))
+    zb_api_source = zb_api_source.replace("AMMO_COMPONENT_TEST", AMMO_COMPONENT_TEST if efz_client else "")
+    if efz_client:
+        if live:
+            raise ValueError("The component test is offline only")
+        with zipfile.ZipFile(efz_client) as archive:
+            ammo_bytes = archive.read(AMMO_CLASS)
+        export_probe = LUA_EXPORT_PROBE.replace("    assert(ZombieBuddy.getActiveJavaMods)",
+            '    assert(Coexistence.ZbApi.savedRounds() == "list/mark", "EFZ AmmoKind")\n    assert(ZombieBuddy.getActiveJavaMods)')
+    else:
+        export_probe = LUA_EXPORT_PROBE
     sources = {
         "bridgeprobe/dual/Plugin.java": plugin,
         "bridgeprobe/dual/Main.java": ZB_MAIN % ("bridgeprobe.dual", "dual-zb-started.txt"),
@@ -383,8 +438,11 @@ def write_fixture(work, runtime, java_home, *, live=False, generator=False, rewr
         zb_api.write_bytes(jar.read("META-INF/fjl/zombiebuddy-api.jar"))
 
     classes = work / "classes"
+    classpath = f"{fjl_jar};{runtime / 'bridge.jar'};{zb_api}"
+    if efz_client:
+        classpath += ";" + str(efz_client)
     run(java_home / "bin/javac.exe", "--release", 17, "-proc:none", "-cp",
-        f"{fjl_jar};{runtime / 'bridge.jar'};{zb_api}", "-d", classes, *files)
+        classpath, "-d", classes, *files)
 
     local = work / "mods"
     workshop = work / "workshop"
@@ -413,6 +471,8 @@ def write_fixture(work, runtime, java_home, *, live=False, generator=False, rewr
                 jar.write(path, path.relative_to(classes).as_posix())
             if manifest:
                 jar.writestr("META-INF/faded-java-mod.json", json.dumps(manifest))
+            if package == "zb" and efz_client:
+                jar.writestr(AMMO_CLASS, ammo_bytes)
 
         lua_file = branch / "media/lua/shared" / (mod_id + ".lua")
         lua_file.parent.mkdir(parents=True)
@@ -420,7 +480,7 @@ def write_fixture(work, runtime, java_home, *, live=False, generator=False, rewr
             f'assert(getActivatedMods():contains("{mod_id}"))\n'
             'assert(FadedJavaLoaderBridge.isAvailable())\n'
             f'assert(FadedJavaLoaderBridge.getLoaderVersion() == "{FJL_VERSION}")\n' + KAHLUA_PROBE +
-            (LUA_EXPORT_PROBE + live_lua if mod_id == "ZbProbe" else ""),
+            (export_probe + live_lua if mod_id == "ZbProbe" else ""),
             encoding="ascii",
         )
     return local, workshop
@@ -436,7 +496,7 @@ def verify(work, args):
     run(args.installer, "runtime-install", "--fork", fork)
     runtime = fork / RUNTIME
     assert (runtime / "layout.txt").read_text().strip() == args.layout
-    local, workshop = write_fixture(work, runtime, args.java_home)
+    local, workshop = write_fixture(work, runtime, args.java_home, efz_client=args.efz_client)
 
     run(args.installer, "runtime-config", "--fork", fork, "--version", "42.23.0", "--steam", args.steam,
         "--local", local, "--workshop", workshop, "--mods", ",".join(MOD_IDS), "--java-home", args.java_home)
@@ -468,7 +528,7 @@ def verify(work, args):
         args.receipt.write_text(json.dumps({
             "engine_sha256": sha(fork / "pz.exe"), "installer_sha256": sha(args.installer),
             "fjl_sha256": sha(runtime / "fjl.jar"), "selected": MOD_IDS, "startup_report": report, "java_log": log,
-            "markers": markers,
+            "markers": markers, "isolated_ammo_helper_archive": sha(args.efz_client) if args.efz_client else None,
         }, indent=2) + "\n", encoding="utf-8")
     assert done.is_file(), "\n".join([*report, log])
     for mod_id in MOD_IDS:
@@ -482,6 +542,8 @@ def verify(work, args):
     assert markers == expected, markers
     print("\n".join(java_rows))
     print("All four Lua probes ran alongside FJL and ZombieBuddy 2.4. Lua exports rebound on initialization.")
+    if args.efz_client:
+        print("The isolated EFZ AmmoKind helper restored rounds. No EFZ entry point or patches ran.")
 
 
 def main():
@@ -492,6 +554,7 @@ def main():
     parser.add_argument("--java-home", required=True, type=Path)
     parser.add_argument("--steam", required=True, type=Path)
     parser.add_argument("--receipt", type=Path)
+    parser.add_argument("--efz-client", type=Path, help="Test the original AmmoKind helper from a local EFZ client JAR")
     args = parser.parse_args()
     for name in ("fork", "installer", "java_home", "steam"):
         setattr(args, name, getattr(args, name).resolve(strict=True))

@@ -1,3 +1,4 @@
+#include "item_definition.hpp"
 #include "craft_recipe_rules.hpp"
 #include "runtime.hpp"
 #include <charconv>
@@ -8,7 +9,6 @@
 namespace pzre {
 namespace {
 constexpr int64_t maxRows = 65536;
-constexpr size_t itemStride = 0xd0;
 constexpr size_t itemFluidOffset = 0x90;
 constexpr size_t itemTagsOffset = 0x98;
 constexpr size_t inputStride = 0x68;
@@ -92,11 +92,11 @@ using Names = std::vector<std::string>;
 class ItemNames {
 public:
     ItemNames() = default;
-    explicit ItemNames(const CraftItemRegistry& registry) : items(slice(registry.items, itemStride)) {}
+    explicit ItemNames(const CraftItemRegistry& registry) : items(slice(registry.items, nativeItemDefinitionStride())) {}
 
     std::string_view name(uint16_t index) const
     {
-        return index < items.count ? nativeString(items.data + itemStride * index) : std::string_view{};
+        return index < items.count ? nativeString(items.data + nativeItemDefinitionStride() * index) : std::string_view{};
     }
 
     void add(std::string_view value)
@@ -123,7 +123,7 @@ public:
     void addAll(bool fluidOnly)
     {
         for (int64_t i = 0; i < items.count; ++i) {
-            if (!fluidOnly || load<uint16_t>(items.data + i * itemStride + itemFluidOffset))
+            if (!fluidOnly || load<uint16_t>(items.data + i * nativeItemDefinitionStride() + itemFluidOffset))
                 add(name(static_cast<uint16_t>(i)));
         }
     }
@@ -198,11 +198,11 @@ const unsigned char* outputMapper(const unsigned char* recipe, const unsigned ch
 
 const std::vector<uint16_t>* CraftItemRegistry::itemsTagged(uint16_t tag)
 {
-    const auto definitions = slice(items, itemStride);
+    const auto definitions = slice(items, nativeItemDefinitionStride());
     if (definitions.data != indexedItems || definitions.count != indexedCount) {
         taggedItems.clear();
         for (int64_t i = 0; i < definitions.count; ++i) {
-            const auto rowTags = slice(definitions.data + itemStride * i + itemTagsOffset, sizeof(uint16_t));
+            const auto rowTags = slice(definitions.data + nativeItemDefinitionStride() * i + itemTagsOffset, sizeof(uint16_t));
             for (int64_t j = 0; j < rowTags.count; ++j)
                 taggedItems[load<uint16_t>(rowTags.data + sizeof(uint16_t) * j)].push_back(static_cast<uint16_t>(i));
         }

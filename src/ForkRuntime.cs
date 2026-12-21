@@ -24,6 +24,7 @@ namespace PzreWorkshopBridge
         private const string F95Hash = "d6b2988f0f483e303fe592c7ee21723454e3300231d9a967cd5315069779c983";
         private const string D4Hash = "1cbdbc918d74e95fb015aec6c04b497b208e2271695d261f63f696b7a43bb678";
         private const string EightEHash = "96e2cd3e3966de92f11d9c9155b3210c0b2248c7c1ae49cf3172b029a87efe50";
+        private const string B1Hash = "566428e4ff5e16352e67b98ee2e003d5ef9271a89eb44c3c20eb1482f09300e1";
         private const string A56Hash = "c35d3ae0e0bb283645ad4f1c54cd42a531b05625eb443a32eb7c67b3fd48045c";
 
         private sealed class ImportHook
@@ -217,10 +218,10 @@ namespace PzreWorkshopBridge
                 }
             }
             string layout = File.ReadAllText(Path.Combine(runtimeFolder, "layout.txt")).Trim();
-            bool decemberBuild = layout == "8e26fe268" || layout == "d4f04ee7b" || layout == "a56fb6516";
+            bool decemberBuild = layout == "8e26fe268" || layout == "d4f04ee7b" || layout == "a56fb6516" || layout == "1b6561cfb";
             bool mappedUi = layout == "deb8f98f7" || layout == "5ac21e1a8" || layout == "f95f254a1" || decemberBuild;
             if (replaceNativeUi && !mappedUi)
-                throw new InvalidOperationException("Replacing the native interface requires a mapped UI build (deb8f98f7, 5ac21e1a8, f95f254a1, 8e26fe268, d4f04ee7b, or a56fb6516).");
+                throw new InvalidOperationException("Replacing the native interface requires a mapped UI build (deb8f98f7, 5ac21e1a8, f95f254a1, 8e26fe268, d4f04ee7b, a56fb6516, or 1b6561cfb).");
             if (mappedUi)
                 rows.Add(replaceNativeUi ? "ui\tmod" : "ui\tfork");
             bool stockAnimals = layout == "de755460d";
@@ -278,6 +279,8 @@ namespace PzreWorkshopBridge
             string fluids = null;
             Dictionary<string, string> aliases;
             rows.AddRange(ItemBake.Prepare(root, runtimeFolder, catalog, resolved, out items, out aliases));
+            if (layout == "1b6561cfb" || layout == "a56fb6516" || layout == "d4f04ee7b" || layout == "8e26fe268" || layout == "5ac21e1a8")
+                rows.AddRange(ItemBake.ModelRows(resolved));
             rows.AddRange(CraftingBake.Prepare(root, runtimeFolder, catalog, resolved, aliases, out crafting));
             if (layout == "ef4deb575")
             {
@@ -401,6 +404,8 @@ namespace PzreWorkshopBridge
                 return "8e26fe268";
             if (hash == D4Hash)
                 return "d4f04ee7b";
+            if (hash == B1Hash)
+                return "1b6561cfb";
             if (hash == A56Hash)
                 return "a56fb6516";
             throw new InvalidDataException("Unsupported PZ:RE build (pz.exe SHA-256 " + hash + "). Update the Workshop Bridge before launching this build.");
@@ -753,6 +758,36 @@ namespace PzreWorkshopBridge
                     imports.Add(new ImportHook("PzreSetLoadedWorldSave", 0x21eb0, 0x2fcd4));
                     imports.Add(new ImportHook("PzreCaptureWorldSave", 0x232b0, 0x26b0f));
                     imports.Add(new ImportHook("PzreCommitWorldSave", 0x7c9d1c, 0x258b4));
+                }
+                if (layout == "1b6561cfb")
+                {
+                    imports.Add(new ImportHook("PzreReadLoot", 0x763880, 0x33ec3));
+                    imports.Add(new ImportHook("PzreEightESetCursor", 0x6283f0, new[] { 0x78d7d7 }, new[] { 0x775373 }));
+                    imports.Add(new ImportHook("PzreEightEStepZombies", 0x636240, 0x3496a9, 0x2c2f03));
+                    // Population fold changed calling convention in 1b6561cfb. Leave the native call intact.
+                    imports.Add(new ImportHook("PzreDeb8StoreZombieParts", 0x6343e0, 0x633783, 0x633d0f));
+                    imports.Add(new ImportHook("PzreDeb8DressZombieLayers", 0x660350, 0x65fba4));
+                    imports.Add(new ImportHook("PzreDeb8PrepareZombieDraw", 0x639d60, 0x34b1b4));
+                    imports.Add(new ImportHook("PzreBuildActorFrames", 0x62f750, 0x31814));
+                    imports.Add(new ImportHook("PzrePrepareActorTracks", 0x655160, 0x62f9d1));
+                    imports.Add(new ImportHook("PzreSampleActorFrames", 0x639630, 0x6387db));
+                    imports.Add(new ImportHook("PzreDeb8WakeFakeDeadZombie", 0x6499a0, 0x64ad1b));
+                    imports.Add(new ImportHook("PzreRecordModelPreviews", 0x365670, 0x3822e8));
+                    imports.Add(new ImportHook("PzreEf4AdvanceModelPreview", 0x302590, 0x3c427e));
+                    imports.Add(new ImportHook("PzreEf4PoseModelPreview", 0xe9fd0, 0x3c4289));
+                    imports.Add(new ImportHook("PzreEf4CharacterPreview", 0x3c3e50, 0x3d7ea4));
+                    imports.Add(new ImportHook("PzreDrawNativeUi", 0x36d4d0, 0x371c24, 0x3736bc));
+                    imports.Add(new ImportHook("PzreFeedNativeUi", 0x78a300,
+                        0x4d9cb2, 0x4da39c, 0x4da5d8, 0x4da860, 0x4da8ad, 0x4da94c, 0x4df2f1, 0x7d51bf));
+                    imports.Add(new ImportHook("PzreDe755Play", 0x348250, 0x38c6c));
+                    imports.Add(new ImportHook("PzreDe755PlayLoop", 0x627a50, 0x32016));
+                    imports.Add(new ImportHook("PzreDe755HeadlessFrame", 0x7a2630, 0x28904c));
+                    imports.Add(new ImportHook("PzreDe755SaveAndLeave", 0x176860, 0x32025, 0x2890d4));
+                    imports.Add(new ImportHook("PzreDe755SaveAndReturnToMenu", 0x176860, 0x4c5147, 0x4c5f74, 0x4d4db1));
+                    imports.Add(new ImportHook("PzreSetNewWorldSave", 0x16e870, 0x16a5a8, 0x176a78, 0x185e27, 0x703ce6));
+                    imports.Add(new ImportHook("PzreSetLoadedWorldSave", 0x16e870, 0x17c774));
+                    imports.Add(new ImportHook("PzreCaptureWorldSave", 0x16fc70, 0x17366f));
+                    imports.Add(new ImportHook("PzreCommitWorldSave", 0x7d84e4, 0x172274));
                 }
                 if (layout == "a56fb6516")
                 {

@@ -315,6 +315,11 @@ jboolean JNICALL javaIsMuted(JNIEnv*, jclass) noexcept
 }
 }
 
+bool actorVoicePlaying(jlong handle) noexcept
+{
+    return ef4Layout() && ready() && nativeVoiceActive(checkedHandle(handle));
+}
+
 UiSoundFrame::UiSoundFrame(const unsigned char* image, void* context) noexcept
     : previousImage(activeImage), previousContext(activeContext)
 {

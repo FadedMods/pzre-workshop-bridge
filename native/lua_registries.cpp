@@ -15,6 +15,7 @@ namespace {
 constexpr char resourceClass[] = "pzre.ResourceLocation";
 constexpr char tagClass[] = "pzre.ItemTag";
 constexpr char itemTypeClass[] = "pzre.ItemType";
+constexpr char ammoClass[] = "pzre.AmmoType";
 constexpr char locationClass[] = "pzre.ItemBodyLocation";
 constexpr char flagClass[] = "pzre.IsoFlagType";
 constexpr char traitClass[] = "pzre.CharacterTrait";
@@ -192,12 +193,14 @@ int registerValue(lua_State* l)
     if (id.compare(0, 5, "base:") == 0)
         return luaL_argerror(l, 1, "custom registrations require a mod namespace");
     const char* type = lua_tostring(l, lua_upvalueindex(1));
+    if (std::string_view(type) == ammoClass)
+        luaL_checkstring(l, 2);
     push(l, type, id, true);
     luaL_getmetatable(l, type);
     lua_getfield(l, -1, "__labels");
     if (lua_istable(l, -1)) {
         lua_pushvalue(l, -3);
-        lua_pushvalue(l, 1);
+        lua_pushvalue(l, std::string_view(type) == ammoClass ? 2 : 1);
         lua_rawset(l, -3);
     }
     lua_pop(l, 2);
@@ -317,9 +320,17 @@ void createRegistry(lua_State* l, const char* type, const char* name, const Entr
 {
     createType(l, type, name);
     if constexpr (std::is_same_v<Entry, StockLabel>) {
-        const bool labels = type == tagClass || type == locationClass;
+        const bool labels = type == tagClass || type == locationClass || type == ammoClass;
         lua_newtable(l);
-        if (labels)
+        if (type == ammoClass) {
+            addMethod(l, "getItemKey", translationName, type);
+            addMethod(l, "getTranslationName", [](lua_State* state) {
+                const auto id = checked(state, 1, ammoClass);
+                const auto key = id.substr(0, 5) == "base:" ? id.substr(5) : id;
+                lua_pushlstring(state, key.data(), key.size());
+                return 1;
+            }, type);
+        } else if (labels)
             addMethod(l, "getTranslationName", translationName, type);
         else
             addMethod(l, "getName", registryName, type);
@@ -356,6 +367,21 @@ const MoodleEntry* findMoodle(std::string_view id)
 
 void exposeItemTypes(lua_State* l)
 {
+    // Stock AmmoType keys are item full types. A mod's register(id, itemKey)
+    // associates a different item string with the same kind of interned value.
+    static constexpr StockLabel ammo[] = {
+        {"BULLETS_3030", "base:bullets_3030", "Base.3030Bullets"},
+        {"BULLETS_308", "base:bullets_308", "Base.308Bullets"},
+        {"BULLETS_357", "base:bullets_357", "Base.Bullets357"},
+        {"BULLETS_38", "base:bullets_38", "Base.Bullets38"},
+        {"BULLETS_44", "base:bullets_44", "Base.Bullets44"},
+        {"BULLETS_45", "base:bullets_45", "Base.Bullets45"},
+        {"BULLETS_556", "base:bullets_556", "Base.556Bullets"},
+        {"BULLETS_9MM", "base:bullets_9mm", "Base.Bullets9mm"},
+        {"CAP_GUN_CAP", "base:cap_gun_cap", "Base.CapGunCap"},
+        {"SHOTGUN_SHELLS", "base:shotgun_shells", "Base.ShotgunShells"}
+    };
+    createRegistry(l, ammoClass, "AmmoType", ammo);
     createRegistry(l, itemTypeClass, "ItemType", stockItemTypes);
     luaL_getmetatable(l, itemTypeClass);
     lua_newtable(l);
@@ -386,6 +412,13 @@ void exposeItemTypes(lua_State* l)
     });
     lua_setfield(l, -2, "get");
     lua_setfield(l, -2, "ITEM_TYPE");
+    lua_newtable(l);
+    lua_pushcfunction(l, [](lua_State* current) {
+        push(current, ammoClass, checked(current, 2, resourceClass), false);
+        return 1;
+    });
+    lua_setfield(l, -2, "get");
+    lua_setfield(l, -2, "AMMO_TYPE");
     lua_setglobal(l, "Registries");
 }
 
@@ -463,6 +496,19 @@ std::string_view checkItemType(lua_State* l, int argument)
 void pushItemType(lua_State* l, std::string_view id)
 {
     push(l, itemTypeClass, id, false);
+}
+
+void pushAmmoType(lua_State* l, std::string_view id)
+{
+    if (id.empty()) {
+        lua_pushnil(l);
+        return;
+    }
+    std::string key = id.find(':') == std::string_view::npos ? "base:" : "";
+    key.append(id);
+    for (auto& ch : key)
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + 'a' - 'A');
+    push(l, ammoClass, key, false);
 }
 
 void pushItemTag(lua_State* l, std::string_view id)

@@ -17,7 +17,7 @@ inline constexpr size_t ef4PlayerTraversalActionOffset = 0xa608;
 inline constexpr uintptr_t deb8PlayerRva = 0xbd17b8;
 inline constexpr uintptr_t fiveAcPlayerRva = 0xbd14f8;
 inline constexpr uintptr_t f95PlayerRva = 0xb9bdd0;
-inline constexpr FamilyRva familyPlayerRva{0xbe6188, 0xbe7848, 0xbf3a68};
+inline constexpr FamilyRva familyPlayerRva{0xbe6188, 0xbe7848, 0xbf3a68, 0xbf9d48};
 inline constexpr size_t deb8PlayerStateOffset = 0xa478;
 inline constexpr size_t deb8PlayerAsleepOffset = 0xa880;
 

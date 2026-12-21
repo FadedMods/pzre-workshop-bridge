@@ -18,10 +18,10 @@ constexpr uintptr_t stepRva = 0x004e0c40;
 constexpr uintptr_t deb8StepRva = 0x000e1360;
 constexpr uintptr_t fiveAcStepRva = 0x338280;
 constexpr uintptr_t f95StepRva = 0x548a00;
-constexpr FamilyRva familyStepRva{0x1c2b60, 0x292470, 0x300f70};
+constexpr FamilyRva familyStepRva{0x1c2b60, 0x292470, 0x300f70, 0x636240};
 constexpr uintptr_t deb8SetStateRva = 0x000f4a50;
 constexpr uintptr_t f95SetStateRva = 0x55a780;
-constexpr FamilyRva familySetStateRva{0x1d62c0, 0x2a5bd0, 0x3146d0};
+constexpr FamilyRva familySetStateRva{0x1d62c0, 0x2a5bd0, 0x3146d0, 0x6499a0};
 constexpr size_t idsOffset = 0x28;
 constexpr size_t statesOffset = 0xa0;
 

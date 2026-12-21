@@ -97,9 +97,12 @@ def npc_evidence(folder, phases, strict, reload_name="reopen"):
             "spawn_rollbacks": len(re.findall(r"\[ALIFE-LIFECYCLE\] spawn_rollback ", log)),
             "parking_errors": log.count("save_park_failed"),
         })
+        if strict and phases[name]["lua_failure_rows"]:
+            raise ValueError(f"{folder.name}/{name} has Lua failures during the NPC test: "
+                             f"{phases[name]['lua_failures_by_source']}")
         if strict and (not entries or not saves or not info["moved_one_tile"] or not info["owned_update_callbacks"]
                        or info["bodies_left_after_parking"] or info["lost_bindings"] or info["spawn_rollbacks"]
-                       or info["parking_errors"] or info["runtime_faults"] or phases[name]["lua_failure_rows"]):
+                       or info["parking_errors"] or info["runtime_faults"]):
             raise ValueError(f"{folder.name}/{name} failed NPC progression, binding, movement or parking checks: {info}")
     before, after = cast["create"], cast[reload_name]
     matched = [uid for uid in before.keys() & after.keys()
@@ -108,10 +111,32 @@ def npc_evidence(folder, phases, strict, reload_name="reopen"):
     restored = len(marker) == 1 and marker == changes[reload_name] and marker[0][0] in matched
     if strict and (not restored or len(matched) != len(before)):
         raise ValueError(f"{folder.name}/{reload_name} failed cross-process NPC identity, health or carried-item checks")
-    return {"same_uid_and_profile_new_generation": len(matched),
+    result = {"same_uid_and_profile_new_generation": len(matched),
             "same_skin": sum(before[k][8] == after[k][8] for k in matched),
             "same_hand_item": sum(before[k][9] == after[k][9] for k in matched),
             "marked_health_and_one_carried_item_restored": restored}
+    last = {uid: (hand, int(age), items) for uid, hand, age, items in re.findall(
+        r"^PZRE-NPC last-inventory uid=(\S+) hand=(\S+) age=(\d+) types=([^\r\n]*)",
+        read(folder / "create.log"), re.M)}
+    initial = dict(re.findall(r"^PZRE-NPC inventory uid=(\S+) types=([^\r\n]*)",
+                              read(folder / (reload_name + ".log")), re.M))
+    if last or initial:
+        common = set(matched).intersection(last, initial)
+        changes = []
+        for key in sorted(common):
+            old = Counter(last[key][2].split("|")) if last[key][2] else Counter()
+            new = Counter(initial[key].split("|")) if initial[key] else Counter()
+            if old != new:
+                changes.append(dict(profile=after[key][1], fewer=dict(old-new), more=dict(new-old)))
+        result["last_sample_to_reload"] = {
+            "compared": len(common),
+            "oldest_sample_ticks_before_save": max((last[k][1] for k in common), default=None),
+            "same_held_type": sum(last[k][0] == after[k][9] for k in common),
+            "same_top_level_item_types_and_counts": len(common) - len(changes),
+            "inventory_changes": changes,
+            "held_type_changes": sorted([last[k][0], after[k][9]] for k in common if last[k][0] != after[k][9]),
+        }
+    return result
 
 
 def actor_evidence(folder, phases, strict):
@@ -131,16 +156,19 @@ def actor_evidence(folder, phases, strict):
 
 
 def interaction_evidence(folder, phases, strict):
-    required = {"arrival", "prepare", "entrance", "fit", "visibility", "conversation", "boundary",
+    required = {"arrival", "prepare", "entrance", "fit", "visibility", "projection", "player-speech",
+                "conversation", "boundary",
                 "strike", "board", "route", "drive", "exit"}
     result = {}
     driven_id = None
     for name in ("create", "reopen"):
         log = read(folder / (name + ".log"))
-        rows = re.findall(r"^PZRE-INTERACT (\w+) (ok|fail) (.*)$", log, re.M)
+        rows = re.findall(r"^PZRE-INTERACT ([\w-]+) (ok|fail) (.*)$", log, re.M)
         passed = {k: detail for k, status, detail in rows if status == "ok"}
         missing = (required | ({"restored"} if name == "reopen" else set())).difference(passed)
         failures = [key for key, status, _ in rows if status == "fail"]
+        failures.extend("duplicate " + key for key, count in Counter(row[0] for row in rows).items()
+                        if count > 1)
         metrics = {}
         for component, field in (("talk", "heard"), ("talk", "answered"), ("speech", "drawn"), ("bubbles", "shown")):
             values = re.findall(rf"^PZRE-INTERACT {component} .*\b{field}=(\d+)", log, re.M)
@@ -160,13 +188,72 @@ def interaction_evidence(folder, phases, strict):
                           r"ProjectALifeInteractionProbe\.lua:\d+: ", log)):
             failures.append("runtime")
         failures.extend(field for field, count in metrics.items() if not count)
-        result[name] = dict(observed=passed, speech=metrics, missing=sorted(missing), failures=failures)
+        result[name] = dict(observed=passed, speech=metrics, missing=sorted(missing), failures=failures,
+                            evidence="Scripted interaction and Lua state. Requires separate visual and input checks.")
         if strict and (missing or failures):
             raise ValueError(f"{folder.name}/{name} interaction failures {failures}, missing {sorted(missing)}")
     return result
 
 
-def summarize(folder, require_npcs=False, require_actors=False, require_interactions=False, allow_early_save=False):
+def firearms_evidence(folder, phases, strict=False):
+    """Keep the Lua checks distinct from the actual EFZ Java startup and exports."""
+    required = set("script item key ammo magazines registration rounds parts inventory hands variables stats assembly model".split())
+    if "ProjectALifeNPCs" in phases["active"]:
+        required.add("js5")
+    result = {}
+    inventory = {}
+    for name, action in (("create", "created"), ("reopen", "restored")):
+        log = read(folder / (name + ".log"))
+        rows = list(tsv(folder / (name + ".tsv")))
+        # New-world harnesses may initialize an independent player before the
+        # selected world. Keep its failures, compare only the actual save to reload.
+        chunks = re.split(r"^harness: save world [^\r\n]+", log, flags=re.M) if name == "create" else [log]
+        pattern = r"^PZRE-EFZ ([\w-]+) (ok|fail) ([^\r\n]+)"
+        earlier = [label for chunk in chunks[:-1] for label, state, _ in re.findall(pattern, chunk, re.M)
+                   if state == "fail"]
+        tests = re.findall(pattern, chunks[-1], re.M)
+        counts = Counter(label for label, _, _ in tests)
+        passed = {label: detail for label, state, detail in tests if state == "ok" and counts[label] == 1}
+        failed = sorted(set(earlier) | {label for label, state, _ in tests if state != "ok" or counts[label] != 1})
+        missing = sorted(required - passed.keys())
+        efz = [row[2] for row in rows if len(row) >= 3 and row[:2] == ["java", "EscapeFromZomboidFirearms"]]
+        inv = passed.get("inventory", "")
+        inventory[name] = inv[len(action)+1:] if inv.startswith(action + " ") else ""
+        lua = not missing and not set(failed).intersection(required) and not phases[name]["lua_failure_rows"] and bool(inventory[name])
+        ordered = None
+        if "TimedActionHandsProbe" in phases["active"]:
+            hand_rows = [row[2] for row in rows if len(row) >= 3 and row[:2] == ["java", "TimedActionHandsProbe"]]
+            if hand_rows != ["ok"] or passed.get("hands") != "Lua and Java":
+                lua = False
+                if "hands" not in failed:
+                    failed.append("hands")
+            started = log.find("Started ZombieBuddy Java mod zb.bridgeprobe.hands.")
+            published = log.find("Lua session published after legacy Java startup")
+            menu = log.find("Lua executed: OnMainMenuEnter")
+            ordered = 0 <= started < published < menu
+            if not ordered or "Java callback is missing its function reference" in log:
+                failed.append("startup-order")
+        exports = re.fullmatch(r"version=(\S+) weaponDrawn=(?:true|false)", passed.get("java", ""))
+        java = (efz == ["ok"] and bool(exports) and "java" not in failed
+                and "[TW] Java part not loaded" not in log)
+        render_errors = log.count("[TW] render copy configure failed")
+        lua = lua and render_errors == 0
+        result[name] = dict(observed=passed, failed=failed, missing_or_failed_lua=missing, model_errors=render_errors,
+                            test_plugin_started_before_menu=ordered,
+                            java_version=exports[1] if exports else None,
+                            lua_probes_passed=lua, java_rows=efz, java_startup_and_exports=java)
+        if strict and (not lua or not java or failed or not phases[name]["harness_complete"]):
+            raise ValueError(f"{folder.name}/{name} EFZ failed {failed}, missing Lua {missing}, Java {efz}")
+    result["same_saved_weapon_and_round"] = bool(inventory["create"]) and inventory["create"] == inventory["reopen"]
+    if strict and not result["same_saved_weapon_and_round"]:
+        raise ValueError("EFZ weapon or round changed across reload")
+    if strict and result["create"]["java_version"] != result["reopen"]["java_version"]:
+        raise ValueError("EFZ Java version changed across reload")
+    return result
+
+
+def summarize(folder, require_npcs=False, require_actors=False, require_interactions=False, allow_early_save=False,
+              require_efz=False):
     profile = list(tsv(folder / "profile.tsv"))
     roots = sorted(((row[2].casefold().replace("/", "\\") + "\\", row[1])
                     for row in profile if row[0] == "mod-root"), key=lambda pair: -len(pair[0]))
@@ -189,6 +276,8 @@ def summarize(folder, require_npcs=False, require_actors=False, require_interact
                 result["npc_reload" + log.stem[6:]] = npc_evidence(folder, result, require_npcs, log.stem)
     if any(row[:2] == ["lua", "WorkshopActorProbe"] for row in profile):
         result["actor_checks_passed"] = actor_evidence(folder, result, require_actors)
+    if any(row[:2] == ["lua", "GunworksEFZProbe"] for row in profile):
+        result["firearms"] = firearms_evidence(folder, result, require_efz)
     return result
 
 
@@ -202,11 +291,16 @@ if __name__ == "__main__":
                         help="Require movement, occupancy outside loaded terrain and reload in each actor capture")
     parser.add_argument("--require-interactions", action="store_true",
                         help="Require A-Life conversation, damage and vehicle results on create and reload")
+    parser.add_argument("--require-efz", action="store_true",
+                        help="Require Gunworks, EFZ Lua probes, saved round, Java startup and exports in both phases")
     parser.add_argument("--include-early-saves", action="store_true",
                         help="Also report clean quit saves before the harness finished, marked incomplete")
     args = parser.parse_args()
-    captures = [summarize(folder, args.require_npcs, args.require_actors, args.require_interactions, args.include_early_saves)
+    captures = [summarize(folder, args.require_npcs, args.require_actors, args.require_interactions, args.include_early_saves,
+                          args.require_efz)
                 for folder in args.captures]
+    if args.require_efz and not any("firearms" in capture for capture in captures):
+        parser.error("--require-efz needs a GunworksEFZProbe capture")
     if args.require_interactions and not any("interactions" in capture for capture in captures):
         parser.error("--require-interactions needs a ProjectALifeInteractionProbe capture")
     if args.require_npcs and not any("npc_reload" in capture for capture in captures):

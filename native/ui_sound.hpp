@@ -24,6 +24,7 @@ void pushLuaPlayerEmitter(lua_State* l, const PlayerState& (*resolve)(lua_State*
 int playLuaPlayerSound(lua_State* l, const PlayerState& player);
 void stopLuaPlayerSounds() noexcept;
 bool bindJavaUiSound(JNIEnv* env) noexcept;
+bool actorVoicePlaying(jlong handle) noexcept;
 int coreVolumeOption(int channel) noexcept;
 void setCoreVolumeOption(int channel, double value) noexcept;
 double managerVolume(int channel) noexcept;

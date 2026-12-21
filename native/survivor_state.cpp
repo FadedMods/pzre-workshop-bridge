@@ -34,16 +34,16 @@ constexpr size_t partStride = 0x6c;
 constexpr size_t perkCount = 55;
 constexpr uintptr_t levelThresholdRva = 0x53b1d0;
 constexpr uintptr_t awardXpRva = 0x53d830;
-constexpr FamilyRva familyAwardXpRva{0x719490, 0xfbba0, 0x5b2850};
-constexpr FamilyRva familySkillDefinitionsRva{0x2f59b58, 0x2c78418, 0x12424c8};
-constexpr FamilyRva familySkillPhysicalTraitsRva{0x716b10, 0xf9220, 0x5afed0};
+constexpr FamilyRva familyAwardXpRva{0x719490, 0xfbba0, 0x5b2850, 0x710db0};
+constexpr FamilyRva familySkillDefinitionsRva{0x2f59b58, 0x2c78418, 0x12424c8, 0x2f22928};
+constexpr FamilyRva familySkillPhysicalTraitsRva{0x716b10, 0xf9220, 0x5afed0, 0x70eda0};
 constexpr size_t eightESkillDefinitionSize = 0xe8;
 constexpr int skillMaxLevel = 20;
 constexpr uintptr_t ef4MoodleLevelRva = 0x1f12e0;
 constexpr uintptr_t deb8MoodleLevelRva = 0x684190;
 constexpr uintptr_t fiveAcMoodleLevelRva = 0x91a10;
 constexpr uintptr_t f95MoodleLevelRva = 0x2d4d20;
-constexpr FamilyRva familyMoodleLevelRva{0x3c7400, 0x6681f0, 0x621640};
+constexpr FamilyRva familyMoodleLevelRva{0x3c7400, 0x6681f0, 0x621640, 0x71f190};
 
 // Order matches NativeCharacterVitals.Stat. These are native-scale fields.
 constexpr size_t liveStatOffsets[]{

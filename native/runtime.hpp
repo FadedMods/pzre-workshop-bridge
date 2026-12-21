@@ -23,11 +23,14 @@ struct ItemIdentity {
 using ItemModules = std::map<std::string, ItemIdentity, std::less<>>;
 using ItemTags = std::map<std::string, std::vector<std::string>, std::less<>>;
 using UnbakedItemNames = std::set<std::string, std::less<>>;
-enum class ItemTextField { DoubleClickRecipe, Tooltip, CanBandage, CanBeActivated };
+enum class ItemTextField { DoubleClickRecipe, Tooltip, CanBandage, CanBeActivated,
+    AmmoType, MaxAmmo, AmmoBox, MagazineType, Ranged, PartType, MountOn };
 enum class ItemNumberField { Capacity, WeightReduction, RunSpeedModifier, ConditionMax, ConditionLowerChanceOneIn,
     LightStrength, LightDistance, CombatSpeedModifier };
 using ItemTextFields = std::map<ItemTextField, std::string>;
 using ItemTexts = std::map<std::string, ItemTextFields, std::less<>>;
+using ScriptProperties = std::map<std::string, std::string, std::less<>>;
+using ItemProperties = std::map<std::string, ScriptProperties, std::less<>>;
 
 enum class LuaPhase { Registry, Shared, Client, Server, All };
 
@@ -59,6 +62,8 @@ struct Config {
     ItemModules itemModules;
     ItemTags itemTags;
     ItemTexts itemTexts;
+    ItemProperties itemProperties;
+    std::map<std::string, std::string, std::less<>> modelScripts;
     UnbakedItemNames unbakedItems;
     bool legacyJava = false;
     bool viewpoint = false;
@@ -84,7 +89,7 @@ public:
     std::string_view itemType(std::string_view id) const noexcept;
     std::optional<uint8_t> kind(std::string_view id) const noexcept;
     void readCatalog(const fs::path& file, const ItemTags& declared, const UnbakedItemNames& unbaked = {},
-        const ItemTexts& texts = {});
+        const ItemTexts& texts = {}, const ItemProperties& properties = {});
     bool hasTag(std::string_view id, std::string_view tag) const noexcept;
     std::vector<std::string> tags(std::string_view id) const;
     bool addTag(std::string_view id, std::string_view tag);
@@ -129,8 +134,7 @@ private:
     ItemTexts scriptTextOverrides;
     ItemTexts pendingScriptText;
     NumericEdits pendingScriptNumbers;
-    using ScriptProperties = std::map<std::string, std::string, std::less<>>;
-    std::map<std::string, ScriptProperties, std::less<>> bakedScriptProperties;
+    ItemProperties bakedScriptProperties;
     std::map<std::string, ScriptProperties, std::less<>> scriptProperties;
     std::map<std::string, ScriptProperties, std::less<>> pendingScriptProperties;
     NumericEdits luaNumberBaseline;
@@ -226,13 +230,15 @@ bool f95Layout() noexcept;
 // The 8e family shares object layouts and runtime capabilities. Each image has its own RVAs.
 bool eightELayout() noexcept;
 bool d4Layout() noexcept;
+bool b1Layout() noexcept;
 bool a56Layout() noexcept;
 
 struct FamilyRva {
     uintptr_t eightE;
     uintptr_t d4;
     uintptr_t a56;
-    uintptr_t current() const noexcept { return a56Layout() ? a56 : d4Layout() ? d4 : eightE; }
+    uintptr_t b1;
+    uintptr_t current() const noexcept { return b1Layout() ? b1 : a56Layout() ? a56 : d4Layout() ? d4 : eightE; }
 };
 bool bridgeLayout() noexcept;
 bool townWorldLayout() noexcept;
@@ -254,6 +260,12 @@ std::optional<std::string> runJava(const fs::path& runtime, const Config& config
     const std::function<void()>& startLua, const std::shared_ptr<const SandboxView>& sandbox);
 void log(const char* message, const char* detail = nullptr) noexcept;
 void beginLoadReport() noexcept;
+struct LuaLoadBatch {
+    LuaLoadBatch() noexcept;
+    ~LuaLoadBatch() noexcept;
+    LuaLoadBatch(const LuaLoadBatch&) = delete;
+    LuaLoadBatch& operator=(const LuaLoadBatch&) = delete;
+};
 void noteLoad(const char* kind, const char* name, bool ok, const char* detail = nullptr) noexcept;
 void finishLoadReport() noexcept;
 }

@@ -14,6 +14,7 @@ public class IsoWorldInventoryObject extends IsoObject implements IItemProvider 
     private final int floor;
     private final int id;
     private boolean present;
+    private InventoryItem attached;
 
     public IsoWorldInventoryObject(long world, int floor, int id, IsoGridSquare square) {
         super(square);
@@ -24,9 +25,22 @@ public class IsoWorldInventoryObject extends IsoObject implements IItemProvider 
 
     public IsoGridSquare location() { return super.getSquare(); }
 
-    public void addToWorld() { present = data() != null; }
+    public void addToWorld() {
+        if (data() == null) {
+            removeFromWorld();
+            return;
+        }
+        if (present && attached != null) return;
+        present = true;
+        attached = getItem();
+        if (attached != null) attached.setWorldItem(this);
+    }
 
-    public void removeFromWorld() { present = false; }
+    public void removeFromWorld() {
+        present = false;
+        if (attached != null) attached.setWorldItem(null);
+        attached = null;
+    }
 
     @Override public InventoryItem getItem() { return present ? NativeTransactions.item(world, id) : null; }
 

@@ -1,3 +1,4 @@
+#include "item_definition.hpp"
 #include "survivor_equipment.hpp"
 #include "java_transactions.hpp"
 #include "actor_status.hpp"
@@ -27,8 +28,8 @@ constexpr uintptr_t fiveAcMoveItemRva = 0x5b3480;
 constexpr uintptr_t fiveAcDeleteItemRva = 0x5b3890;
 constexpr uintptr_t f95MoveItemRva = 0x360750;
 constexpr uintptr_t f95DeleteItemRva = 0x3613e0;
-constexpr FamilyRva familyMoveItemRva{0x65bc70, 0x2f4fb0, 0x48db90};
-constexpr FamilyRva familyDeleteItemRva{0x65c080, 0x2f53c0, 0x48dfa0};
+constexpr FamilyRva familyMoveItemRva{0x65bc70, 0x2f4fb0, 0x48db90, 0x2a8760};
+constexpr FamilyRva familyDeleteItemRva{0x65c080, 0x2f53c0, 0x48dfa0, 0x2a9f80};
 constexpr uintptr_t itemWeightRva = 0x5a3960;
 constexpr uintptr_t containerWeightRva = 0x5a51c0;
 constexpr uintptr_t containerCapacitiesRva = 0x290ba00;
@@ -61,18 +62,18 @@ constexpr uintptr_t f95ResolveAttachmentRva = 0x345970;
 constexpr uintptr_t f95EquipModeRva = 0x48e330;
 constexpr uintptr_t f95EquipItemRva = 0x492c30;
 constexpr uintptr_t f95QueueEquipRva = 0x612f90;
-constexpr FamilyRva familyItemDefinitionsRva{0x2c2cb20, 0x294b3e0, 0xf15080};
-constexpr FamilyRva familyHotbarSlotsRva{0x2c2c978, 0x294b238, 0xf14ed8};
-constexpr FamilyRva familyAttachmentSpecsRva{0x2c2ca10, 0x294b2d0, 0xf14f70};
-constexpr FamilyRva familyAttachableRva{0x6413e0, 0x2da720, 0x473300};
-constexpr FamilyRva familyResolveAttachmentRva{0x640680, 0x2d99c0, 0x4725a0};
-constexpr FamilyRva familyEquipModeRva{0x320850, 0x3ad550, 0x7887f0};
-constexpr FamilyRva familyEquipItemRva{0x3232c0, 0x3affc0, 0x78b260};
-constexpr FamilyRva familyQueueEquipRva{0x4b35b0, 0x21d9c0, 0x54c660};
+constexpr FamilyRva familyItemDefinitionsRva{0x2c2cb20, 0x294b3e0, 0xf15080, 0x2bf5470};
+constexpr FamilyRva familyHotbarSlotsRva{0x2c2c978, 0x294b238, 0xf14ed8, 0x2bf52c8};
+constexpr FamilyRva familyAttachmentSpecsRva{0x2c2ca10, 0x294b2d0, 0xf14f70, 0x2bf5360};
+constexpr FamilyRva familyAttachableRva{0x6413e0, 0x2da720, 0x473300, 0x28dbc0};
+constexpr FamilyRva familyResolveAttachmentRva{0x640680, 0x2d99c0, 0x4725a0, 0x28ce60};
+constexpr FamilyRva familyEquipModeRva{0x320850, 0x3ad550, 0x7887f0, 0x6c9060};
+constexpr FamilyRva familyEquipItemRva{0x3232c0, 0x3affc0, 0x78b260, 0x6cbad0};
+constexpr FamilyRva familyQueueEquipRva{0x4b35b0, 0x21d9c0, 0x54c660, 0x4a6990};
 constexpr uintptr_t f95RefreshHotbarRva = 0x3476e0;
 constexpr uintptr_t f95RefreshCarryRva = 0x2eb8c0;
-constexpr FamilyRva familyRefreshHotbarRva{0x6423f0, 0x2db730, 0x474310};
-constexpr FamilyRva familyRefreshCarryRva{0x3ddfa0, 0x67ed90, 0x638200};
+constexpr FamilyRva familyRefreshHotbarRva{0x6423f0, 0x2db730, 0x474310, 0x28ebd0};
+constexpr FamilyRva familyRefreshCarryRva{0x3ddfa0, 0x67ed90, 0x638200, 0x735d50};
 constexpr size_t inventoryOffset = 0x58;
 constexpr size_t primaryHandOffset = 0x5c;
 constexpr size_t wornOffset = 0x64;
@@ -92,11 +93,9 @@ constexpr uint8_t playerContainerKind = 0;
 constexpr uint32_t suspendedBit = 0x80000000u;
 constexpr uint32_t equipmentVersion = 1;
 constexpr uint32_t itemSlotMask = 0xffffff;
-constexpr size_t itemDefinitionStride = 0xd0;
 constexpr size_t itemDefinitionKind = 0x30;
 constexpr size_t definitionConditionMax = 0x6c;
 constexpr size_t itemDefinitionAttachment = 0x82;
-constexpr size_t itemStateStride = 0xa8;
 constexpr size_t itemCondition = 0x14;
 constexpr size_t itemFlags = 0x30;
 constexpr size_t clothingTint = 0x50;
@@ -270,12 +269,12 @@ std::optional<uint16_t> itemDefinition(const Frame& frame, uint32_t item) noexce
 unsigned char* itemState(const Frame& frame, uint32_t item) noexcept
 {
     return frame && nativeInventoryItem(frame.image, item) ?
-        row(frame.image, itemStatesRva, (item & itemSlotMask) - 1, itemStateStride) : nullptr;
+        row(frame.image, itemStatesRva, (item & itemSlotMask) - 1, nativeItemStateStride()) : nullptr;
 }
 
 int conditionMax(const Frame& frame, uint16_t definition) noexcept
 {
-    const auto* record = row(frame.image, itemDefinitionsRva, definition, itemDefinitionStride);
+    const auto* record = row(frame.image, itemDefinitionsRva, definition, nativeItemDefinitionStride());
     return record ? read<uint8_t>(record + definitionConditionMax) : -1;
 }
 
@@ -322,7 +321,7 @@ std::string_view attachmentLocation(const Frame& frame, uint8_t slot, uint32_t i
     const bool current = f95Layout();
     const auto index = itemDefinition(frame, item);
     const auto definitions = eightE ? familyItemDefinitionsRva.current() : current ? f95ItemDefinitionsRva : itemDefinitionsRva;
-    const auto* definition = index ? row(frame.image, definitions, *index, itemDefinitionStride) : nullptr;
+    const auto* definition = index ? row(frame.image, definitions, *index, nativeItemDefinitionStride()) : nullptr;
     if (!definition || !slot)
         return {};
     const auto id = read<uint16_t>(definition + itemDefinitionAttachment);
@@ -602,7 +601,7 @@ jboolean JNICALL setWorn(JNIEnv* env, jclass, jlong world, jlong actor, jstring 
             return JNI_FALSE;
         if (isWorn(frame.body, item))
             return JNI_TRUE;
-        auto* record = row(frame.image, itemDefinitionsRva, *definition, itemDefinitionStride);
+        auto* record = row(frame.image, itemDefinitionsRva, *definition, nativeItemDefinitionStride());
         if (!record)
             return JNI_FALSE;
         // The f95 routine returns an Odin byte enum in AL.
@@ -696,7 +695,7 @@ jint JNICALL readItemKind(JNIEnv*, jclass, jlong world, jint id) noexcept
     }
     const auto frame = inventoryFrame(world);
     const auto definition = itemDefinition(frame, static_cast<uint32_t>(id));
-    const auto* record = definition ? row(frame.image, itemDefinitionsRva, *definition, itemDefinitionStride) : nullptr;
+    const auto* record = definition ? row(frame.image, itemDefinitionsRva, *definition, nativeItemDefinitionStride()) : nullptr;
     return record ? read<uint8_t>(record + itemDefinitionKind) : -1;
 }
 
@@ -724,7 +723,7 @@ jboolean JNICALL writeClothingAppearance(JNIEnv*, jclass, jlong world, jint id, 
     const auto info = frame ? nativeInventoryItem(frame.image, item) : std::nullopt;
     auto* state = itemState(frame, item);
     if (!info || !state || !nativeInventoryWritableContainer(frame.image, info->owner) ||
-        !readable(state, itemStateStride, true) || itemLocation(frame, item).empty()) return JNI_FALSE;
+        !readable(state, nativeItemStateStride(), true) || itemLocation(frame, item).empty()) return JNI_FALSE;
 
     if (tint >= 0) {
         state[itemFlags] |= clothingTintFlag;
@@ -1187,7 +1186,7 @@ bool setNativePlayerEquipment(const unsigned char* image, void* context, uint32_
     if (slot == PlayerEquipment::Worn) {
         const auto definition = itemDefinition(frame, item);
         const auto definitions = eightE ? familyItemDefinitionsRva.current() : f95ItemDefinitionsRva;
-        const auto* record = definition ? row(image, definitions, *definition, itemDefinitionStride) : nullptr;
+        const auto* record = definition ? row(image, definitions, *definition, nativeItemDefinitionStride()) : nullptr;
         if (!record)
             return false;
         using FindMode = uint8_t (*)(const unsigned char*, void*);
@@ -1348,7 +1347,7 @@ std::optional<NativeEquipmentDefinition> nativeEquipmentDefinition(uint64_t worl
     if (!found)
         return std::nullopt;
     const auto index = static_cast<uint16_t>(*found);
-    const auto* record = row(frame.image, itemDefinitionsRva, index, itemDefinitionStride);
+    const auto* record = row(frame.image, itemDefinitionsRva, index, nativeItemDefinitionStride());
     return record ? std::optional<NativeEquipmentDefinition>{{record, index}} : std::nullopt;
 }
 
@@ -1360,8 +1359,8 @@ std::optional<NativeEquipmentItem> nativeEquipmentItem(uint64_t world, uint32_t 
         return std::nullopt;
     const auto index = itemDefinition(frame, item);
     auto* state = itemState(frame, item);
-    const auto* record = index ? row(frame.image, itemDefinitionsRva, *index, itemDefinitionStride) : nullptr;
-    if (!state || !record || (writable && !readable(state, itemStateStride, true)))
+    const auto* record = index ? row(frame.image, itemDefinitionsRva, *index, nativeItemDefinitionStride()) : nullptr;
+    if (!state || !record || (writable && !readable(state, nativeItemStateStride(), true)))
         return std::nullopt;
     return NativeEquipmentItem{{record, *index}, state, entry->owner};
 }
@@ -1369,7 +1368,7 @@ std::optional<NativeEquipmentItem> nativeEquipmentItem(uint64_t world, uint32_t 
 std::string nativeEquipmentType(uint64_t world, uint16_t index)
 {
     const auto frame = inventoryFrame(static_cast<jlong>(world));
-    const auto* record = frame ? row(frame.image, itemDefinitionsRva, index, itemDefinitionStride) : nullptr;
+    const auto* record = frame ? row(frame.image, itemDefinitionsRva, index, nativeItemDefinitionStride()) : nullptr;
     if (!record)
         return {};
     const auto name = text(read<OdinString>(record));

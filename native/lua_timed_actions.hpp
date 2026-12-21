@@ -101,21 +101,34 @@ function Action:setActionAnim(name)
     self:setAnimVariable("IsPerformingAnAction", true)
 end
 
+-- Stock accepts an item and a named model in the same call. Only item
+-- handles can be passed to the fork's equipment collector.
+local function handModel(value)
+    if type(value) == "string" then return nil, value end
+    return value, nil
+end
+
 function Action:setOverrideHandModelsObject(primary, secondary)
+    local p, pm = handModel(primary)
+    local s, sm = handModel(secondary)
     if current == self then
-        handItems(self.character, primary, secondary)
+        handItems(self.character, p, s)
     end
-    self.primaryHandItem, self.secondaryHandItem = primary, secondary
-    self.overridesHands = true
+    self.primaryHandItem, self.secondaryHandItem = p, s
+    self.primaryHandMdl, self.secondaryHandMdl = pm, sm
+    self.overridesHands, self.overrideHandModels = true, true
 end
 
 Action.setOverrideHandModels = Action.setOverrideHandModelsObject
 
 function Action:setOverrideHandModelsString(primary, secondary)
-    assert(primary == nil and secondary == nil, "Named hand models require a native model binding")
-    self:setOverrideHandModelsObject(nil, nil)
+    assert((primary == nil or type(primary) == "string") and (secondary == nil or type(secondary) == "string"),
+        "expected hand model names")
+    self:setOverrideHandModelsObject(primary, secondary)
 end
 
+function Action:getPrimaryHandMdl() return self.primaryHandMdl end
+function Action:getSecondaryHandMdl() return self.secondaryHandMdl end
 function Action:getPrimaryHandItem() return self.primaryHandItem end
 function Action:getSecondaryHandItem() return self.secondaryHandItem end
 
@@ -130,13 +143,15 @@ function Action:stopTimedActionAnim()
         if current == self then
             handItems(self.character)
         end
-        self.overridesHands = false
+        self.overridesHands, self.overrideHandModels = false, false
+        self.primaryHandItem, self.secondaryHandItem = nil, nil
+        self.primaryHandMdl, self.secondaryHandMdl = nil, nil
     end
 end
 
 local function setCurrent(action)
     current = action
-    setCount(action and 1 or 0)
+    setCount(action and 1 or 0, action)
 end
 
 local function interrupt(action)

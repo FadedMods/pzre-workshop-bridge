@@ -3,6 +3,7 @@
 #include "runtime_performance.hpp"
 #include "lua_api_profile.hpp"
 #include <windows.h>
+#include <intrin.h>
 #include "actor_status.hpp"
 #include "animation_variables.hpp"
 #include "climate.hpp"
@@ -44,6 +45,8 @@
 #include "item_model_render.hpp"
 #include "lua_vehicle_control.hpp"
 #include "lua_vehicle_keys.hpp"
+#include "lua_weapon_items.hpp"
+#include "lua_model_scripts.hpp"
 #include "lua_skills.hpp"
 #include "lua_text_files.hpp"
 #include "lua_traits.hpp"
@@ -232,6 +235,138 @@ public:
         }
         if (nativeZombieAppearanceAvailable())
             exposeItemVisuals(l, items);
+        if (eightELayout() && nativeZombieAppearanceAvailable()) {
+            if (luaL_loadstring(l, R"lua(
+-- Keep preview layers separate from equipped items. A descriptor holds its
+-- source player for the renderer and an independently mutable outfit for Lua.
+local styles = {m={},f={},beard={}}
+for line in (...):gmatch("[^\r\n]+") do
+    local kind, name, level = line:match("^hair ([mf]) (%S+) (%d+)")
+    if not kind then
+        name,level=line:match("^beard (%S+) (%d+)")
+        kind="beard"
+    end
+    if name then
+        local style = {name=name, level=tonumber(level)}
+        function style:getName() return self.name end
+        function style:getLevel() return self.level end
+        local group=styles[kind]
+        local prior=group[name:lower()]
+        local slot=prior and prior.slot or #group+1
+        style.slot=slot
+        group[slot]=style
+        group[name:lower()]=style
+    end
+end
+local function all(group)
+    local result=ArrayList.new()
+    for _,entry in ipairs(group) do result:add(entry) end
+    return result
+end
+local function find(group,name)
+    if type(name)=="string" then return group[name:lower()] end
+end
+local hair,beard={},{}
+function hair:FindMaleStyle(name) return find(styles.m,name) end
+function hair:FindFemaleStyle(name) return find(styles.f,name) end
+function hair:getAllMaleStyles() return all(styles.m) end
+function hair:getAllFemaleStyles() return all(styles.f) end
+function beard:FindStyle(name) return find(styles.beard,name) end
+function beard:getAllStyles() return all(styles.beard) end
+function getHairStylesInstance() return hair end
+function getBeardStylesInstance() return beard end
+-- The standalone fork has no PvP toggle or administrator instant-action mode.
+local safety={}
+function safety:isEnabled() return true end
+function safety:isCurrent() return true end
+function safety:isToggleAllowed() return false end
+function safety:getCooldown() return 0 end
+function safety:getToggle() return 0 end
+function pzre.playerSafety() return safety end
+local function human(owner)
+    local result = {owner=owner, layers=ArrayList.new()}
+    function result:getBodyVisuals() return self.layers end
+    result.blood={}
+    function result:getBlood(part) return self.blood[BloodBodyPartType.ToIndex(part)] or 0 end
+    function result:setBlood(part,amount)
+        self.blood[BloodBodyPartType.ToIndex(part)]=math.min(1,math.max(0,amount))
+    end
+    function result:getHairModel() return self.hair end
+    function result:getBeardModel() return self.beard end
+    function result:setHairModel(name) self.hair=name end
+    function result:setBeardModel(name) self.beard=name end
+    function result:copyFrom(other)
+        if self==other then return end
+        self.owner,self.hair,self.beard=other.owner,other:getHairModel(),other:getBeardModel()
+        self.blood={}
+        for part,value in pairs(other.blood or {}) do self.blood[part]=value end
+        self.layers:clear()
+        local src=other:getBodyVisuals()
+        for i=0,src:size()-1 do self.layers:add(src:get(i)) end
+    end
+    return result
+end
+local humans = setmetatable({}, {__mode="k"})
+function pzre.playerVisual(player)
+    local h=humans[player]
+    if not h then h=human(player) humans[player]=h end
+    return h
+end
+local function location(item)
+    if item then return item:getBodyLocation() or item:canBeEquipped() end
+end
+SurvivorDesc = SurvivorDesc or {}
+function SurvivorDesc.new(female)
+    local worn={}
+    function worn:size() return #self end
+    function worn:getItemByIndex(i) return self[i+1] end
+    function worn:getBodyLocationGroup() return BodyLocations.getGroup("Human") end
+    function worn:getLocation(item) if self:contains(item) then return location(item) end end
+    function worn:contains(item)
+        for i=1,#self do if self[i]==item then return true end end
+        return false
+    end
+    function worn:remove(item)
+        for i=#self,1,-1 do if self[i]==item then table.remove(self,i) end end
+    end
+    function worn:copyFrom(other)
+        if other==self then return end
+        for i=#self,1,-1 do self[i]=nil end
+        for i=0,other:size()-1 do self[i+1]=other:getItemByIndex(i) end
+    end
+    local desc={female=female,visual=human()}
+    function desc:getHumanVisual() return self.visual end
+    function desc:setFemale(value) self.female=value end
+    function desc:isFemale() return self.female end
+    function desc:getInstance() return self.visual.owner end
+    function desc:getWornItems() return worn end
+    function desc:setWornItem(slot,item)
+        local group=worn:getBodyLocationGroup()
+        for i=#worn,1,-1 do
+            local other=location(worn[i])
+            if other==slot or (other and group:getLocation(other) and group:isExclusive(slot,other)) then
+                table.remove(worn,i)
+            end
+        end
+        if item then worn[#worn+1]=item end
+    end
+    return desc
+end
+)lua") != LUA_OK) lua_error(l);
+            // Mod grooming bakes may contain only a handful of additions.
+            const auto stock = config.profilePath.parent_path().parent_path().parent_path() / L"data/zombie/grooming.txt";
+            const auto overlay = wardrobeFile.parent_path() / L"grooming.txt";
+            std::string grooming;
+            const auto appendStyles = [&](const fs::path& path) {
+                std::ifstream styles(path, std::ios::binary);
+                grooming.append(std::istreambuf_iterator<char>(styles), std::istreambuf_iterator<char>());
+                grooming += '\n';
+            };
+            appendStyles(stock);
+            if (overlay != stock) appendStyles(overlay);
+            lua_pushlstring(l, grooming.data(), grooming.size());
+            lua_call(l, 1, 0);
+        }
         exposeModData(l, modDataNames);
         exposeRegistries(l);
         exposeWardrobe(l, wardrobeFile);
@@ -325,6 +460,11 @@ public:
             method(l, "setAttachedItem", playerAttachment<false>);
             method(l, "removeAttachedItem", playerAttachment<true>);
             method(l, "getAttachedItem", playerAttachedItem);
+            method(l, "isAttachedItem", [](lua_State* current) {
+                checkedPlayer(current);
+                lua_pushboolean(current, host(current).inventory.playerItemAttached(current, 2));
+                return 1;
+            });
             if (eightELayout())
                 method(l, "__attachedItems", [](lua_State* current) {
                     checkedPlayer(current);
@@ -352,6 +492,97 @@ public:
         method(l, "isUnwanted", playerUnwanted<false>);
         method(l, "setUnwanted", playerUnwanted<true>);
         method(l, "getWornItems", playerWornItems);
+        if (eightELayout() && nativeZombieAppearanceAvailable()) {
+            method(l, "getDir", [](lua_State* current) {
+                playerFacing<0>(current);
+                if (lua_isnil(current, -1)) return 1;
+                lua_getglobal(current, "IsoDirections");
+                lua_getfield(current, -1, "fromAngle");
+                lua_pushvalue(current, -3);
+                lua_call(current, 1, 1);
+                return 1;
+            });
+            if (networkRole() == NetworkRole::Standalone) {
+                method(l, "getSafety", [](lua_State* current) {
+                    checkedPlayer(current);
+                    lua_getglobal(current, "pzre");
+                    lua_getfield(current, -1, "playerSafety");
+                    lua_call(current, 0, 1);
+                    return 1;
+                });
+                method(l, "isTimedActionInstant", [](lua_State* current) {
+                    checkedPlayer(current);
+                    lua_pushboolean(current, false);
+                    return 1;
+                });
+            }
+            if ((a56Layout() || b1Layout()) && networkRole() == NetworkRole::Standalone) {
+                // Post World settings, byte 3 is the built-in Night vision goggles switch.
+                // Check both the settings base and renderer read before exposing it.
+                const auto base = reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+                const auto goggles = b1Layout() ? 0xa421c7 : 0xa37f57;
+                const bool mapped = base && (b1Layout() ?
+                    (std::memcmp(base + 0x13f5d5, "\x48\x8d\x3d\xe8\x2b\x90\x00", 7) == 0 &&
+                     std::memcmp(base + 0x53eaad, "\x0f\xb6\x05\x13\x37\x50\x00", 7) == 0) :
+                    (std::memcmp(base + 0x7b9f15, "\x48\x8d\x3d\x38\xe0\x27\x00", 7) == 0 &&
+                        std::memcmp(base + 0x75247d, "\x0f\xb6\x05\xd3\x5a\x2e\x00", 7) == 0));
+                if (mapped && base[goggles] <= 1) {
+                    nightVision = reinterpret_cast<volatile char*>(base + goggles);
+                    method(l, "isWearingNightVisionGoggles", [](lua_State* current) {
+                        checkedPlayer(current);
+                        lua_pushboolean(current, *host(current).nightVision != 0);
+                        return 1;
+                    });
+                    method(l, "setWearingNightVisionGoggles", [](lua_State* current) {
+                        checkedPlayer(current);
+                        luaL_checktype(current, 2, LUA_TBOOLEAN);
+                        auto& owner = host(current);
+                        if (lua_toboolean(current, 2)) {
+                            if (_InterlockedCompareExchange8(owner.nightVision, 1, 0) == 0)
+                                owner.ownsNightVision = true;
+                        } else owner.releaseNightVision();
+                        return 0;
+                    });
+                }
+            }
+            method(l, "resetModelNextFrame", [](lua_State* current) {
+                checkedPlayer(current);
+                auto& owner = host(current);
+                if (!owner.refreshingClothes) owner.refreshClothes = true;
+                return 0;
+            });
+        }
+        if (eightELayout() && nativeZombieAppearanceAvailable())
+            method(l, "getHumanVisual", [](lua_State* current) {
+                checkedPlayer(current);
+                lua_getglobal(current, "pzre");
+                lua_getfield(current, -1, "playerVisual");
+                lua_pushvalue(current, 1);
+                lua_call(current, 1, 1);
+                return 1;
+            });
+        if (eightELayout())
+            method(l, "getWornItem", [](lua_State* current) {
+                checkedPlayer(current);
+                luaL_checkany(current, 2);
+                lua_newtable(current);
+                host(current).inventory.pushPlayerWorn(current);
+                const int list = lua_gettop(current);
+                for (lua_Integer i = static_cast<lua_Integer>(lua_rawlen(current, list)); i > 0; --i) {
+                    lua_rawgeti(current, list, i);
+                    for (const char* key : {"getBodyLocation", "canBeEquipped"}) {
+                        lua_getfield(current, -1, key);
+                        lua_pushvalue(current, -2);
+                        lua_call(current, 1, 1);
+                        const bool found = !lua_isnil(current, -1) && lua_rawequal(current, -1, 2);
+                        lua_pop(current, 1);
+                        if (found) return 1;
+                    }
+                    lua_pop(current, 1);
+                }
+                lua_pushnil(current);
+                return 1;
+            });
         if (eightELayout()) {
             luaL_newmetatable(l, "pzre.WornItem");
             lua_pushvalue(l, -1);
@@ -520,6 +751,8 @@ public:
         if (ef4Layout() || f95Layout()) {
             method(l, "getActionStateName", playerActionStateName);
             method(l, "reportEvent", playerReportAnimationEvent);
+        }
+        if (ef4Layout() || f95Layout() || eightELayout()) {
             method(l, "getVariable", playerVariableSlot);
             method(l, "getVariableBoolean", playerVariable<1>);
             method(l, "getVariableFloat", playerVariable<2>);
@@ -538,7 +771,7 @@ public:
         lua_pushliteral(l, "IsoPlayer");
         lua_setfield(l, -2, "__metatable");
         lua_pop(l, 1);
-        if (ef4Layout() || f95Layout()) {
+        if (ef4Layout() || f95Layout() || eightELayout()) {
             luaL_newmetatable(l, "pzre.AnimationVariableSlot");
             lua_pushvalue(l, -1);
             lua_setfield(l, -2, "__index");
@@ -676,6 +909,18 @@ public:
             exposeSimulation(l);
         if (config.legacyJava)
             exposeFjlRuntime(l);
+        if (!config.modelScripts.empty()) {
+            if (luaL_loadstring(l, modelScriptApi) != LUA_OK)
+                throw std::runtime_error(lua_tostring(l, -1));
+            lua_createtable(l, 0, static_cast<int>(config.modelScripts.size()));
+            for (const auto& [key, body] : config.modelScripts) {
+                lua_pushlstring(l, body.data(), body.size());
+                lua_setfield(l, -2, key.c_str());
+            }
+            if (lua_pcall(l, 1, 1, 0) != LUA_OK)
+                throw std::runtime_error(lua_tostring(l, -1));
+            lua_setfield(l, LUA_REGISTRYINDEX, "pzre.modelScript");
+        }
         lua_newtable(l);
         scriptManager(l);
         lua_setfield(l, -2, "instance");
@@ -699,7 +944,9 @@ public:
         if (fiveAcLayout() || nativeZombieAppearanceAvailable() || eightELayout())
             method(l, "getBodyLocation", [](lua_State* current) {
                 const auto overrideLocation = host(current).items.scriptProperty(itemId(current), "bodylocation");
-                if (!overrideLocation.empty())
+                if (!overrideLocation.empty() && eightELayout())
+                    pushBodyLocation(current, overrideLocation);
+                else if (!overrideLocation.empty())
                     lua_pushlstring(current, overrideLocation.data(), overrideLocation.size());
                 else
                     pushWardrobeBodyLocation(current, host(current).items.clothingName(itemId(current)));
@@ -714,11 +961,41 @@ public:
         method(l, "setWanted", scriptItemUnwanted<2>);
         if (nativeZombieAppearanceAvailable() || fiveAcLayout() || eightELayout())
             method(l, "getClothingItem", getItemClothing);
+        if (nativeZombieAppearanceAvailable())
+            method(l, "getClothingItemAsset", [](lua_State* current) {
+                pushClothingAsset(current, host(current).items.clothingName(itemId(current)));
+                return 1;
+            });
         method(l, "hasTag", scriptHasTag);
         method(l, "getTags", getTags);
         if (fiveAcLayout() || eightELayout()) {
             method(l, "getDoubleClickRecipe", getScriptText<ItemTextField::DoubleClickRecipe>);
             method(l, "getTooltip", getScriptText<ItemTextField::Tooltip>);
+            method(l, "getAmmoType", [](lua_State* state) {
+                pushAmmoType(state, host(state).items.scriptText(itemId(state), ItemTextField::AmmoType));
+                return 1;
+            });
+            method(l, "getAmmoBox", getScriptText<ItemTextField::AmmoBox>);
+            method(l, "getMagazineType", getScriptText<ItemTextField::MagazineType>);
+            method(l, "getPartType", getScriptText<ItemTextField::PartType>);
+            method(l, "getMountOn", getScriptText<ItemTextField::MountOn>);
+            method(l, "__weaponField", [](lua_State* state) {
+                const auto* key = luaL_checkstring(state, 2);
+                return pushScriptTextProperty(state, key);
+            });
+            method(l, "getMaxAmmo", [](lua_State* state) {
+                const auto text = host(state).items.scriptText(itemId(state), ItemTextField::MaxAmmo);
+                int count = 0;
+                if (!text.empty())
+                    std::from_chars(text.data(), text.data() + text.size(), count);
+                lua_pushinteger(state, count);
+                return 1;
+            });
+            method(l, "isRanged", [](lua_State* state) {
+                const auto text = host(state).items.scriptText(itemId(state), ItemTextField::Ranged);
+                lua_pushboolean(state, text == "true" || text == "TRUE" || text == "True" || text == "1");
+                return 1;
+            });
             method(l, "setDoubleClickRecipe", setDoubleClickRecipe);
             method(l, "getCapacity", getScriptNumber<ItemNumberField::Capacity>);
             method(l, "getWeightReduction", getScriptNumber<ItemNumberField::WeightReduction>);
@@ -865,6 +1142,10 @@ end
             log("Cannot install vehicle keys", lua_tostring(l, -1));
             lua_pop(l, 1);
         }
+        if ((fiveAcLayout() || eightELayout()) && luaL_dostring(l, weaponItemApi) != LUA_OK) {
+            log("Cannot install Lua weapon items", lua_tostring(l, -1));
+            lua_pop(l, 1);
+        }
         if (townWorldLayout() || fiveAcLayout() || f95Layout() || eightELayout())
             globalObjects.expose(l);
         if (!stockLuaRoot.empty()) {
@@ -877,9 +1158,16 @@ end
         installStockFallback(l);
     }
 
+    void releaseNightVision() noexcept
+    {
+        if (ownsNightVision && nightVision) _InterlockedCompareExchange8(nightVision, 0, 1);
+        ownsNightVision = false;
+    }
+
     ~LuaHost()
     {
         closing = true;
+        releaseNightVision();
         if (f95Layout()) {
             captureLocalAnimationEvents(false);
             clearLocalActionHandItems();
@@ -895,6 +1183,7 @@ end
 
     void boot(bool worldReload = false)
     {
+        const LuaLoadBatch reportBatch;
         lua_State* l = state.get();
         javaLua = initializeJavaLua(l);
         if (javaLua && (ef4Layout() || fiveAcLayout() || f95Layout()))
@@ -1180,6 +1469,7 @@ end
         if (entered) {
             mainMenuEntered = false;
             ++playerGeneration;
+            scriptVariables.clear();
             speech = {};
             worldTicks = 0;
         }
@@ -1279,7 +1569,13 @@ end
             dispatchSimulation();
             if (LuaAnimals::supported())
                 animals.step(state.get(), seconds);
-            dispatchKeys();
+            if (refreshClothes) {
+                refreshClothes = false;
+                refreshingClothes = true;
+                fire("OnClothingUpdated", pushPlayerOnly);
+                refreshingClothes = false;
+            }
+            dispatchKeys(true);
             deliverClientCommands();
             if (previous && previous->clock && player->clock)
                 advanceClock(*previous->clock, *player->clock);
@@ -1995,6 +2291,8 @@ private:
         if (f95Layout())
             stopLuaPlayerSounds();
         grid.retireZombies(state.get());
+        releaseNightVision();
+        refreshClothes = false;
         player.reset();
         speech = {};
         recipeCallbacksReady = false;
@@ -2020,6 +2318,8 @@ private:
         });
         lua_pushcfunction(l, [](lua_State* current) {
             host(current).luaActionCount = lua_tointeger(current, 1);
+            lua_pushvalue(current, 2);
+            lua_setfield(current, LUA_REGISTRYINDEX, "pzre.currentTimedAction");
             captureLocalAnimationEvents(host(current).luaActionCount != 0);
             clearLocalActionHandItems();
             return 0;
@@ -2083,9 +2383,53 @@ private:
             dispatch(Minute);
     }
 
-    void dispatchKeys()
+    int gameplayButtons()
+    {
+        auto* l = state.get();
+        const int top = lua_gettop(l);
+        lua_pushglobaltable(l);
+        lua_pushliteral(l, "keyBinding");
+        if (lua_rawget(l, -2) != LUA_TTABLE) {
+            lua_settop(l, top);
+            return 0;
+        }
+        constexpr const char* actions[] = {"Aim", "Attack/Click", "Run", "Sprint", "ReloadWeapon", "Rack Firearm"};
+        constexpr int mouse[] = {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
+        int mask = 0;
+        for (lua_Integer i = 1, n = lua_rawlen(l, -1); i <= n; ++i) {
+            if (lua_rawgeti(l, -1, i) == LUA_TTABLE) {
+                lua_pushliteral(l, "value");
+                if (lua_rawget(l, -2) == LUA_TSTRING) {
+                    const std::string_view name(lua_tostring(l, -1));
+                    for (unsigned bit = 0; bit < std::size(actions); ++bit) {
+                        if (name != actions[bit]) continue;
+                        for (auto field : {"key", "alt"}) {
+                            lua_pushstring(l, field);
+                            lua_rawget(l, -3);
+                            const auto key = lua_tointeger(l, -1);
+                            lua_pop(l, 1);
+                            if ((key > 0 && key < LuaKeyboard::limit &&
+                                (keyboard.changed(static_cast<int>(key), LuaKeyboard::Event::Held) ||
+                                 keyboard.changed(static_cast<int>(key), LuaKeyboard::Event::Pressed))) ||
+                                (key >= 10000 && key < 10005 && (GetAsyncKeyState(mouse[key-10000]) & 0x8000)))
+                                mask |= 1 << bit;
+                        }
+                        break;
+                    }
+                }
+                lua_pop(l, 1);
+            }
+            lua_pop(l, 1);
+        }
+        lua_settop(l, top);
+        return mask;
+    }
+
+    void dispatchKeys(bool gameplay = false)
     {
         const bool keyStateAvailable = keyboard.poll();
+        if (javaLua)
+            publishJavaButtons(gameplay && keyStateAvailable && !keyboard.textInputActive() ? gameplayButtons() : 0);
         if (keyboard.textInputActive()) {
             lua_State* l = state.get();
             const int top = lua_gettop(l);
@@ -2806,6 +3150,12 @@ private:
         const bool portal = actual == "IsoObject" && host(l).grid.isWindowObjectType(l, 1, expected);
         const bool containerItem = actual == "InventoryItem" && expected == "InventoryContainer" &&
             host(l).inventory.isContainerItem(l, 1);
+        bool weaponItem = false;
+        if (actual == "InventoryItem" && (expected == "HandWeapon" || expected == "WeaponPart")) {
+            const auto kind = luaL_testudata(l, 1, detachedItemClass)
+                ? host(l).items.itemType(detachedItemType(l)) : host(l).inventory.itemKind(l, 1);
+            weaponItem = kind == (expected == "HandWeapon" ? "base:weapon" : "base:weaponpart");
+        }
         const bool worldItem = actual == "IsoWorldInventoryObject" && expected == "IsoObject";
         const bool corpseBase = actual == "IsoDeadBody" && (expected == "IsoMovingObject" || expected == "IsoObject");
         const bool vehicleBase = actual == "BaseVehicle" && (expected == "IsoMovingObject" || expected == "IsoObject");
@@ -2814,7 +3164,7 @@ private:
         const bool setBase = actual == "HashSet" && (expected == "Set" || expected == "Collection");
         const bool listBase = actual == "ArrayList" && (expected == "List" || expected == "Collection");
         lua_pushboolean(l, actual == expected || playerBase || zombieBase || portal || containerItem || worldItem || corpseBase ||
-            vehicleBase || animalBase || setBase || listBase);
+            vehicleBase || animalBase || setBase || listBase || weaponItem);
         return 1;
     }
 
@@ -3264,11 +3614,34 @@ private:
         lua_remove(l, cache);
     }
 
+    // December builds have no mapped player animation slots. Preserve mod-authored
+    // values for this player session without writing unknown animator addresses.
+    std::unordered_map<std::string, AnimationValue> scriptVariables;
+
+    AnimationValue readPlayerVariable(std::string_view key)
+    {
+        if (!eightELayout())
+            return readLocalAnimationVariable(worldSaveState().revision, key, inventory.gameContext());
+        const auto it = scriptVariables.find(animationVariableKey(key));
+        return it == scriptVariables.end() ? AnimationValue{} : it->second;
+    }
+
+    bool writePlayerVariable(std::string_view key, AnimationValue value)
+    {
+        if (!eightELayout())
+            return writeLocalAnimationVariable(worldSaveState().revision, key, value, inventory.gameContext());
+        auto name = animationVariableKey(key);
+        if (name.empty()) return false;
+        if (std::holds_alternative<std::monostate>(value)) scriptVariables.erase(name);
+        else scriptVariables.insert_or_assign(std::move(name), std::move(value));
+        return true;
+    }
+
     static int playerVariableSlot(lua_State* l)
     {
         checkedPlayer(l);
         const auto key = animationKey(l, 2);
-        if (readLocalAnimationVariable(worldSaveState().revision, key, host(l).inventory.gameContext()).index() == 0)
+        if (host(l).readPlayerVariable(key).index() == 0)
             lua_pushnil(l);
         else
             pushAnimationSlot(l, key);
@@ -3279,16 +3652,14 @@ private:
     static int playerVariable(lua_State* l)
     {
         checkedPlayer(l);
-        return pushAnimationValue<kind>(l, readLocalAnimationVariable(worldSaveState().revision, animationKey(l, 2),
-            host(l).inventory.gameContext()), 3);
+        return pushAnimationValue<kind>(l, host(l).readPlayerVariable(animationKey(l, 2)), 3);
     }
 
     static int playerSetVariable(lua_State* l)
     {
         checkedPlayer(l);
         const auto key = animationKey(l, 2);
-        if (writeLocalAnimationVariable(worldSaveState().revision, key, animationInput(l, 3),
-                host(l).inventory.gameContext()))
+        if (host(l).writePlayerVariable(key, animationInput(l, 3)))
             pushAnimationSlot(l, key);
         else
             lua_pushnil(l);
@@ -3298,7 +3669,7 @@ private:
     static int playerClearVariable(lua_State* l)
     {
         checkedPlayer(l);
-        writeLocalAnimationVariable(worldSaveState().revision, animationKey(l, 2), {}, host(l).inventory.gameContext());
+        host(l).writePlayerVariable(animationKey(l, 2), {});
         return 0;
     }
 
@@ -3316,23 +3687,21 @@ private:
     static int slotVariable(lua_State* l)
     {
         slotKey(l);
-        return pushAnimationValue<kind>(l, readLocalAnimationVariable(worldSaveState().revision, animationKey(l, -1),
-            host(l).inventory.gameContext()), 0);
+        return pushAnimationValue<kind>(l, host(l).readPlayerVariable(animationKey(l, -1)), 0);
     }
 
     static int slotSetVariable(lua_State* l)
     {
         luaL_checkany(l, 2);
         slotKey(l);
-        writeLocalAnimationVariable(worldSaveState().revision, animationKey(l, -1), animationInput(l, 2),
-            host(l).inventory.gameContext());
+        host(l).writePlayerVariable(animationKey(l, -1), animationInput(l, 2));
         return 0;
     }
 
     static int slotClearVariable(lua_State* l)
     {
         slotKey(l);
-        writeLocalAnimationVariable(worldSaveState().revision, animationKey(l, -1), {}, host(l).inventory.gameContext());
+        host(l).writePlayerVariable(animationKey(l, -1), {});
         return 0;
     }
 
@@ -4048,7 +4417,7 @@ private:
         // Kahlua's GameTime exposes zero-based calendar fields.
         const auto& clock = checkedClock(l);
         const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
-        const auto* sandbox = image + FamilyRva{0x2f59548, 0x2c77e08, 0x1241eb8}.current();
+        const auto* sandbox = image + FamilyRva{0x2f59548, 0x2c77e08, 0x1241eb8, 0x2f22318}.current();
         SYSTEMTIME date{};
         date.wYear = 1993;
         date.wMonth = sandbox[0x15] >= 1 && sandbox[0x15] <= 12 ? sandbox[0x15] : 7;
@@ -4339,10 +4708,10 @@ private:
     {
         luaL_checkudata(l, 1, detachedItemClass);
         lua_getiuservalue(l, 1, 1);
-        size_t length = 0;
-        const char* type = lua_tolstring(l, -1, &length);
+        // Visual instances store the script object. Older layouts store its name.
+        const auto type = checkItemFactoryArgument(l, -1);
         lua_pop(l, 1);
-        return {type, length};
+        return type;
     }
 
     static int instanceScriptItem(lua_State* l)
@@ -4624,7 +4993,10 @@ private:
     static int getModelScript(lua_State* l)
     {
         luaL_checkstring(l, 2);
-        lua_pushnil(l);
+        if (lua_getfield(l, LUA_REGISTRYINDEX, "pzre.modelScript") == LUA_TFUNCTION) {
+            lua_pushvalue(l, 2);
+            lua_call(l, 1, 1);
+        }
         return 1;
     }
 
@@ -4840,10 +5212,17 @@ private:
             return parameter.size() == key.size() && std::equal(parameter.begin(), parameter.end(), key.begin(),
                 [](unsigned char a, char b) { return std::tolower(a) == b; });
         };
-        if (matches("doubleclickrecipe") || matches("tooltip")) {
+        constexpr std::pair<std::string_view, ItemTextField> textFields[] = {
+            {"doubleclickrecipe", ItemTextField::DoubleClickRecipe}, {"tooltip", ItemTextField::Tooltip},
+            {"mounton", ItemTextField::MountOn}, {"parttype", ItemTextField::PartType},
+            {"magazinetype", ItemTextField::MagazineType}, {"ammotype", ItemTextField::AmmoType},
+            {"ammobox", ItemTextField::AmmoBox}, {"maxammo", ItemTextField::MaxAmmo},
+            {"ranged", ItemTextField::Ranged},
+        };
+        for (const auto& [key, field] : textFields) {
+            if (!matches(key)) continue;
             size_t length = 0;
             const auto value = luaL_checklstring(l, valueIndex, &length);
-            const auto field = matches("doubleclickrecipe") ? ItemTextField::DoubleClickRecipe : ItemTextField::Tooltip;
             setScriptText(l, field, trim({value, length}));
             return true;
         }
@@ -4876,6 +5255,31 @@ private:
     static const char* storeScriptParameter(lua_State* l, std::string_view parameter, std::string_view value)
     {
         auto& items = host(l).items;
+        if (eightELayout() && parameter == "ModelWeaponPart") {
+            const auto id = itemId(l);
+            auto parts = items.scriptProperty(id, "modelweaponpart");
+            const auto entry = trim(value);
+            if (entry.empty() || entry.find_first_of(";\r\n") != entry.npos) return "rejected";
+            if ((";" + parts + ";").find(";" + std::string(entry) + ";") != std::string::npos) return nullptr;
+            if (!parts.empty()) parts += ';';
+            parts.append(entry);
+            return items.setScriptProperty(id, parameter, parts) ? nullptr : "rejected";
+        }
+        if (eightELayout() && parameter.size() == 4 && std::equal(parameter.begin(), parameter.end(), "tags",
+                [](unsigned char a, char b) { return std::tolower(a) == b; })) {
+            while (!value.empty()) {
+                const auto end = value.find(';');
+                std::string tag(trim(value.substr(0, end)));
+                if (!tag.empty()) {
+                    std::transform(tag.begin(), tag.end(), tag.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    if (tag.find(':') == std::string::npos) tag.insert(0, "base:");
+                    if (!items.addTag(itemId(l), tag)) return "rejected";
+                }
+                if (end == value.npos) break;
+                value.remove_prefix(end + 1);
+            }
+            return nullptr;
+        }
         if (eightELayout() && !items.acceptsScriptProperty(parameter))
             return items.setModDefault(itemId(l), parameter, trim(value)) ? nullptr : "outside";
         if ((!fiveAcLayout() && !eightELayout()) || !items.acceptsScriptProperty(parameter))
@@ -7357,12 +7761,21 @@ private:
             lua_pushnil(l);
             return true;
         }
-        std::ifstream file(source.path, std::ios::binary);
+        std::ifstream file(source.path, std::ios::binary | std::ios::ate);
         if (!file) {
             lua_pushfstring(l, "cannot open selected Lua module: %s", source.module.c_str());
             return false;
         }
-        std::string body((std::istreambuf_iterator<char>(file)), {});
+        const auto size = static_cast<std::streamoff>(file.tellg());
+        if (size < 0 || !file.seekg(0)) {
+            lua_pushfstring(l, "cannot measure selected Lua module: %s", source.module.c_str());
+            return false;
+        }
+        std::string body(static_cast<size_t>(size), '\0');
+        if (!file.read(body.data(), size)) {
+            lua_pushfstring(l, "cannot read selected Lua module: %s", source.module.c_str());
+            return false;
+        }
         if (body.compare(0, 3, "\xef\xbb\xbf") == 0)
             body.erase(0, 3);
         if (source.module == "Items/Distributions_Antiques")
@@ -7495,6 +7908,10 @@ private:
     bool modNoticeShown = false;
     bool modSurfaceShown = false;
     bool replaceNativeUi = false;
+    volatile char* nightVision = nullptr;
+    bool ownsNightVision = false;
+    bool refreshClothes = false;
+    bool refreshingClothes = false;
     fs::path userLuaRoot;
     inline static char clockKey;
     int playerRef = LUA_NOREF;
@@ -7562,6 +7979,15 @@ struct LuaSessionInputs {
 };
 
 std::optional<LuaSessionInputs> sessionInputs;
+
+// LegacyBoot.startLua runs on the JVM worker. FJL and ZombieBuddy continue
+// writing exports to that same state after the callback returns. Keep it
+// private until LegacyBoot.run returns, including the Java exception path.
+struct StartingLuaSession {
+    std::optional<LuaSessionInputs> inputs;
+    std::unique_ptr<LuaHost> host;
+};
+thread_local StartingLuaSession* startingLua = nullptr;
 
 void reloadLuaForWorld(bool playerReady, bool playing, UiScene scene, void* context)
 {
@@ -7667,8 +8093,13 @@ void runLua(const Config& config, std::shared_ptr<ItemEdits> items, std::shared_
         LuaSessionInputs inputs{config, std::move(items), std::move(loot), wardrobe, std::move(sandbox)};
         auto ready = inputs.create();
         ready->boot();
-        sessionInputs.emplace(std::move(inputs));
-        session = std::move(ready);
+        if (startingLua) {
+            startingLua->inputs.emplace(std::move(inputs));
+            startingLua->host = std::move(ready);
+        } else {
+            sessionInputs.emplace(std::move(inputs));
+            session = std::move(ready);
+        }
         if (fiveAcLayout()) {
             clearDryingCraftCompletions();
             clearHandcraftCompletions();
@@ -7733,6 +8164,23 @@ void runLuaJavaWorldCallback(const unsigned char* image, void* context, const Pl
         session->javaWorldCallback(image, context, position, callback, argument);
     else
         callback(argument);
+}
+
+jbyteArray runLegacyJavaBoot(JNIEnv* env, jclass type, jmethodID method, jstring path)
+{
+    StartingLuaSession pending;
+    startingLua = &pending;
+    // No session lock across the Java call. The startup callback takes it and
+    // the game can continue pumping window events without touching this state.
+    const auto result = static_cast<jbyteArray>(env->CallStaticObjectMethod(type, method, path));
+    startingLua = nullptr;
+    if (pending.host) {
+        const std::lock_guard guard(sessionLock);
+        sessionInputs.emplace(std::move(*pending.inputs));
+        session = std::move(pending.host);
+        log("Lua session published after legacy Java startup");
+    }
+    return result;
 }
 
 void runJavaModBoot(JNIEnv* env, jclass type, jmethodID method, const jvalue* arguments)

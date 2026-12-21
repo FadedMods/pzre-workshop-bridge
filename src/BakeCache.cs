@@ -25,6 +25,17 @@ namespace PzreWorkshopBridge
 
         internal static void Publish(string output, string destination, params string[] files)
         {
+            PublishFiles(output, destination, files, false);
+        }
+
+        // Only for single-use generated files in a private staging directory.
+        internal static void PublishStaged(string output, string destination, string[] files)
+        {
+            PublishFiles(output, destination, files, true);
+        }
+
+        private static void PublishFiles(string output, string destination, string[] files, bool consume)
+        {
             Directory.CreateDirectory(ForkInstall.FileSystemPath(destination));
             using (Lock(destination))
             {
@@ -34,7 +45,15 @@ namespace PzreWorkshopBridge
                 {
                     string target = Path.Combine(destination, file);
                     Directory.CreateDirectory(ForkInstall.FileSystemPath(Path.GetDirectoryName(target)));
-                    using (var source = File.OpenRead(ForkInstall.FileSystemPath(Path.Combine(output, file))))
+                    string generated = ForkInstall.FileSystemPath(Path.Combine(output, file));
+                    string finalPath = ForkInstall.FileSystemPath(target);
+                    if (consume && !File.Exists(finalPath))
+                    {
+                        // Move only complete, closed outputs. Readers still require .ready.
+                        try { File.Move(generated, finalPath); continue; }
+                        catch (IOException) { /* Fall back to atomic copy on other volumes. */ }
+                    }
+                    using (var source = File.OpenRead(generated))
                         ForkInstall.WriteAtomic(target, source.CopyTo);
                 }
                 ForkInstall.WriteAtomic(Path.Combine(destination, Ready), new byte[] { 1 });

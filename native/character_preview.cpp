@@ -20,8 +20,8 @@ constexpr uintptr_t ef4AvatarFrame = 0x70dd40;
 constexpr uintptr_t ef4AvatarDragging = 0x2fbe7c4;
 constexpr uintptr_t f95AvatarFrame = 0x72ad60;
 constexpr uintptr_t f95AvatarDragging = 0x2fc1674;
-constexpr FamilyRva familyAvatarFrame{0x35d380, 0x1166c0, 0x4fc0};
-constexpr FamilyRva familyAvatarDragging{0x2967454, 0xc1127c, 0xc1191c};
+constexpr FamilyRva familyAvatarFrame{0x35d380, 0x1166c0, 0x4fc0, 0x3c3e50};
+constexpr FamilyRva familyAvatarDragging{0x2967454, 0xc1127c, 0xc1191c, 0x2bd8f5c};
 constexpr double nativeRadiansPerPixel = 0.012;
 constexpr double fullTurn = 6.28318530717958647692;
 

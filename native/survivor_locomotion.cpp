@@ -14,11 +14,11 @@ namespace {
 // Reuse its own skinner to sample the player's clips on the same skeleton.
 // The additional frames live past the last standard clip. No new clip number
 // enters the game's enum, simulation, save format or network protocol.
-constexpr FamilyRva buildFrames{0x1bc0a0, 0x28b9b0, 0x2fa4b0};
-constexpr FamilyRva prepareTracks{0x1e1a80, 0x2b1390, 0x31fe90};
-constexpr FamilyRva sampleFrames{0x1c5f50, 0x295860, 0x304360};
-constexpr FamilyRva actorClips{0x3003cc8, 0x2d225b8, 0x12f5870};
-constexpr FamilyRva playerClips{0x2c15698, 0x2933f28, 0xefdbc8};
+constexpr FamilyRva buildFrames{0x1bc0a0, 0x28b9b0, 0x2fa4b0, 0x62f750};
+constexpr FamilyRva prepareTracks{0x1e1a80, 0x2b1390, 0x31fe90, 0x655160};
+constexpr FamilyRva sampleFrames{0x1c5f50, 0x295860, 0x304360, 0x639630};
+constexpr FamilyRva actorClips{0x3003cc8, 0x2d225b8, 0x12f5870, 0x2fd5cf0};
+constexpr FamilyRva playerClips{0x2c15698, 0x2933f28, 0xefdbc8, 0x2bddef8};
 constexpr size_t lastClip = 154;
 constexpr float rate = 30.f;
 constexpr size_t firstFrames = 0xe88, frameCounts = 0x10f4, durations = 0x1360;

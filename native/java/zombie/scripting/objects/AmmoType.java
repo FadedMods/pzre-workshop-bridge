@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Registered ammunition identities carried by native firearm and magazine definitions. */
 public class AmmoType {
     private static final Map<String, AmmoType> byItem = new ConcurrentHashMap<>();
+    private static final Map<String, AmmoType> byId = new ConcurrentHashMap<>();
     public static final AmmoType BULLETS_3030 = base("bullets_3030", "3030Bullets");
     public static final AmmoType BULLETS_308 = base("bullets_308", "308Bullets");
     public static final AmmoType BULLETS_357 = base("bullets_357", "Bullets357");
@@ -33,19 +34,35 @@ public class AmmoType {
     public String getTranslationName() { return translationName; }
     @Override public String toString() { return location; }
 
+    public static AmmoType get(ResourceLocation key) {
+        return key == null ? null : byId.get(key.toString());
+    }
+
+    public static synchronized AmmoType register(String id, String itemKey) {
+        var resource = ResourceLocation.of(id);
+        if (ResourceLocation.DEFAULT_NAMESPACE.equals(resource.getNamespace()))
+            throw new IllegalArgumentException("Custom ammunition requires a mod namespace");
+        if (itemKey == null || itemKey.isEmpty()) throw new IllegalArgumentException("Missing ammo item");
+        var value = byId.computeIfAbsent(resource.toString(), key -> new AmmoType(key, itemKey, id));
+        if (!value.itemKey.equals(itemKey)) throw new IllegalArgumentException("Ammo ID already in use " + id);
+        byItem.put(itemKey, value);
+        return value;
+    }
+
     public static Optional<AmmoType> getByItemKey(String itemKey) {
         return Optional.ofNullable(itemKey == null ? null : byItem.get(itemKey));
     }
 
     public static AmmoType fromNativeItemKey(String itemKey) {
         if (itemKey == null || itemKey.isEmpty()) return null;
-        return byItem.computeIfAbsent(itemKey, key -> new AmmoType(
-                key.replace('.', ':').toLowerCase(Locale.ROOT), key, key));
+        return byItem.computeIfAbsent(itemKey, key -> byId.computeIfAbsent(
+                key.replace('.', ':').toLowerCase(Locale.ROOT), id -> new AmmoType(id, key, key)));
     }
 
     private static AmmoType base(String name, String item) {
         String key = "Base." + item;
         var value = new AmmoType("base:" + name, key, name);
+        byId.put(value.location, value);
         byItem.put(key, value);
         return value;
     }

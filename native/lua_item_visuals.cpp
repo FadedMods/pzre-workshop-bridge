@@ -1,4 +1,5 @@
 #include "lua_item_visuals.hpp"
+#include "lua_registries.hpp"
 #include "lua_inventory.hpp"
 #include "lua_array_list.hpp"
 #include "lua_script_item.hpp"
@@ -106,7 +107,7 @@ int32_t choiceForTexture(const std::vector<int32_t>& options, int32_t texture)
 void pushVisual(lua_State* l, const ZombieGarment& garment, int asset, std::string_view canonical)
 {
     asset = lua_absindex(l, asset);
-    auto* visual = static_cast<LuaVisual*>(lua_newuserdatauv(l, sizeof(LuaVisual), 2));
+    auto* visual = static_cast<LuaVisual*>(lua_newuserdatauv(l, sizeof(LuaVisual), 3));
     new (visual) LuaVisual{garment};
     luaL_setmetatable(l, visualClass);
     if (const auto* item = static_cast<const WardrobeItem*>(luaL_testudata(l, asset, clothingClass))) {
@@ -145,6 +146,28 @@ int visualType(lua_State* l)
     return callScript(l, "getFullName");
 }
 
+int copyVisual(lua_State* l)
+{
+    auto& target = *static_cast<LuaVisual*>(luaL_checkudata(l, 1, visualClass));
+    target = *static_cast<LuaVisual*>(luaL_checkudata(l, 2, visualClass));
+    for (int index = 1; index <= 2; ++index) {
+        lua_getiuservalue(l, 2, index);
+        lua_setiuservalue(l, 1, index);
+    }
+    return 0;
+}
+
+int setVisualType(lua_State* l)
+{
+    luaL_checkudata(l, 1, visualClass);
+    const auto id = definitions(l).name(luaL_checkstring(l, 2));
+    if (!id) return luaL_argerror(l, 2, "unknown visual item");
+    pushInventoryVisual(l, *id);
+    if (lua_isnil(l, -1)) return luaL_argerror(l, 2, "missing clothing asset");
+    lua_replace(l, 2);
+    return copyVisual(l);
+}
+
 int visualTexture(lua_State* l)
 {
     auto& visual = *static_cast<LuaVisual*>(luaL_checkudata(l, 1, visualClass));
@@ -156,7 +179,8 @@ int visualTexture(lua_State* l)
     const auto* variants = asset ? &(model ? asset->modelTextures : asset->baseTextures) : nullptr;
     if (operation & 2) {
         const auto requested = luaL_checkinteger(l, 2);
-        if (requested == -1) {
+        // A model may have a texture but no body layer (or vice versa).
+        if (requested == -1 || (requested == 0 && variants && variants->empty())) {
             choice = texture = -1;
         } else {
             luaL_argcheck(l, requested >= 0 && variants && requested < static_cast<lua_Integer>(variants->size()), 2,
@@ -220,7 +244,7 @@ int findHat(lua_State* l)
     return 1;
 }
 
-enum DetachedProperty { Script, Category, Weapon, Ranged, TwoHanded, Food, Condition, SetCondition };
+enum DetachedProperty { Script, Category, Weapon, Ranged, TwoHanded, Food, Condition, SetCondition, Clothing, Container, EquipSlot, ClothingAsset };
 
 int detachedProperty(lua_State* l)
 {
@@ -231,6 +255,15 @@ int detachedProperty(lua_State* l)
     const auto& items = definitions(l);
     switch (operation) {
     case Script: return 1;
+    case Clothing: lua_pushboolean(l, items.itemType(id) == "base:clothing"); break;
+    case Container: lua_pushboolean(l, items.itemType(id) == "base:container"); break;
+    case ClothingAsset: pushClothingAsset(l, items.clothingName(id)); break;
+    case EquipSlot: {
+        const auto slot = items.scriptProperty(id, "canbeequipped");
+        if (slot.empty()) lua_pushnil(l);
+        else pushBodyLocation(l, slot);
+        break;
+    }
     case Category: pushText(l, items.category(id)); break;
     case Weapon: lua_pushboolean(l, items.itemType(id) == "base:weapon"); break;
     case Ranged: lua_pushboolean(l, items.hasTag(id, "base:firearm")); break;
@@ -294,6 +327,25 @@ int detachedIndex(lua_State* l)
     return 1;
 }
 
+}
+
+void pushClothingAsset(lua_State* l, std::string_view name)
+{
+    if (name.empty()) lua_pushnil(l);
+    else pushAsset(l, name);
+}
+
+void pushInventoryVisual(lua_State* l, std::string_view canonical)
+{
+    pushClothingAsset(l, definitions(l).clothingName(canonical));
+    const auto* asset = static_cast<const WardrobeItem*>(luaL_testudata(l, -1, clothingClass));
+    if (!asset) return;
+    ZombieGarment garment{};
+    garment.item = asset->id;
+    garment.baseTexture = asset->baseTextures.empty() ? -1 : asset->baseTextures.front();
+    garment.modelTexture = asset->modelTextures.empty() ? -1 : asset->modelTextures.front();
+    pushVisual(l, garment, -1, canonical);
+    lua_remove(l, -2);
 }
 
 int instanceVisualItem(lua_State* l)
@@ -381,6 +433,65 @@ void exposeItemVisuals(lua_State* l, const ItemEdits& items)
     method(l, "getClothingItem", visualValue, 1);
     method(l, "getScriptItem", visualValue, 2);
     method(l, "getItemType", visualType);
+    method(l, "setItemType", setVisualType);
+    method(l, "copyFrom", copyVisual);
+    if (eightELayout()) {
+        method(l, "bridgeFields", [](lua_State* state) {
+            luaL_checkudata(state, 1, visualClass);
+            if (lua_getiuservalue(state, 1, 3) != LUA_TTABLE) {
+                lua_pop(state, 1);
+                lua_newtable(state);
+                lua_pushvalue(state, -1);
+                lua_setiuservalue(state, 1, 3);
+            }
+            return 1;
+        });
+        if (luaL_loadstring(l, R"lua(
+local visual = ...
+local function index(part)
+    return 1 << BloodBodyPartType.ToIndex(part)
+end
+function visual:getHole(part)
+    return (self:bridgeFields().holes or 0) & index(part) ~= 0 and 1 or 0
+end
+function visual:setHole(part)
+    local data = self:bridgeFields()
+    data.holes = (data.holes or 0) | index(part)
+end
+function visual:removeHole(part)
+    local data = self:bridgeFields()
+    data.holes = (data.holes or 0) & ~index(part)
+end
+function visual:getHolesNumber()
+    local bits,n=self:bridgeFields().holes or 0,0
+    while bits~=0 do n=n+1 bits=bits & (bits-1) end
+    return n
+end
+function visual:getAlternateModelName() return self:bridgeFields().model end
+function visual:setAlternateModelName(value) self:bridgeFields().model=value end
+function visual:getClothingItemName()
+    local script=self:getScriptItem()
+    return self:bridgeFields().name or (script and script:getClothingItem())
+end
+function visual:setClothingItemName(name) self:bridgeFields().name=name end
+local copy=visual.copyFrom
+function visual:copyFrom(other)
+    copy(self,other)
+    local target,source=self:bridgeFields(),other:bridgeFields()
+    target.holes,target.model,target.name=source.holes,source.model,source.name
+end
+)lua") != LUA_OK) lua_error(l);
+        lua_pushvalue(l, -2);
+        lua_call(l, 1, 0);
+        lua_newtable(l);
+        lua_pushcfunction(l, [](lua_State* state) {
+            lua_pushnil(state);
+            pushVisual(state, ZombieGarment{}, -1, {});
+            return 1;
+        });
+        lua_setfield(l, -2, "new");
+        lua_setglobal(l, "ItemVisual");
+    }
     method(l, "getBaseTexture", visualTexture, 0);
     method(l, "getTextureChoice", visualTexture, 1);
     method(l, "setBaseTexture", visualTexture, 2);
@@ -393,6 +504,10 @@ void exposeItemVisuals(lua_State* l, const ItemEdits& items)
     if (eightELayout()) {
         method(l, "getScriptItem", detachedProperty, Script);
         method(l, "getCategory", detachedProperty, Category);
+        method(l, "IsClothing", detachedProperty, Clothing);
+        method(l, "IsInventoryContainer", detachedProperty, Container);
+        method(l, "canBeEquipped", detachedProperty, EquipSlot);
+        method(l, "getClothingItem", detachedProperty, ClothingAsset);
         method(l, "IsWeapon", detachedProperty, Weapon);
         method(l, "isWeapon", detachedProperty, Weapon);
         method(l, "isRanged", detachedProperty, Ranged);

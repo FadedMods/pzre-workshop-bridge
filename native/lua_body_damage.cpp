@@ -1,3 +1,4 @@
+#include "item_definition.hpp"
 #include "lua_body_damage.hpp"
 #include "actor_status.hpp"
 #include "java_values.hpp"
@@ -16,7 +17,6 @@
 
 namespace pzre {
 namespace {
-constexpr size_t itemDefinitionStride = 0xd0;
 constexpr size_t partsOffset = 0x04;
 constexpr size_t partStride = 0x6c;
 constexpr size_t partMaxOffset = 0x730;
@@ -69,11 +69,15 @@ constexpr BodyLayout a56Body{
     familyPlayerRva.a56 + nativeBodyDamageOffset, 0xf15080, 0x48c690, 0x28cff0, 0x28aaa0,
     0x288ad0, 0x28ac00, 0x634bc0, 0x641720, 0x5967b0, 0x63e9f0, 0x62cef0, 0x631bc0
 };
+constexpr BodyLayout b1Body{
+    familyPlayerRva.b1 + nativeBodyDamageOffset, 0x2bf5470, 0x2a7910, 0x1047e0, 0x102290,
+    0x1002c0, 0x1023f0, 0x732700, 0x73f270, 0x6f5650, 0x73c590, 0x72aa40, 0x72f710
+};
 
 const BodyLayout& bodyLayout() noexcept
 {
     if (eightELayout())
-        return pzre::a56Layout() ? a56Body : pzre::d4Layout() ? d4Body : eightEBody;
+        return pzre::b1Layout() ? b1Body : pzre::a56Layout() ? a56Body : pzre::d4Layout() ? d4Body : eightEBody;
     if (f95Layout())
         return f95Body;
     if (fiveAcLayout())
@@ -438,7 +442,7 @@ std::string_view careItem(const unsigned char* image, const unsigned char* row, 
     const auto table = read<DefinitionTable>(image + bodyLayout().definitions);
     if (!id || id > table.size || !table.data)
         return {};
-    const auto* record = table.data + (id - 1) * itemDefinitionStride;
+    const auto* record = table.data + (id - 1) * nativeItemDefinitionStride();
     if (!readable(record, sizeof(OdinString)))
         return {};
     const auto name = read<OdinString>(record);

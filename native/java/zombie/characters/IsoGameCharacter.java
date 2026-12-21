@@ -1,5 +1,9 @@
 package zombie.characters;
 
+import java.util.Stack;
+import zombie.characters.CharacterTimedActions.BaseAction;
+import zombie.characters.component.CharacterInputComponent;
+
 import pzre.bridge.NativeActors;
 import pzre.bridge.NativeActors.PlayerState;
 import pzre.bridge.NativeAnimation;
@@ -61,6 +65,11 @@ import zombie.vehicles.BaseVehicle;
 
 public abstract class IsoGameCharacter extends IsoMovingObject implements IAnimationVariableSource, Mover {
     private BodyDamage bodyDamage;
+    private final CharacterInputComponent input = new CharacterInputComponent();
+    public CharacterInputComponent getCharacterInputComponent() { return input; }
+    public boolean isAnyAimKeyDown() { return input.isAimKeyDown() || input.isPrecisionAimKeyDown(); }
+    public boolean isForceAim() { return input.isForceAim(); }
+    public boolean isPerformingHostileAnimation() { return isAttacking() || getVariableBoolean("isShove"); }
     protected ClothingWetness clothingWetness;
     private WornItems wornItems;
     private AttachedItems attachedItems;
@@ -230,6 +239,28 @@ public abstract class IsoGameCharacter extends IsoMovingObject implements IAnima
     public InventoryItem getAttachedItem(String location) { return getAttachedItems().getItem(location); }
     public void setAttachedItem(String location, InventoryItem item) { getAttachedItems().setItem(location, item); }
 
+    public String overridePrimaryHandModel;
+    public String overrideSecondaryHandModel;
+    protected final Stack<BaseAction> characterActions = new Stack<>();
+
+    /** Snapshot of the local Lua action followed by any Java-owned actions.
+     * Never retain a player action or its item handles across a world change. */
+    public Stack<BaseAction> getCharacterActions() {
+        if (!(this instanceof IsoPlayer player) || !player.isLocalPlayer()) return characterActions;
+        var owner = NativeSurvivorEquipment.owner(this);
+        if (owner == null) return characterActions;
+        Object[] hands = NativeLua.playerActionHands(owner.world());
+        if (hands == null) return characterActions;
+        var current = new BaseAction(this);
+        if (Boolean.TRUE.equals(hands[0]))
+            current.setOverrideHandModelsObject(hands[1] != null ? hands[1] : hands[3],
+                hands[2] != null ? hands[2] : hands[4], false);
+        var result = new Stack<BaseAction>();
+        result.push(current);
+        result.addAll(characterActions);
+        return result;
+    }
+
     public InventoryItem getPrimaryHandItem() { return hand(false); }
     public InventoryItem getSecondaryHandItem() { return hand(true); }
     public void setPrimaryHandItem(InventoryItem item) {
@@ -256,10 +287,9 @@ public abstract class IsoGameCharacter extends IsoMovingObject implements IAnima
 
     public void applyDamage(float amount) { NativeHumanCombat.damage(this, amount); }
 
-    public long playSound(String name) {
-        var owner = NativeSurvivorEquipment.owner(this);
-        return owner == null ? 0L : NativeWeapons.playActorSound(owner.world(), owner.id(), name);
-    }
+    private final CharacterSoundEmitter emitter = new CharacterSoundEmitter(this);
+    public BaseCharacterSoundEmitter getEmitter() { return emitter; }
+    public long playSound(String name) { return emitter.playSound(name); }
 
     public float Hit(HandWeapon weapon, IsoGameCharacter attacker, float damage, boolean ignoreDamage, float rangeFactor) {
         return Hit(weapon, attacker, damage, ignoreDamage, rangeFactor, false);

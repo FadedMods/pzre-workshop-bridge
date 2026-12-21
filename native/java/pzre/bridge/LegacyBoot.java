@@ -112,6 +112,8 @@ public final class LegacyBoot {
         List<Path> stockJars = new ArrayList<>();
         Path wardrobe = root.resolve("data/zombie/wardrobe.zmsh.cbor");
         Path items = root.resolve("data/items/items.txt");
+        Path icons = root.resolve("data/textures/items/icons.png");
+        var itemIcons = new java.util.HashMap<String,String>();
         Path playerGraph = root.resolve("data/anim/player.json");
         var itemAliases = new HashMap<String, String>();
         String stock = null;
@@ -149,9 +151,14 @@ public final class LegacyBoot {
                             wardrobe = profileAsset(root, runtime, fields[2]);
                         if (fields[1].equals("data/items/items.txt"))
                             items = profileAsset(root, runtime, fields[2]);
+                        if (fields[1].equals("data/textures/items/icons.png"))
+                            icons = profileAsset(root, runtime, fields[2]);
                         if (fields[1].equals("data/anim/player.json"))
                             playerGraph = profileAsset(root, runtime, fields[2]);
                     }
+                }
+                case "item-text" -> {
+                    if (fields.length == 4 && fields[2].equals("icon")) itemIcons.put(fields[1], fields[3]);
                 }
                 case "item-module" -> {
                     if (fields.length == 4) itemAliases.put(fields[1], fields[2] + "." + fields[3]);
@@ -172,6 +179,7 @@ public final class LegacyBoot {
         var activeIds = active.isEmpty() ? selected : active;
         ChooseGameInfo.setBridgeLayers(activeIds, mediaRoots);
         ItemHeadConditions.load(stockItemMedia, mediaRoots);
+        zombie.core.textures.Texture.loadItemAtlas(items, icons, itemAliases, itemIcons);
         AdvancedAnimator.setBridgePlayerGraph(playerGraph);
         return new LegacyBoot(root, runtime, stock, stockJars, wardrobe, items, itemAliases).start(sources, activeIds);
     }

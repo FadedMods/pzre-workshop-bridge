@@ -1,4 +1,6 @@
+#include "item_definition.hpp"
 #include "lua_inventory.hpp"
+#include "lua_item_visuals.hpp"
 #include "actor_status.hpp"
 #include "fork_world.hpp"
 #include "lua_array_list.hpp"
@@ -74,8 +76,8 @@ constexpr InventoryLayout f95Inventory{
     0x363220, 0x3619c0, 0x70ffd0
 };
 // Offsets within world_items and world_containers come from pz_item.odin.
-constexpr FamilyRva familyItems{0x2c2cbf8, 0x294b4b8, 0xf15158};
-constexpr FamilyRva familyContainers{0x2c2cd40, 0x294b600, 0xf152a0};
+constexpr FamilyRva familyItems{0x2c2cbf8, 0x294b4b8, 0xf15158, 0x2bf5548};
+constexpr FamilyRva familyContainers{0x2c2cd40, 0x294b600, 0xf152a0, 0x2bf5690};
 constexpr InventoryLayout eightEInventory{
     familyPlayerRva.eightE, familyContainers.eightE + 0xa0, familyContainers.eightE + 0x28,
     familyItems.eightE, familyItems.eightE + 0x28, familyItems.eightE + 0x50, familyItems.eightE + 0x78, familyItems.eightE + 0xa0,
@@ -91,6 +93,11 @@ constexpr InventoryLayout a56Inventory{
     familyItems.a56, familyItems.a56 + 0x28, familyItems.a56 + 0x50, familyItems.a56 + 0x78, familyItems.a56 + 0xa0,
     familyItems.a56 + 0x120, 0xf15080, 0x4900b0, 0x48f990, 0x5b91b0
 };
+constexpr InventoryLayout b1Inventory{
+    familyPlayerRva.b1, familyContainers.b1 + 0xa0, familyContainers.b1 + 0x28,
+    familyItems.b1, familyItems.b1 + 0x28, familyItems.b1 + 0x50, familyItems.b1 + 0x78, familyItems.b1 + 0xa0,
+    familyItems.b1 + 0x120, 0x2bf5470, 0x2aad70, 0x2aa830, 0x718080
+};
 
 const InventoryLayout& layout() noexcept
 {
@@ -101,7 +108,7 @@ const InventoryLayout& layout() noexcept
     if (f95Layout())
         return f95Inventory;
     if (eightELayout())
-        return pzre::a56Layout() ? a56Inventory : pzre::d4Layout() ? d4Inventory : eightEInventory;
+        return pzre::b1Layout() ? b1Inventory : pzre::a56Layout() ? a56Inventory : pzre::d4Layout() ? d4Inventory : eightEInventory;
     if (deb8Layout())
         return deb8Inventory;
     return de755WorldLayout() ? de755Inventory : legacyInventory;
@@ -111,12 +118,10 @@ constexpr size_t playerInventoryOffset = 0x58;
 constexpr size_t playerPrimaryHand = 0x5c;
 constexpr size_t playerSecondaryHand = 0x60;
 constexpr size_t containerStride = 0x28;
-constexpr size_t instanceStateStride = 0xa8;
 constexpr size_t instanceCondition = 0x14;
 constexpr size_t instanceFlags = 0x30;
 constexpr uint16_t instanceFavorite = 0x80;
 constexpr size_t instanceWeight = 0x44;
-constexpr size_t definitionStride = 0xd0;
 constexpr size_t definitionKind = 0x30;
 constexpr size_t definitionWeight = 0x34;
 constexpr size_t definitionMaxCondition = 0x6c;
@@ -140,13 +145,15 @@ constexpr InventoryOperations d4Operations{
     0x2f2d40, 0x2f3ab0, 0x7a62e0, familyContainers.d4 + 0x78, familyContainers.d4 + 0x140};
 constexpr InventoryOperations a56Operations{
     0x48b920, 0x48c690, 0x6f22c0, familyContainers.a56 + 0x78, familyContainers.a56 + 0x140};
+constexpr InventoryOperations b1Operations{
+    0x2a64f0, 0x2a7910, 0x5bf790, familyContainers.b1 + 0x78, familyContainers.b1 + 0x140};
 
 const InventoryOperations& inventoryOperations() noexcept
 {
     if (f95Layout())
         return f95Operations;
     if (eightELayout())
-        return pzre::a56Layout() ? a56Operations : pzre::d4Layout() ? d4Operations : eightEOperations;
+        return pzre::b1Layout() ? b1Operations : pzre::a56Layout() ? a56Operations : pzre::d4Layout() ? d4Operations : eightEOperations;
     if (fiveAcLayout())
         return fiveAcOperations;
     return deb8Layout() ? deb8Operations : ef4Operations;
@@ -203,7 +210,10 @@ constexpr TownInventoryAddresses d4TownInventory{
 constexpr TownInventoryAddresses a56TownInventory{
     0xf15430, 0xf01a00, familyContainers.a56, familyContainers.a56 + 0xf0, familyItems.a56 + 0xf8, 0x234a10, 0x2374f0,
     0xf01988, familyContainers.a56 + 0xc8, 0, 0x1e41b0};
-constexpr FamilyRva familyContainerTypeNames{0x2c19478, 0x2937d08, 0xf019a8};
+constexpr TownInventoryAddresses b1TownInventory{
+    0x2bf5820, 0x2be1d30, familyContainers.b1, familyContainers.b1 + 0xf0, familyItems.b1 + 0xf8, 0x11ad30, 0x11d810,
+    0x2be1cb8, familyContainers.b1 + 0xc8, 0, 0x3fc2d0};
+constexpr FamilyRva familyContainerTypeNames{0x2c19478, 0x2937d08, 0xf019a8, 0x2be1cd8};
 
 bool stockInventoryViewsAvailable() noexcept
 {
@@ -219,7 +229,7 @@ const TownInventoryAddresses& townAddresses() noexcept
     if (f95Layout())
         return f95TownInventory;
     if (eightELayout())
-        return pzre::a56Layout() ? a56TownInventory : pzre::d4Layout() ? d4TownInventory : eightETownInventory;
+        return pzre::b1Layout() ? b1TownInventory : pzre::a56Layout() ? a56TownInventory : pzre::d4Layout() ? d4TownInventory : eightETownInventory;
     if (deb8Layout())
         return deb8TownInventory;
     return ef4Layout() ? ef4TownInventory : de755TownInventory;
@@ -235,8 +245,8 @@ constexpr uint32_t suspendedHolder = 0x80000000;
 constexpr int maxContainerCapacity = 10000;
 constexpr uintptr_t fiveAcContainerWeightReductions = 0xc13260;
 constexpr uintptr_t f95EnsureFloorContainerRva = 0x368660;
-constexpr FamilyRva familyEnsureFloorContainerRva{0x663320, 0x2fc660, 0x4952d0};
-constexpr FamilyRva familyNewContainerRva{0x659f90, 0x2f32d0, 0x48beb0};
+constexpr FamilyRva familyEnsureFloorContainerRva{0x663320, 0x2fc660, 0x4952d0, 0x2afea0};
+constexpr FamilyRva familyNewContainerRva{0x659f90, 0x2f32d0, 0x48beb0, 0x2a6fc0};
 constexpr float eightEPlayerInventoryCapacity = 50.f;
 
 struct Array {
@@ -433,7 +443,7 @@ std::string_view itemDefinitionType(const unsigned char* image, uint16_t index, 
     const auto type = items.nativeName(index);
     if (!type.empty())
         return type;
-    const auto name = entry<String>(image, layout().definitions, index, definitionStride);
+    const auto name = entry<String>(image, layout().definitions, index, nativeItemDefinitionStride());
     return name ? nativeText(*name) : std::string_view{};
 }
 
@@ -454,7 +464,7 @@ std::optional<Details> details(const unsigned char* image, uint32_t id) noexcept
     const auto contents = entry<uint32_t>(image, inventory.itemContents, slot - 1);
     if (!owner || !contents)
         return std::nullopt;
-    const auto names = entry<std::array<String, 2>>(image, inventory.definitions, *index, definitionStride);
+    const auto names = entry<std::array<String, 2>>(image, inventory.definitions, *index, nativeItemDefinitionStride());
     if (!names)
         return std::nullopt;
     const auto type = nativeText((*names)[0]);
@@ -611,7 +621,7 @@ constexpr size_t itemFluidAmount = 0x0c;
 constexpr size_t itemFluidTypes = 0x16;
 constexpr size_t itemFluidFractions = 0x1e;
 constexpr size_t itemFluidMixtureSize = 24;
-constexpr size_t itemFluidCapacityBonus = 0xa5;
+inline size_t itemFluidBonusOffset() noexcept { return b1Layout() ? 0xa9 : 0xa5; }
 constexpr float packedFluidFraction = 65535.f;
 constexpr uint8_t foodKind = 3;
 constexpr uint8_t drainableKind = 6;
@@ -636,14 +646,14 @@ float& foodValue(NativeFoodValues& values, FoodProperty property) noexcept
 
 std::optional<bool> foodRotten(const unsigned char* image, void* context, uint32_t id, uint32_t definition) noexcept
 {
-    const auto threshold = entry<float>(image, layout().definitions, definition, definitionStride, fiveAcRottenAge);
+    const auto threshold = entry<float>(image, layout().definitions, definition, nativeItemDefinitionStride(), fiveAcRottenAge);
     const auto age = threshold && !std::isnan(*threshold) ? nativeInventoryAge(image, context, id) : std::nullopt;
     return age ? std::optional<bool>(*age >= *threshold) : std::nullopt;
 }
 
 std::optional<float> agedItem(const unsigned char* image, void* context, uint32_t id) noexcept
 {
-    alignas(16) std::array<unsigned char, instanceStateStride> state{};
+    alignas(16) std::array<unsigned char, 0xa8> state{};
     using ReadState = void (*)(unsigned char*, uint32_t, void*);
     reinterpret_cast<ReadState>(image + fiveAcAgedItemState)(state.data(), id, context);
     float age;
@@ -656,8 +666,8 @@ unsigned char* writableQualityState(const unsigned char* image, void* context, u
     if (!fiveAcLayout() || !context || networkRole() != NetworkRole::Standalone ||
         !nativeInventoryWritableContainer(image, owner))
         return nullptr;
-    const auto* state = entryAddress(image, layout().itemStates, (id & itemSlotMask) - 1, instanceStateStride);
-    return readable(state, instanceStateStride, true) ? const_cast<unsigned char*>(state) : nullptr;
+    const auto* state = entryAddress(image, layout().itemStates, (id & itemSlotMask) - 1, nativeItemStateStride());
+    return readable(state, nativeItemStateStride(), true) ? const_cast<unsigned char*>(state) : nullptr;
 }
 
 struct ItemFluidStorage {
@@ -668,7 +678,7 @@ struct ItemFluidStorage {
 
     float capacity() const noexcept
     {
-        return read<float>(definition).value_or(0.f) * (1.f + state[itemFluidCapacityBonus] / 100.f);
+        return read<float>(definition).value_or(0.f) * (1.f + state[itemFluidBonusOffset()] / 100.f);
     }
 };
 
@@ -677,14 +687,14 @@ std::optional<ItemFluidStorage> itemFluidStorage(const unsigned char* image, uin
     const auto item = fiveAcLayout() ? details(image, id) : std::nullopt;
     if (!item)
         return std::nullopt;
-    const auto index = entry<uint16_t>(image, layout().definitions, item->definition, definitionStride, itemFluidDefinitionIndex);
+    const auto index = entry<uint16_t>(image, layout().definitions, item->definition, nativeItemDefinitionStride(), itemFluidDefinitionIndex);
     if (!index || !*index)
         return std::nullopt;
     const auto* definition = entryAddress(image, fiveAcItemFluidDefinitions, *index - 1, itemFluidDefinitionStride);
-    const auto* state = entryAddress(image, layout().itemStates, (id & itemSlotMask) - 1, instanceStateStride);
-    if (!readable(definition, itemFluidDefinitionStride) || !readable(state, instanceStateStride))
+    const auto* state = entryAddress(image, layout().itemStates, (id & itemSlotMask) - 1, nativeItemStateStride());
+    if (!readable(definition, itemFluidDefinitionStride) || !readable(state, nativeItemStateStride()))
         return std::nullopt;
-    const auto flags = entry<uint32_t>(image, layout().definitions, item->definition, definitionStride, itemDefinitionFlags);
+    const auto flags = entry<uint32_t>(image, layout().definitions, item->definition, nativeItemDefinitionStride(), itemDefinitionFlags);
     return ItemFluidStorage{definition, state, item->owner, (flags.value_or(0) & itemFluidSealed) != 0};
 }
 
@@ -882,7 +892,7 @@ void pushHandle(lua_State* l, const char* type, int64_t generation, uint32_t id,
         if (type == containerClass && inventoryOperationsAvailable())
             uservalues = stockInventoryViewsAvailable() ? 3 : 1;
         else if (type == itemClass && (f95Layout() || eightELayout()))
-            uservalues = 1;
+            uservalues = eightELayout() ? 2 : 1;
         auto* value = static_cast<Handle*>(lua_newuserdatauv(l, sizeof(Handle), uservalues));
         *value = {generation, id, floorOwner};
         luaL_setmetatable(l, type);
@@ -1012,7 +1022,7 @@ enum class Selection { All, FullType, Count, Contains, ContainsRecursive, Id, Id
     FirstTag, FirstTagRecursive, TagEval, TagEvalRecursive };
 enum CollectionFilter { FilterTag = 1, FilterType = 2, FilterPredicate = 4, IncludeBags = 8,
     FilterCategory = 16, CountMatches = 32, PredicateArgument = 64 };
-enum class Property { Type, Category, DisplayCategory, BodyLocation, Module, FullType, Name, Id, Weight, HotbarWeight,
+enum class Property { Bite, Scratch, Bullet, Reduction, SetBite, SetScratch, SetBullet, SetReduction, RunSpeed, CombatSpeed, BagCapacity, Wear, ItemVisual, Clothing, Container, EquipSlot, ClothingAsset, Type, Category, DisplayCategory, BodyLocation, Module, FullType, Name, Id, Weight, HotbarWeight,
     Parent, Contents, ItemType, IsItemType, Icon, IsFood, Equipped, AttachedSlot, Favorite, SetFavorite,
     ModData, HasModData, BloodClothing, CanHaveHoles, Condition, ConditionMax,
     Broken, WorldItem, Unwanted, SetUnwanted, ScriptItem, DeviceData, DoubleClickRecipe, Tooltip };
@@ -1046,7 +1056,7 @@ std::optional<NativeFoodValues> nativeInventoryFoodValues(const unsigned char* i
     if (!fiveAcLayout() || !context)
         return std::nullopt;
     const auto item = details(image, id);
-    if (!item || entry<uint8_t>(image, layout().definitions, item->definition, definitionStride, definitionKind) != foodKind)
+    if (!item || entry<uint8_t>(image, layout().definitions, item->definition, nativeItemDefinitionStride(), definitionKind) != foodKind)
         return std::nullopt;
     if (const auto* evolved = inventoryMapSlot<EvolvedFoodSlot>(image, fiveAcEvolvedFoods, id)) {
         NativeFoodValues values{};
@@ -1082,10 +1092,10 @@ std::optional<uint8_t> nativeInventoryFoodQuality(const unsigned char* image, vo
     const auto item = details(image, id);
     if (!item || nativeItemKind(image, id) != foodKind)
         return std::nullopt;
-    const auto flags = entry<uint16_t>(image, layout().itemStates, (id & itemSlotMask) - 1, instanceStateStride, instanceFlags);
+    const auto flags = entry<uint16_t>(image, layout().itemStates, (id & itemSlotMask) - 1, nativeItemStateStride(), instanceFlags);
     const auto age = agedItem(image, context, id);
-    const auto fresh = entry<float>(image, layout().definitions, item->definition, definitionStride, fiveAcFreshAge);
-    const auto rotten = entry<float>(image, layout().definitions, item->definition, definitionStride, fiveAcRottenAge);
+    const auto fresh = entry<float>(image, layout().definitions, item->definition, nativeItemDefinitionStride(), fiveAcFreshAge);
+    const auto rotten = entry<float>(image, layout().definitions, item->definition, nativeItemDefinitionStride(), fiveAcRottenAge);
     if (!flags || !age || !fresh || !rotten || std::isnan(*fresh) || std::isnan(*rotten))
         return std::nullopt;
     return static_cast<uint8_t>((*flags & (cookedFlag | burntFlag)) | (*age >= *rotten ? 4 : 0) |
@@ -1096,7 +1106,7 @@ std::optional<uint8_t> nativeInventoryFoodPoison(const unsigned char* image, uin
 {
     if (!fiveAcLayout() || nativeItemKind(image, id) != foodKind)
         return std::nullopt;
-    return entry<uint8_t>(image, layout().itemStates, (id & itemSlotMask) - 1, instanceStateStride, fiveAcFoodPoison);
+    return entry<uint8_t>(image, layout().itemStates, (id & itemSlotMask) - 1, nativeItemStateStride(), fiveAcFoodPoison);
 }
 
 bool nativeInventorySetFoodPoison(const unsigned char* image, void* context, uint32_t id, int power) noexcept
@@ -1141,9 +1151,9 @@ bool nativeInventorySetAge(const unsigned char* image, void* context, uint32_t i
 std::optional<float> nativeInventorySharpness(const unsigned char* image, uint32_t id) noexcept
 {
     const auto item = fiveAcLayout() ? details(image, id) : std::nullopt;
-    if (!item || entry<uint8_t>(image, layout().definitions, item->definition, definitionStride, fiveAcHasSharpness).value_or(0) == 0)
+    if (!item || entry<uint8_t>(image, layout().definitions, item->definition, nativeItemDefinitionStride(), fiveAcHasSharpness).value_or(0) == 0)
         return std::nullopt;
-    const auto value = entry<uint8_t>(image, layout().itemStates, (id & itemSlotMask) - 1, instanceStateStride, fiveAcSharpness);
+    const auto value = entry<uint8_t>(image, layout().itemStates, (id & itemSlotMask) - 1, nativeItemStateStride(), fiveAcSharpness);
     return value ? std::optional<float>(*value / 255.f) : std::nullopt;
 }
 
@@ -1171,7 +1181,7 @@ static bool setDrainableUses(const unsigned char* image, void* context, uint32_t
     if (!eightELayout() || !context || !item || networkRole() != NetworkRole::Standalone ||
         nativeItemKind(image, id) != drainableKind || !nativeInventoryWritableContainer(image, item->owner))
         return false;
-    const auto* slot = entryAddress(image, layout().itemStates, (id & itemSlotMask) - 1, instanceStateStride, fiveAcItemUses);
+    const auto* slot = entryAddress(image, layout().itemStates, (id & itemSlotMask) - 1, nativeItemStateStride(), fiveAcItemUses);
     if (!readable(slot, sizeof value, true))
         return false;
     if (read<uint32_t>(slot) != value) {
@@ -1186,14 +1196,14 @@ std::optional<uint32_t> nativeInventoryUses(const unsigned char* image, uint32_t
     const auto item = fiveAcLayout() ? details(image, id) : std::nullopt;
     if (!item)
         return std::nullopt;
-    const auto kind = entry<uint8_t>(image, layout().definitions, item->definition, definitionStride, definitionKind);
+    const auto kind = entry<uint8_t>(image, layout().definitions, item->definition, nativeItemDefinitionStride(), definitionKind);
     if (!kind)
         return std::nullopt;
     // The other item kinds have single-use Java semantics. Their native slot may hold ammunition.
     if (*kind != drainableKind)
         return 1;
-    return maximum ? entry<uint32_t>(image, layout().definitions, item->definition, definitionStride, fiveAcDefaultUses) :
-        entry<uint32_t>(image, layout().itemStates, (id & itemSlotMask) - 1, instanceStateStride, fiveAcItemUses);
+    return maximum ? entry<uint32_t>(image, layout().definitions, item->definition, nativeItemDefinitionStride(), fiveAcDefaultUses) :
+        entry<uint32_t>(image, layout().itemStates, (id & itemSlotMask) - 1, nativeItemStateStride(), fiveAcItemUses);
 }
 
 bool nativeInventorySetUses(const unsigned char* image, void* context, uint32_t id, int uses) noexcept
@@ -1232,7 +1242,7 @@ bool updateNativeInventoryFluid(const unsigned char* image, void* context, uint3
     auto* state = writableQualityState(image, context, id, storage->owner);
     if (!fluid || !state)
         return false;
-    alignas(16) std::array<unsigned char, instanceStateStride> staged;
+    alignas(16) std::array<unsigned char, 0xa8> staged;
     std::memcpy(staged.data(), state, staged.size());
     switch (change) {
     case ItemFluidChange::Adjust:
@@ -1272,7 +1282,7 @@ bool transferNativeInventoryFluid(const unsigned char* image, void* context, uin
     if ((!copy && !sourceState) || !targetState)
         return false;
 
-    alignas(16) std::array<unsigned char, instanceStateStride> sourceStaged, targetStaged;
+    alignas(16) std::array<unsigned char, 0xa8> sourceStaged, targetStaged;
     std::memcpy(sourceStaged.data(), from->state, sourceStaged.size());
     std::memcpy(targetStaged.data(), to->state, targetStaged.size());
     using Transfer = float (*)(unsigned char*, const unsigned char*, unsigned char*, float, void*);
@@ -1312,7 +1322,7 @@ std::optional<NativeFoodValues> nativeInventoryEat(const unsigned char* image, v
         !std::isfinite(ready->unhappiness) || !std::isfinite(ready->boredom) ||
         !std::all_of(ready->nutrition.begin(), ready->nutrition.end(), [](float value) { return std::isfinite(value); }))
         return std::nullopt;
-    const auto flags = entry<uint16_t>(image, layout().itemStates, (id & itemSlotMask) - 1, instanceStateStride, instanceFlags);
+    const auto flags = entry<uint16_t>(image, layout().itemStates, (id & itemSlotMask) - 1, nativeItemStateStride(), instanceFlags);
     // Spoiled portions need the fork's food sickness action.
     if (!flags || foodRotten(image, context, id, item->definition).value_or(true))
         return std::nullopt;
@@ -1344,7 +1354,7 @@ std::optional<NativeInventoryItemSnapshot> captureNativeInventoryItem(const unsi
     const auto row = details(image, id);
     if (!row || !context)
         return std::nullopt;
-    const auto flags = entry<uint16_t>(image, layout().itemStates, (id & itemSlotMask) - 1, instanceStateStride, instanceFlags);
+    const auto flags = entry<uint16_t>(image, layout().itemStates, (id & itemSlotMask) - 1, nativeItemStateStride(), instanceFlags);
     if (!flags)
         return std::nullopt;
     auto food = nativeInventoryFoodValues(image, context, id);
@@ -1357,7 +1367,7 @@ std::optional<NativeInventoryItemSnapshot> captureNativeInventoryItem(const unsi
 std::optional<uint8_t> nativeItemKind(const unsigned char* image, uint32_t id) noexcept
 {
     const auto item = details(image, id);
-    return item ? entry<uint8_t>(image, layout().definitions, item->definition, definitionStride, definitionKind) : std::nullopt;
+    return item ? entry<uint8_t>(image, layout().definitions, item->definition, nativeItemDefinitionStride(), definitionKind) : std::nullopt;
 }
 
 std::optional<uint8_t> nativeItemCondition(const unsigned char* image, uint32_t id, bool maximum) noexcept
@@ -1366,8 +1376,8 @@ std::optional<uint8_t> nativeItemCondition(const unsigned char* image, uint32_t 
     if (!item)
         return std::nullopt;
     if (maximum)
-        return entry<uint8_t>(image, layout().definitions, item->definition, definitionStride, definitionMaxCondition);
-    return entry<uint8_t>(image, layout().itemStates, (id & itemSlotMask) - 1, instanceStateStride, instanceCondition);
+        return entry<uint8_t>(image, layout().definitions, item->definition, nativeItemDefinitionStride(), definitionMaxCondition);
+    return entry<uint8_t>(image, layout().itemStates, (id & itemSlotMask) - 1, nativeItemStateStride(), instanceCondition);
 }
 
 std::optional<uint32_t> nativeInventoryDefinition(const unsigned char* image, std::string_view nativeType) noexcept
@@ -1383,19 +1393,19 @@ std::optional<uint32_t> nativeInventoryDefinition(const unsigned char* image, st
 std::optional<uint8_t> nativeInventoryDefinitionKind(const unsigned char* image, uint32_t definition) noexcept
 {
     return image ? entry<uint8_t>(image, layout().definitions, static_cast<uint16_t>(definition),
-        definitionStride, definitionKind) : std::nullopt;
+        nativeItemDefinitionStride(), definitionKind) : std::nullopt;
 }
 
 std::optional<uint8_t> nativeInventoryDefinitionCondition(const unsigned char* image, uint32_t definition) noexcept
 {
     return image ? entry<uint8_t>(image, layout().definitions, static_cast<uint16_t>(definition),
-        definitionStride, definitionMaxCondition) : std::nullopt;
+        nativeItemDefinitionStride(), definitionMaxCondition) : std::nullopt;
 }
 
 std::optional<float> nativeInventoryDefinitionWeight(const unsigned char* image, uint32_t definition) noexcept
 {
     return image ? entry<float>(image, layout().definitions, static_cast<uint16_t>(definition),
-        definitionStride, definitionWeight) : std::nullopt;
+        nativeItemDefinitionStride(), definitionWeight) : std::nullopt;
 }
 
 std::optional<NativeInventoryContainer> nativeInventoryContainer(const unsigned char* image, uint32_t id) noexcept
@@ -1547,7 +1557,7 @@ bool nativeInventorySetCondition(const unsigned char* image, void* context, uint
         return false;
     const auto maximum = nativeInventoryDefinitionCondition(image, item->definition);
     const auto* slot = entryAddress(image, layout().itemStates, (id & itemSlotMask) - 1,
-        instanceStateStride, instanceCondition);
+        nativeItemStateStride(), instanceCondition);
     if (!maximum || !readable(slot, sizeof(uint8_t), true))
         return false;
     const auto value = static_cast<uint8_t>(std::clamp<int64_t>(condition, 0, *maximum));
@@ -1882,6 +1892,7 @@ void LuaInventory::expose(lua_State* l)
             add("getCurrentUsesFloat", itemUses);
             add("setCurrentUsesFloat", itemUses, 1);
             add("getCurrentUses", itemUses, 2);
+            add("setCurrentUses", itemUses, 5);
             add("getMaxUses", itemUses, 3);
             add("getUseDelta", itemUses, 4);
         };
@@ -1895,6 +1906,26 @@ void LuaInventory::expose(lua_State* l)
     add("getDisplayCategory", itemProperty, static_cast<int>(Property::DisplayCategory));
     if (fiveAcLayout() || nativeZombieAppearanceAvailable())
         add("getBodyLocation", itemProperty, static_cast<int>(Property::BodyLocation));
+    if (eightELayout()) {
+        add("getBiteDefense", itemProperty, static_cast<int>(Property::Bite));
+        add("getScratchDefense", itemProperty, static_cast<int>(Property::Scratch));
+        add("getBulletDefense", itemProperty, static_cast<int>(Property::Bullet));
+        add("getWeightReduction", itemProperty, static_cast<int>(Property::Reduction));
+        add("setBiteDefense", itemProperty, static_cast<int>(Property::SetBite));
+        add("setScratchDefense", itemProperty, static_cast<int>(Property::SetScratch));
+        add("setBulletDefense", itemProperty, static_cast<int>(Property::SetBullet));
+        add("setWeightReduction", itemProperty, static_cast<int>(Property::SetReduction));
+        add("getRunSpeedModifier", itemProperty, static_cast<int>(Property::RunSpeed));
+        add("getCombatSpeedModifier", itemProperty, static_cast<int>(Property::CombatSpeed));
+        add("getCapacity", itemProperty, static_cast<int>(Property::BagCapacity));
+        add("IsClothing", itemProperty, static_cast<int>(Property::Clothing));
+        add("IsInventoryContainer", itemProperty, static_cast<int>(Property::Container));
+        add("canBeEquipped", itemProperty, static_cast<int>(Property::EquipSlot));
+        if (nativeZombieAppearanceAvailable()) {
+            add("getClothingItem", itemProperty, static_cast<int>(Property::ClothingAsset));
+            add("getVisual", itemProperty, static_cast<int>(Property::ItemVisual));
+        }
+    }
     add("getModule", itemProperty, static_cast<int>(Property::Module));
     add("getFullType", itemProperty, static_cast<int>(Property::FullType));
     add("getName", itemProperty, static_cast<int>(Property::Name));
@@ -2009,6 +2040,52 @@ void LuaInventory::expose(lua_State* l)
     add("getModData", itemProperty, static_cast<int>(Property::ModData));
     add("hasModData", itemProperty, static_cast<int>(Property::HasModData));
     if (eightELayout()) {
+        if (nativeZombieAppearanceAvailable()) {
+            add("getWearValues", itemProperty, static_cast<int>(Property::Wear));
+            if (luaL_loadstring(l, R"lua(
+local item = ...
+local function wear(self)
+    local values={}
+    for value in self:getWearValues():gmatch("[^;]+") do values[#values+1]=tonumber(value) end
+    return values
+end
+function item:getInsulation() return wear(self)[5] or 0 end
+function item:getWindresistance() return wear(self)[6] or 0 end
+function item:getWaterResistance() return wear(self)[7] or 0 end
+function item:getNeckProtectionModifier() return wear(self)[4] or 1 end
+function item:getCoveredParts()
+    local mask = wear(self)[8] or 0
+    local result = ArrayList.new()
+    for i=0,17 do
+        if (mask & (1 << i)) ~= 0 then result:add(BloodBodyPartType.FromIndex(i)) end
+    end
+    return result
+end
+function item:getHolesNumber()
+    local v = self:getVisual()
+    return v and v:getHolesNumber() or 0
+end
+function item:getPatchType(part)
+    local patches = self:hasModData() and self:getModData()["pzre.patches"]
+    if patches then return patches[BloodBodyPartType.ToIndex(part)] end
+end
+function item:getPatchesNumber()
+    local patches = self:hasModData() and self:getModData()["pzre.patches"]
+    local count = 0
+    if patches then for _ in pairs(patches) do count = count + 1 end end
+    return count
+end
+function item:getDefForPart(part, bite, bullet)
+    local v = self:getVisual()
+    if v and v:getHole(part) > 0 then return 0 end
+    local defense = bullet and self:getBulletDefense() or bite and self:getBiteDefense() or self:getScratchDefense()
+    if part == BloodBodyPartType.Neck then defense = defense * self:getNeckProtectionModifier() end
+    return defense
+end
+)lua") != LUA_OK) lua_error(l);
+            lua_pushvalue(l, -2);
+            lua_call(l, 1, 0);
+        }
         add("getBloodClothingType", itemProperty, static_cast<int>(Property::BloodClothing));
         add("getCanHaveHoles", itemProperty, static_cast<int>(Property::CanHaveHoles));
     }
@@ -2644,10 +2721,27 @@ bool LuaInventory::isContainerItem(lua_State* l, int index) const noexcept
     return row && row->contents != 0;
 }
 
+std::string_view LuaInventory::itemKind(lua_State* l, int index) const noexcept
+{
+    const auto* item = static_cast<const Handle*>(luaL_testudata(l, index, itemClass));
+    if (!item || item->generation != generation)
+        return {};
+    const auto row = details(image, item->id);
+    return row ? items.itemType(row->type) : std::string_view{};
+}
+
 bool LuaInventory::playerItemEquipped(lua_State* l, int index) const noexcept
 {
     const auto* item = static_cast<const Handle*>(luaL_testudata(l, index, itemClass));
     return item && item->generation == generation && nativeItemEquipped(image, context, item->id, true);
+}
+
+bool LuaInventory::playerItemAttached(lua_State* l, int index) const
+{
+    const auto* item = static_cast<const Handle*>(luaL_testudata(l, index, itemClass));
+    if (!item || item->generation != generation || !item->id) return false;
+    const auto slots = nativePlayerAttachments(image, context);
+    return std::find(slots.begin(), slots.end(), item->id) != slots.end();
 }
 
 int LuaInventory::containerItems(lua_State* l)
@@ -3516,7 +3610,7 @@ int LuaInventory::foodProperty(lua_State* l)
     const auto property = static_cast<FoodProperty>(std::abs(operation) - 1);
 
     const auto row = details(api.image, item.id);
-    if (!row || entry<uint8_t>(api.image, layout().definitions, row->definition, definitionStride, definitionKind) != foodKind)
+    if (!row || entry<uint8_t>(api.image, layout().definitions, row->definition, nativeItemDefinitionStride(), definitionKind) != foodKind)
         return luaL_error(l, "Native food is unavailable");
     if (property == FoodProperty::Rotten) {
         const auto rotten = foodRotten(api.image, api.context, item.id, row->definition);
@@ -3527,7 +3621,7 @@ int LuaInventory::foodProperty(lua_State* l)
     }
     if (property == FoodProperty::Cooked || property == FoodProperty::Burnt) {
         const auto flags = entry<uint16_t>(api.image, layout().itemStates,
-            (item.id & itemSlotMask) - 1, instanceStateStride, instanceFlags);
+            (item.id & itemSlotMask) - 1, nativeItemStateStride(), instanceFlags);
         if (!flags)
             return luaL_error(l, "Native food cooking state is unavailable");
         const auto mask = property == FoodProperty::Cooked ? cookedFlag : burntFlag;
@@ -3577,7 +3671,7 @@ int LuaInventory::itemSetWeight(lua_State* l)
     if (nativeItemWeight(api.image, api.context, item.id) == weight)
         return 0;
 
-    const auto* state = entryAddress(api.image, layout().itemStates, (item.id & itemSlotMask) - 1, instanceStateStride);
+    const auto* state = entryAddress(api.image, layout().itemStates, (item.id & itemSlotMask) - 1, nativeItemStateStride());
     const auto* slot = state ? state + instanceWeight : nullptr;
     const auto previous = read<float>(slot);
     if (!previous || !readable(slot, sizeof(weight), true))
@@ -3817,8 +3911,8 @@ int LuaInventory::itemUses(lua_State* l)
         if (result.ec != std::errc() || result.ptr != text.data() + text.size() || !maximum)
             return luaL_error(l, "Missing baked use count for this drainable");
     }
-    if (operation == 1) {
-        const double ratio = luaL_checknumber(l, 2);
+    if (operation == 1 || operation == 5) {
+        const double ratio = operation == 5 ? static_cast<double>(luaL_checkinteger(l, 2)) / maximum : luaL_checknumber(l, 2);
         if (!std::isfinite(ratio) || !drainable)
             return luaL_error(l, "Expected a finite charge on a drainable item");
         const auto count = static_cast<uint32_t>(std::round(std::clamp(ratio, 0.0, 1.0) * maximum));
@@ -3835,7 +3929,7 @@ int LuaInventory::itemUses(lua_State* l)
             uses = static_cast<uint32_t>(lua_tointeger(l, -1));
         lua_pop(l, 1);
     } else if (drainable) {
-        const auto value = entry<uint32_t>(api.image, layout().itemStates, (id & itemSlotMask) - 1, instanceStateStride, fiveAcItemUses);
+        const auto value = entry<uint32_t>(api.image, layout().itemStates, (id & itemSlotMask) - 1, nativeItemStateStride(), fiveAcItemUses);
         if (!value || nativeItemKind(api.image, id) != drainableKind)
             return luaL_error(l, "Could not read native drainable uses");
         uses = *value;
@@ -3894,7 +3988,7 @@ int LuaInventory::itemProperty(lua_State* l)
         case Property::FullType: pushText(l, fullType(api.items, type)); break;
         case Property::Name: {
             const auto nativeName = entry<String>(api.image, layout().definitions, *definition,
-                definitionStride, sizeof(String));
+                nativeItemDefinitionStride(), sizeof(String));
             if (!nativeName)
                 return luaL_error(l, "Inventory item no longer exists");
             pushText(l, scriptDisplayName(api.items, api.text, fullType(api.items, type), nativeText(*nativeName)));
@@ -3953,7 +4047,62 @@ int LuaInventory::itemProperty(lua_State* l)
             break;
         }
         case Property::ItemType: pushItemType(l, api.items.itemType(type)); break;
-        case Property::BodyLocation: pushWardrobeBodyLocation(l, api.items.clothingName(type)); break;
+        case Property::Wear: pushText(l, api.items.scriptProperty(type, "wear")); break;
+        case Property::RunSpeed:
+        case Property::CombatSpeed:
+        case Property::BagCapacity: {
+            const auto field = property == Property::RunSpeed ? ItemNumberField::RunSpeedModifier :
+                property == Property::CombatSpeed ? ItemNumberField::CombatSpeedModifier : ItemNumberField::Capacity;
+            lua_pushnumber(l, api.items.scriptNumber(type, field).value_or(property == Property::BagCapacity ? 0 : 1));
+            break;
+        }
+        case Property::Bite: case Property::Scratch: case Property::Bullet: case Property::Reduction:
+        case Property::SetBite: case Property::SetScratch: case Property::SetBullet: case Property::SetReduction: {
+            // Per-instance Lua overrides must survive a reload without mutating every copy of the script.
+            static constexpr const char* fields[] = {"bitedefense","scratchdefense","bulletdefense","weightreduction"};
+            const bool writing = property >= Property::SetBite;
+            const auto index = static_cast<int>(property) - static_cast<int>(writing ? Property::SetBite : Property::Bite);
+            const auto key = inventoryItemDataKey(item.id, type);
+            const auto field = std::string("pzre.") + fields[index];
+            if (writing) {
+                const auto value = luaL_checknumber(l, 2);
+                if (!std::isfinite(value)) return luaL_error(l, "Expected a finite item modifier");
+                pushObjectModData(l, key);
+                lua_pushnumber(l, value);
+                lua_setfield(l, -2, field.c_str());
+                return 0;
+            }
+            peekObjectModData(l, key);
+            if (lua_istable(l, -1) && lua_getfield(l, -1, field.c_str()) == LUA_TNUMBER) return 1;
+            double value = 0;
+            const auto text = api.items.scriptProperty(type, fields[index]);
+            const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+            if (parsed.ec != std::errc{} || parsed.ptr != text.data()+text.size() || !std::isfinite(value))
+                value = property == Property::Reduction ? api.items.scriptNumber(type, ItemNumberField::WeightReduction).value_or(0) : 0;
+            lua_pushnumber(l, value);
+            break;
+        }
+        case Property::Clothing: lua_pushboolean(l, api.items.itemType(type) == "base:clothing"); break;
+        case Property::Container: lua_pushboolean(l, api.items.itemType(type) == "base:container"); break;
+        case Property::ItemVisual:
+            if (lua_getiuservalue(l, 1, 2) != LUA_TUSERDATA) {
+                lua_pop(l, 1);
+                pushInventoryVisual(l, type);
+                lua_pushvalue(l, -1);
+                lua_setiuservalue(l, 1, 2);
+            }
+            break;
+        case Property::ClothingAsset: pushClothingAsset(l, api.items.clothingName(type)); break;
+        case Property::EquipSlot:
+        case Property::BodyLocation: {
+            const bool body = property == Property::BodyLocation;
+            const auto location = api.items.scriptProperty(type, body ? "bodylocation" : "canbeequipped");
+            if (!location.empty() && eightELayout()) pushBodyLocation(l, location);
+            else if (!location.empty()) pushText(l, location);
+            else if (body) pushWardrobeBodyLocation(l, api.items.clothingName(type));
+            else lua_pushnil(l);
+            break;
+        }
         case Property::IsItemType:
             lua_pushboolean(l, !lua_isnoneornil(l, 2) && api.items.itemType(type) == checkItemType(l, 2));
             break;
@@ -3969,7 +4118,7 @@ int LuaInventory::itemProperty(lua_State* l)
         case Property::Equipped: lua_pushboolean(l, nativeItemEquipped(api.image, api.context, item.id)); break;
         case Property::AttachedSlot: lua_pushinteger(l, nativeItemAttachedSlot(api.image, api.context, item.id)); break;
         case Property::Favorite: {
-            const auto flags = entry<uint16_t>(api.image, layout().itemStates, slot, instanceStateStride, instanceFlags);
+            const auto flags = entry<uint16_t>(api.image, layout().itemStates, slot, nativeItemStateStride(), instanceFlags);
             lua_pushboolean(l, (flags.value_or(0) & instanceFavorite) != 0);
             break;
         }
@@ -3978,7 +4127,7 @@ int LuaInventory::itemProperty(lua_State* l)
             if (!owner)
                 return luaL_error(l, "Inventory item no longer exists");
             luaL_checktype(l, 2, LUA_TBOOLEAN);
-            const auto* flagsAddress = entryAddress(api.image, layout().itemStates, slot, instanceStateStride, instanceFlags);
+            const auto* flagsAddress = entryAddress(api.image, layout().itemStates, slot, nativeItemStateStride(), instanceFlags);
             const auto flags = read<uint16_t>(flagsAddress);
             if (!api.context || networkRole() != NetworkRole::Standalone ||
                 !nativeInventoryWritableContainer(api.image, *owner) || !flags || !readable(flagsAddress, sizeof(uint16_t), true))

@@ -21,6 +21,10 @@ import zombie.iso.IsoGridSquare;
 
 /** Access to Lua values during the native Lua call or current world callback. */
 public final class NativeLua {
+    private static void playerButtons(int mask) {
+        var player = NativeActors.playerInstance();
+        if (player != null) player.getCharacterInputComponent().sample(mask);
+    }
     private NativeLua() {}
 
     /** An explicit Java export that accepts typed live game objects from Lua. */
@@ -203,6 +207,7 @@ public final class NativeLua {
     public static native KahluaTable globals();
     public static native KahluaTable newTable();
     public static native KahluaTable playerModData(long revision);
+    public static native Object[] playerActionHands(long revision);
     public static native KahluaTable survivorModData(long revision, long id);
     public static native void adoptSurvivorModData(long revision, long id, KahluaTable table);
     public static native KahluaTable itemModData(long revision, int item);

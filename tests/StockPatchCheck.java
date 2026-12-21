@@ -37,22 +37,34 @@ public final class StockPatchCheck {
                 groups.computeIfAbsent(patch.targetClass(), unused -> new ArrayList<>()).add(patch);
             int passedClasses = 0;
             int passedPatches = 0;
+            int gameGroups = 0, gamePatches = 0, passedGameGroups = 0, passedGamePatches = 0;
             try (var loc = new ClassFileLocator.Compound(new ClassFileLocator.Simple(payload.classes),
                     ClassFileLocator.ForClassLoader.of(resources))) {
                 for (var group : groups.entrySet()) {
                     String target = group.getKey();
                     var patches = group.getValue();
+                    boolean game = target.startsWith("zombie.");
+                    if (game) {
+                        gameGroups++;
+                        gamePatches += patches.size();
+                    }
                     try {
                         var bytes = loc.locate(target);
                         if (!bytes.isResolved()) throw new IllegalStateException("Class absent");
                         ZombieBuddyRuntime.compilePatches(target, bytes.resolve(), patches, loc, null);
                         passedClasses++;
                         passedPatches += patches.size();
+                        if (game) {
+                            passedGameGroups++;
+                            passedGamePatches += patches.size();
+                        }
                     } catch (Exception | LinkageError error) {
                         System.out.printf("REJECT\t%s\t%d\t%s%n", target, patches.size(), error);
                     }
                 }
             }
+            System.out.printf("%s\t%d/%d game class groups compiled\t%d/%d game declarations in passing groups%n",
+                    modId, passedGameGroups, gameGroups, passedGamePatches, gamePatches);
             System.out.printf("%s\t%d/%d patch groups compiled\t%d/%d declarations in passing groups%n",
                     modId, passedClasses, groups.size(), passedPatches, payload.patches.size());
             if (groups.isEmpty() || passedClasses != groups.size())

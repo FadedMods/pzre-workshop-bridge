@@ -36,7 +36,7 @@ const unsigned char* activeWeather() noexcept
     if (!ef4Layout() && !eightELayout())
         return nullptr;
     const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
-    const auto clock = eightELayout() ? FamilyRva{0xbe3be0,0xbe52a0,0xbf14c0}.current() : weatherRva;
+    const auto clock = eightELayout() ? FamilyRva{0xbe3be0,0xbe52a0,0xbf14c0, 0xbf77a0}.current() : weatherRva;
     return image && image[clock + simulation] != 0 ? image + clock : nullptr;
 }
 

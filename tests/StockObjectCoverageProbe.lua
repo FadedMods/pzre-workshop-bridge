@@ -12,6 +12,13 @@ local function check(name, fn)
 end
 
 local function worldChecks()
+    check("global resolution", function()
+        -- A second Lua state may reuse an address from the first. Check the
+        -- names used by Gunworks and the stock character screen on each boot.
+        local sync=type(addVariableToSyncList)
+        local lookup=CharacterProfessionDefinition and type(CharacterProfessionDefinition.getCharacterProfessionDefinition)
+        return sync=="function" and lookup=="function", "sync="..sync.." profession="..tostring(lookup)
+    end)
     check("gametime methods", function()
         local t = getGameTime()
         local perDay, start, night = t:getMinutesPerDay(), t:getStartTimeOfDay(), t:getNight()

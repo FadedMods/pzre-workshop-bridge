@@ -24,6 +24,10 @@ public final class Item {
     public String getName() { return name; }
     public String getModuleName() { return module; }
     public String getFullName() { return fullName; }
+    public String getIcon() { return zombie.core.textures.Texture.itemIcon(fullName); }
+    public zombie.core.textures.Texture getNormalTexture() {
+        return zombie.core.textures.Texture.itemTexture(fullName);
+    }
     public String getDisplayName() {
         String label = OutfitManager.instance.displayName(fullName);
         return label == null ? name : label;

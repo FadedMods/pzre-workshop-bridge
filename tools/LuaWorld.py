@@ -47,7 +47,7 @@ wait 1
 """
 
 
-def capture(fork, profile, dest, name, actors=False, timing_only=False):
+def capture(fork, profile, dest, name, actors=False, timing_only=False, armor=False):
     runtime = fork/"workshop-bridge"/"runtime"
     source = runtime/"loaded.tsv"
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,22}",name):
@@ -58,9 +58,18 @@ def capture(fork, profile, dest, name, actors=False, timing_only=False):
     probe = Path(__file__).resolve().parents[1]/"tests"/"LuaTerrainProbe.lua"
     selected = profile.read_bytes()
     expected = b"WorkshopActorProbe" if actors else b"ProjectALifeInteractionProbe"
+    if armor:
+        if actors or b"\nactive\tArmorPk2" not in selected:
+            raise ValueError("Armor checks require a prepared ArmorPk2 profile")
+        expected = b"ArmorPackProbe"
+        probe = probe.with_name("ArmorPackProbe.lua")
+        selected = selected.rstrip(b"\r\n")+f"\nlua\tArmorPackProbe\t{probe}\n".encode("utf-8")
     if not selected.startswith(b"pzre-workshop-runtime\t") or b"\nlua\t"+expected+b"\t" not in selected:
         raise ValueError(f"Expected a prepared profile with {expected.decode()}")
-    if actors:
+    if armor:
+        play = "hour 12\nwarp 8150.5 11738.5 0\nplay_mode on\nwait 8\nsave\nwait 1\n"
+        create, reopen = f"save_world {name}\n" + play, play
+    elif actors:
         create=f"save_world {name}\n"+ACTOR.format(vehicle="vehicle CarNormal 8071.5 11711.5 0\n")
         reopen=ACTOR.format(vehicle="")
     else:
@@ -104,6 +113,16 @@ def capture(fork, profile, dest, name, actors=False, timing_only=False):
         if phase=="reopen" and f"harness: loaded {name} (" not in text:
             raise RuntimeError(f"Wrong world loaded. Inspect {log}")
         print(f"{name} {phase} exited with a save",flush=True)
+    if armor:
+        for phase, action in (("create","created"), ("reopen","restored")):
+            log = (dest/(phase+".log")).read_text(encoding="utf-8",errors="replace")
+            rows = (dest/(phase+".tsv")).read_text(encoding="utf-8",errors="replace")
+            if re.search(r"^lua\t.*\tfail\t",rows,re.M) or "PZRE-ARMOR fail" in log:
+                raise RuntimeError(f"Armor Lua failures in {phase}")
+            for check in ("catalog","inventory","optics","defense","wear","snapshot","measure","power","room","layout",action):
+                if "PZRE-ARMOR ok "+check+" " not in log:
+                    raise RuntimeError(f"Missing {check} in {phase}")
+        return
     if not actors:
         for phase in ("create","reopen"):
             verify_checks((dest/(phase+".log")).read_text(encoding="utf-8",errors="replace"),
@@ -118,9 +137,10 @@ if __name__=="__main__":
     parser.add_argument("--profile",required=True,type=Path)
     parser.add_argument("--out",required=True,type=Path)
     parser.add_argument("--world",required=True)
+    parser.add_argument("--armor",action="store_true")
     parser.add_argument("--actors",action="store_true",help="Exercise the native WorkshopActorProbe instead of Project A-Life")
     parser.add_argument("--timing-only",action="store_true",
                         help="Keep frame and Lua callback timers, disable call tracing and API dumps. Exclude from the coverage index.")
     args=parser.parse_args()
     capture(args.fixture.resolve(),args.profile.resolve(),args.out.resolve()/args.world,args.world,args.actors,
-            args.timing_only)
+            args.timing_only,args.armor)

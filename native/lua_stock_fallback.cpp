@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
-#include <deque>
+#include <new>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -47,16 +47,70 @@ Api& api()
     return value;
 }
 
-std::deque<ClassSet>& classSets()
+// Lua allocators can reuse a table's address, particularly on the second
+// world boot. Track table identity inside each registry with weak keys.
+char coverageKey;
+constexpr char classSetType[] = "pzre.StockFallbackClasses";
+
+void prepareCoverage(lua_State* l)
 {
-    static std::deque<ClassSet> value;
-    return value;
+    if (luaL_newmetatable(l, classSetType)) {
+        lua_pushcfunction(l, [](lua_State* state) {
+            static_cast<ClassSet*>(luaL_checkudata(state, 1, classSetType))->~ClassSet();
+            return 0;
+        });
+        lua_setfield(l, -2, "__gc");
+    }
+    lua_pop(l, 1);
+    if (lua_rawgetp(l, LUA_REGISTRYINDEX, &coverageKey) != LUA_TTABLE) {
+        lua_pop(l, 1);
+        lua_newtable(l);
+        lua_newtable(l);
+        lua_pushliteral(l, "k");
+        lua_setfield(l, -2, "__mode");
+        lua_setmetatable(l, -2);
+        lua_pushvalue(l, -1);
+        lua_rawsetp(l, LUA_REGISTRYINDEX, &coverageKey);
+    }
+    lua_pop(l, 1);
 }
 
-std::unordered_map<const void*, ClassSet*>& covered()
+ClassSet* covered(lua_State* l, int index)
 {
-    static std::unordered_map<const void*, ClassSet*> value;
-    return value;
+    index = lua_absindex(l, index);
+    lua_rawgetp(l, LUA_REGISTRYINDEX, &coverageKey);
+    lua_pushvalue(l, index);
+    lua_rawget(l, -2);
+    auto* result = static_cast<ClassSet*>(lua_touserdata(l, -1));
+    lua_pop(l, 2);
+    return result;
+}
+
+lua_Integer installedCount(lua_State* l)
+{
+    lua_rawgetp(l, LUA_REGISTRYINDEX, &coverageKey);
+    lua_rawgeti(l, -1, 1);
+    const auto count = lua_tointeger(l, -1);
+    lua_pop(l, 2);
+    return count;
+}
+
+// The closure owns the class list. Keep the same userdata in the lookup
+// table for metatables shared by more than one stock class.
+void pushClassSet(lua_State* l, int index, std::vector<std::string> names, bool statics)
+{
+    if (index) index = lua_absindex(l, index);
+    new (lua_newuserdatauv(l, sizeof(ClassSet), 0)) ClassSet{std::move(names), statics};
+    luaL_setmetatable(l, classSetType);
+    if (!index) return;
+    const auto count = installedCount(l);
+    lua_rawgetp(l, LUA_REGISTRYINDEX, &coverageKey);
+    lua_pushvalue(l, index);
+    lua_pushvalue(l, -3);
+    lua_rawset(l, -3);
+    lua_pushinteger(l, count + 1);
+    lua_rawseti(l, -2, 1);
+    lua_pop(l, 1);
 }
 
 std::filesystem::path apiPath()
@@ -170,19 +224,14 @@ int fallbackIndex(lua_State* l);
 
 // Covers the table at index with a fallback for these classes: its metatable's __index, which Lua consults
 // only for names the table itself lacks.
-ClassSet* attach(lua_State* l, int index, std::vector<std::string> names, bool statics)
+void attach(lua_State* l, int index, std::vector<std::string> names, bool statics)
 {
     index = lua_absindex(l, index);
-    auto& sets = classSets();
-    sets.push_back({std::move(names), statics});
-    ClassSet* set = &sets.back();
     lua_newtable(l);
-    lua_pushlightuserdata(l, set);
+    pushClassSet(l, index, std::move(names), statics);
     lua_pushcclosure(l, fallbackIndex, 1);
     lua_setfield(l, -2, "__index");
     lua_setmetatable(l, index);
-    covered()[lua_topointer(l, index)] = set;
-    return set;
 }
 
 int placeholderName(lua_State* l)
@@ -490,10 +539,8 @@ void coverGetters(lua_State* l, int globals)
             lua_pop(l, 1);
             continue;
         }
-        auto& sets = classSets();
-        sets.push_back({{global.returns}, false});
         lua_newtable(l);
-        lua_pushlightuserdata(l, &sets.back());
+        pushClassSet(l, 0, {global.returns}, false);
         lua_pushcclosure(l, fallbackIndex, 1);
         lua_setfield(l, -2, "__index");
         lua_pushnil(l);
@@ -521,23 +568,19 @@ void coverMetatable(lua_State* l, int metatable)
     lua_pushliteral(l, "__index");
     lua_rawget(l, metatable);
     if (lua_isfunction(l, -1) && lua_tocfunction(l, -1) != wrappedIndex && lua_tocfunction(l, -1) != fallbackIndex &&
-            !covered().count(lua_topointer(l, metatable))) {
-        auto& sets = classSets();
-        sets.push_back({{className}, false});
-        lua_pushlightuserdata(l, &sets.back());
+            !covered(l, metatable)) {
+        pushClassSet(l, metatable, {className}, false);
         lua_newtable(l);
         lua_pushcclosure(l, wrappedIndex, 3);
         lua_pushliteral(l, "__index");
         lua_insert(l, -2);
         lua_rawset(l, metatable);
-        covered()[lua_topointer(l, metatable)] = &sets.back();
         return;
     }
     for (int depth = 0; depth < 16 && lua_istable(l, -1); ++depth) {
-        const auto known = covered().find(lua_topointer(l, -1));
-        if (known != covered().end()) {
-            auto& names = known->second->names;
-            if (!known->second->statics && std::find(names.begin(), names.end(), className) == names.end())
+        if (auto* known = covered(l, -1)) {
+            auto& names = known->names;
+            if (!known->statics && std::find(names.begin(), names.end(), className) == names.end())
                 names.push_back(className);
             break;
         }
@@ -566,7 +609,8 @@ void installStockFallback(lua_State* l) noexcept
         if (!load() || !lua_checkstack(l, 16))
             return;
         const int top = lua_gettop(l);
-        const size_t before = covered().size();
+        prepareCoverage(l);
+        const auto before = installedCount(l);
         lua_pushnil(l);
         while (lua_next(l, LUA_REGISTRYINDEX)) {
             if (lua_istable(l, -1))
@@ -577,8 +621,8 @@ void installStockFallback(lua_State* l) noexcept
         const int globals = lua_gettop(l);
         lua_pushnil(l);
         while (lua_next(l, globals)) {
-            if (lua_type(l, -2) == LUA_TSTRING && lua_istable(l, -1) && !covered().count(lua_topointer(l, -1)) &&
-                    api().classes.count(lua_tostring(l, -2))) {
+            if (lua_type(l, -2) == LUA_TSTRING && lua_istable(l, -1) &&
+                    api().classes.count(lua_tostring(l, -2)) && !covered(l, -1)) {
                 if (lua_getmetatable(l, -1))
                     lua_pop(l, 1);
                 else
@@ -596,7 +640,7 @@ void installStockFallback(lua_State* l) noexcept
             lua_rawset(l, globals);
         }
         lua_pop(l, 1);
-        if (!covered().count(lua_topointer(l, globals))) {
+        if (!covered(l, globals)) {
             if (!lua_getmetatable(l, globals)) {
                 lua_newtable(l);
                 lua_pushvalue(l, -1);
@@ -606,9 +650,10 @@ void installStockFallback(lua_State* l) noexcept
             lua_rawget(l, -2);
             lua_pushcclosure(l, globalIndex, 1);
             lua_setfield(l, -2, "__index");
-            covered()[lua_topointer(l, globals)] = nullptr;
+            pushClassSet(l, globals, {}, true);
+            lua_pop(l, 1);
         }
-        const std::string count = std::to_string(covered().size() - before) + " tables";
+        const std::string count = std::to_string(installedCount(l) - before) + " tables";
         log("Stock API fallback installed", count.c_str());
         lua_settop(l, top);
     } catch (...) {

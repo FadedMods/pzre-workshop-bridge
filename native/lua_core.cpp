@@ -445,7 +445,9 @@ const CameraLayout& cameraLayout() noexcept
         0x2fd4ce8, 0xbe8ea4, 0xbe8ec4, 0x2fe6748, 0x2fe6750, 0x2fe6754, 0x2c65358, 0x2c7e770, 0x2c65350};
     static constexpr CameraLayout a56{
         0x301e808, 0xbf50c4, 0xbf50e4, 0xef44c8, 0xef44d0, 0xef44d4, 0x122eff8, 0x1248820, 0x122eff0};
-    return fiveAcLayout() ? fiveAc : a56Layout() ? a56 : d4Layout() ? d4 : eightE;
+    static constexpr CameraLayout b1{
+        0xc1d0b0, 0xbfb3a4, 0xbfb3c4, 0x2bc9070, 0x2bc9078, 0x2bc907c, 0x2f0f428, 0x2f28c80, 0x2f0f420};
+    return fiveAcLayout() ? fiveAc : b1Layout() ? b1 : a56Layout() ? a56 : d4Layout() ? d4 : eightE;
 }
 
 template <bool X>
@@ -764,6 +766,8 @@ void exposeKeybindIds(lua_State* l)
     lua_setfield(l, -2, "register");
     lua_setglobal(l, "KeybindId");
     lua_newtable(l);
+    lua_pushinteger(l, 10000);
+    lua_setfield(l, -2, "BTN_OFFSET");
     for (int button = 0; button < 8; ++button) {
         const auto key = "BTN_" + std::to_string(button);
         lua_pushinteger(l, 10000 + button);
@@ -1170,6 +1174,8 @@ void exposeCore(lua_State* l, const std::string& stockVersion)
         lua_setglobal(l, "getCameraOffX");
         lua_pushcfunction(l, [](lua_State* state) { lua_pushinteger(state, 0); return 1; });
         lua_setglobal(l, "getCameraOffY");
+        // exposeKeybindIds already supplied the Build 42 Mouse button codes.
+        return;
     }
     lua_newtable(l);
     lua_pushinteger(l, 1);

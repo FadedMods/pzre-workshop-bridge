@@ -18,6 +18,15 @@ local function carries(shell)
     return found
 end
 
+local function itemTypes(shell)
+    local list, result = shell:getInventory():getItems(), {}
+    for i = 0, list:size()-1 do
+        result[#result+1] = tostring(list:get(i):getFullType())
+    end
+    table.sort(result)
+    return table.concat(result, "|")
+end
+
 local function sample()
     local world = ModData.getOrCreate("PZRE.AL.PersistenceProbe")
     local list = getCell():getZombieList()
@@ -49,6 +58,7 @@ local function sample()
                 print(string.format("PZRE-NPC enter uid=%s profile=%s gen=%d id=%d x=%.3f y=%.3f hp=%.3f items=%d skin=%s hand=%s",
                     uid, tostring(data.ProjectALifeProfileId), data.ProjectALifeGeneration, id, x, y, shell:getHealth(),
                     shell:getInventory():getItems():size(), tostring(skin), item and item:getFullType() or "empty"))
+                print("PZRE-NPC inventory uid="..uid.." types="..itemTypes(shell))
                 if not world.uid and carries(shell) == 0 then
                     local pencil = assert(shell:getInventory():AddItem("Base.Pencil"))
                     pencil:getModData().ProjectALifeScavenged = true
@@ -68,7 +78,9 @@ local function sample()
                 observed[uid] = true
                 print(string.format("PZRE-NPC moved uid=%s id=%d x=%.3f y=%.3f", uid, id, x, y))
             end
-            last[uid] = {x=x, y=y, id=id, hp=shell:getHealth()}
+            local held = shell:getPrimaryHandItem()
+            last[uid] = {x=x, y=y, id=id, hp=shell:getHealth(), hand=held and held:getFullType() or "empty",
+                         types=itemTypes(shell), tick=tick}
         end
     end
 end
@@ -84,6 +96,9 @@ Events.OnSave.Add(function()
         n = n + 1
         if observed[uid] then moved = moved + 1 end
         print(string.format("PZRE-NPC last uid=%s id=%d x=%.3f y=%.3f hp=%.3f", uid, row.id, row.x, row.y, row.hp))
+        -- The mod may already have parked this shell by OnSave.
+        print(string.format("PZRE-NPC last-inventory uid=%s hand=%s age=%d types=%s",
+            uid, row.hand, tick-row.tick, row.types))
     end
     local list = getCell():getZombieList()
     local remaining = 0

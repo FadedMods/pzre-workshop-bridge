@@ -28,17 +28,33 @@ namespace PzreWorkshopBridge
         };
         private static readonly Regex Definition = new Regex(@"^[ \t]*item\s+[A-Za-z0-9_][\w.]*\s*\{",
             RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        private static readonly Regex ScriptToken = new Regex(@"/\*[\s\S]*?\*/|//[^\r\n]*|""(?:\\.|[^""\\])*""|[A-Za-z0-9_][\w.]*|[{}]",
+        // A bare inch mark in a display name cannot open a string spanning later items.
+        private static readonly Regex ScriptToken = new Regex(@"/\*[\s\S]*?\*/|//[^\r\n]*|""(?:\\[^\r\n]|[^""\\\r\n])*""|[A-Za-z0-9_][\w.]*|[{}]",
             RegexOptions.CultureInvariant);
         private static readonly Regex Tags = new Regex(@"\GTags[ \t]*=[ \t]*([^,\r\n}]*)", RegexOptions.CultureInvariant);
         private static readonly Regex AccessoryField = new Regex(@"\G([A-Za-z]+)[ \t]*=[ \t]*([^,\r\n}]*)",
             RegexOptions.CultureInvariant);
         private static readonly Regex WardrobeField = new Regex(
-            @"\G(ClothingItem|BodyLocation|CanBeEquipped)[ \t]*=[ \t]*""?([A-Za-z0-9_.:-]+)""?(?=[ \t]*(?:[,}\r\n]|$))",
+            @"\G(ClothingItem|BodyLocation|CanBeEquipped)[ \t]*=[ \t]*""?([A-Za-z0-9_.:/-]+)""?(?=[ \t]*(?:[,}\r\n]|$))",
             RegexOptions.CultureInvariant);
+        // One allowlist drives script selection and token parsing for stock and mod items.
+        private static readonly HashSet<string> ItemMetadata = new HashSet<string>((
+            "BodyLocation CanBeEquipped BiteDefense ScratchDefense BulletDefense WeightReduction " +
+            "DoubleClickRecipe Tooltip CanBandage CanBeActivated AmmoType MaxAmmo AmmoBox MagazineType Ranged PartType MountOn ModelWeaponPart Icon " +
+            "AimingPerkCritModifier AimingPerkHitChanceModifier AimingPerkMinAngleModifier AimingPerkRangeModifier " +
+            "AimingTime CritDmgMultiplier CriticalChance DoorDamage HitChance JamGunChance MaxDamage " +
+            "MaxHitCount MaxRange MaxSightRange MinDamage MinRange MinSightRange ProjectileCount " +
+            "ProjectileSpread ProjectileWeightCenter ReloadTime SoundRadius SoundVolume ToHitModifier " +
+            "SwingTime MinAngle KnockdownMod RecoilDelay SplatNumber ConditionLowerChanceOneIn MaxAngle " +
+            "ClipSize MinRangeRanged BaseSpeed EnduranceMod SoundGain TreeDamage SpentRoundCount " +
+            "AmmoPerShoot CyclicRateMultiplier ShellFallSoundRadius PiercingBullets UseEndurance " +
+            "RackAfterShot AngleFalloff RangeFalloff KnockBackOnNoDeath SplatBloodOnNoDeath MultipleHitConditionAffected " +
+            "RoundChambered ContainsClip SpentRoundChambered Jammed TwoHandWeapon RequiresEquippedBothHands " +
+            "IsAimedFirearm HaveChamber InsertAmmoStartSoundPlay WeaponSprite MuzzleFlashModelKey " +
+            "SwingSound ClickSound RackSound FireMode WeaponReloadType FireModePossibilities InsertAmmoSound " +
+            "EjectAmmoSound BringToBearSound OnCreate").Split(' '), Paths);
         private static readonly Regex ItemTextField = new Regex(
-            @"\G(DoubleClickRecipe|Tooltip|CanBandage|CanBeActivated)[ \t]*=[ \t]*([^,}\r\n]*)",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            @"\G([a-zA-Z0-9_]+)[ \t]*=[ \t]*([^,}\r\n]*)", RegexOptions.CultureInvariant);
         private const string Generated = @"scripts\generated\items\";
         private const string Items = @"items\items.txt";
         private const string Icons = @"textures\items\icons.png";
@@ -57,6 +73,7 @@ namespace PzreWorkshopBridge
             public Group BodyLocation { get; set; }
             public Group EquippedLocation { get; set; }
             public Dictionary<string, string> Text { get; set; }
+            public List<string> ModelParts { get; set; }
             public string FullName { get { return Module + "." + Name.Value; } }
         }
 
@@ -78,7 +95,9 @@ namespace PzreWorkshopBridge
                 .GroupBy(file => file.Key, Paths).Select(group => group.Last()).ToArray();
             string baker = Path.Combine(fork, "pzrbak.exe");
             string layout = Path.Combine(runtime, "layout.txt");
-            bool mergeDefinitions = File.Exists(layout) && File.ReadAllText(layout).Trim() == "5ac21e1a8";
+            string build = File.Exists(layout) ? File.ReadAllText(layout).Trim() : "";
+            bool mergeDefinitions = build == "5ac21e1a8";
+            bool includeText = mergeDefinitions || build == "1b6561cfb" || build == "a56fb6516" || build == "d4f04ee7b" || build == "8e26fe268";
             string town = Path.Combine(fork, @"data\town\catalog.twnc.cbor");
             string stock = catalog.StockFolders().Select(folder => Path.Combine(folder, "media"))
                 .FirstOrDefault(folder => Directory.Exists(Path.Combine(folder, Generated)));
@@ -91,7 +110,7 @@ namespace PzreWorkshopBridge
                     .ToArray();
                 if (definitions.Length == 0)
                 {
-                    if (!mergeDefinitions || stock == null)
+                    if (!includeText || stock == null)
                         return new string[0];
                     string[] stockOrder;
                     var scripts = CollectInput(stock, selected, definitions, out stockOrder);
@@ -122,7 +141,7 @@ namespace PzreWorkshopBridge
                     var rows = Rows(prepared, cache, metadata, nativeAliases, mergeDefinitions);
                     message += iconMessage;
                     aliases = nativeAliases;
-                    return mergeDefinitions ? rows.Concat(ItemTextRows(input, orderedScripts, Path.Combine(cache, Items), nativeAliases))
+                    return includeText ? rows.Concat(ItemTextRows(input, orderedScripts, Path.Combine(cache, Items), nativeAliases))
                         .ToArray() : rows;
                 }
 
@@ -187,7 +206,7 @@ namespace PzreWorkshopBridge
                 var resultRows = Rows(finalKey, cache, metadata, nativeAliases, mergeDefinitions);
                 message += additional;
                 aliases = nativeAliases;
-                return mergeDefinitions ? resultRows.Concat(ItemTextRows(input, orderedScripts, Path.Combine(cache, Items), nativeAliases))
+                return includeText ? resultRows.Concat(ItemTextRows(input, orderedScripts, Path.Combine(cache, Items), nativeAliases))
                     .ToArray() : resultRows;
             }
             catch (Exception error)
@@ -309,6 +328,46 @@ namespace PzreWorkshopBridge
             return ScriptToken.Matches(source).Cast<Match>().Where(token => token.Value[0] != '/').ToArray();
         }
 
+        // Carry declared model metadata only. Model files are separate from item
+        // declarations and must never be passed to the fork's item baker.
+        internal static IEnumerable<string> ModelRows(IEnumerable<WorkshopMod> mods)
+        {
+            var files = mods.SelectMany(mod => mod.ItemSources.OrderBy(file => file.Key, Paths))
+                .Where(file => IsScript(file.Key)).GroupBy(file => file.Key, Paths).Select(group => group.Last());
+            foreach (var file in files)
+            {
+                string source = File.ReadAllText(file.Value);
+                if (source.IndexOf("model", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var tokens = ItemTokens(source);
+                string module = null, name = null;
+                int depth = 0, start = 0;
+                for (int i = 0; i < tokens.Length; ++i)
+                {
+                    string token = tokens[i].Value;
+                    if (i + 2 < tokens.Length && tokens[i + 2].Value == "{")
+                    {
+                        if (depth == 0 && Paths.Equals(token, "module")) module = tokens[i + 1].Value;
+                        if (depth == 1 && module != null && Paths.Equals(token, "model"))
+                        {
+                            name = module + "." + tokens[i + 1].Value;
+                            start = tokens[i + 2].Index + 1;
+                        }
+                    }
+                    if (token == "{") ++depth;
+                    if (token != "}") continue;
+                    if (--depth == 1 && name != null)
+                    {
+                        string body = source.Substring(start, tokens[i].Index - start);
+                        body = Regex.Replace(body, @"/\*[\s\S]*?\*/|//[^\r\n]*", " ");
+                        if (name.IndexOfAny(new[] { '\t', '\r', '\n' }) < 0)
+                            yield return "model-script\t" + name + "\t" + body.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();
+                        name = null;
+                    }
+                    if (depth == 0) module = null;
+                }
+            }
+        }
+
         private static IEnumerable<Declaration> DeclaredItems(string source, Match[] tokens = null, bool readWardrobe = false,
             bool readText = false)
         {
@@ -344,16 +403,21 @@ namespace PzreWorkshopBridge
                         case "CanBeEquipped": item.EquippedLocation = field.Groups[2]; break;
                     }
                 }
-                if (readText && depth == 2 && item != null &&
-                    (Paths.Equals(token, "DoubleClickRecipe") || Paths.Equals(token, "Tooltip") ||
-                     Paths.Equals(token, "CanBandage") || Paths.Equals(token, "CanBeActivated")))
+                if (readText && depth == 2 && item != null && ItemMetadata.Contains(token))
                 {
                     var field = ItemTextField.Match(source, tokens[i].Index);
                     if (field.Success)
                     {
                         if (item.Text == null)
                             item.Text = new Dictionary<string, string>(StringComparer.Ordinal);
-                        item.Text[field.Groups[1].Value.ToLowerInvariant()] = field.Groups[2].Value.Trim().Trim('"');
+                        string key = field.Groups[1].Value.ToLowerInvariant();
+                        string value = field.Groups[2].Value.Trim().Trim('"');
+                        if (key == "modelweaponpart")
+                        {
+                            if (item.ModelParts == null) item.ModelParts = new List<string>();
+                            item.ModelParts.Add(value.Replace('\t', ' '));
+                        }
+                        else item.Text[key] = value;
                     }
                 }
                 if (depth == 2 && item != null && item.Accessory != null)
@@ -611,15 +675,13 @@ namespace PzreWorkshopBridge
             foreach (string script in scripts)
             {
                 string source = File.ReadAllText(input[script]);
-                if (source.IndexOf("DoubleClickRecipe", StringComparison.OrdinalIgnoreCase) < 0 &&
-                    source.IndexOf("Tooltip", StringComparison.OrdinalIgnoreCase) < 0 &&
-                    source.IndexOf("CanBandage", StringComparison.OrdinalIgnoreCase) < 0 &&
-                    source.IndexOf("CanBeActivated", StringComparison.OrdinalIgnoreCase) < 0)
-                    continue;
+                if (source.IndexOf("item", StringComparison.OrdinalIgnoreCase) < 0) continue;
                 foreach (var declaration in DeclaredItems(source, readText: true))
                 {
                     if (declaration.Text == null)
                         continue;
+                    if (declaration.ModelParts != null)
+                        declaration.Text["modelweaponpart"] = string.Join(";", declaration.ModelParts);
                     string name;
                     if (!aliases.TryGetValue(declaration.FullName, out name))
                         name = declaration.Name.Value;

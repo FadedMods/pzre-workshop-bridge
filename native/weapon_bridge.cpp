@@ -1,4 +1,5 @@
 #include "weapon_bridge.hpp"
+#include "ui_sound.hpp"
 #include "fork_world.hpp"
 #include "java_values.hpp"
 #include "lua_body_damage.hpp"
@@ -497,6 +498,11 @@ jstring JNICALL readWeaponSound(JNIEnv* env, jclass, jlong world, jint id, jstri
     }
 }
 
+jboolean JNICALL actorVoiceActive(JNIEnv*, jclass, jlong handle) noexcept
+{
+    return actorVoicePlaying(handle) ? JNI_TRUE : JNI_FALSE;
+}
+
 jlong JNICALL playActorSound(JNIEnv* env, jclass, jlong world, jlong actor, jstring name) noexcept
 {
     try {
@@ -934,6 +940,7 @@ bool bindNativeWeapons(JNIEnv* env) noexcept
         {const_cast<char*>("detachPart"), const_cast<char*>("(JJII)I"), reinterpret_cast<void*>(detachPart)},
         {const_cast<char*>("readWeaponSound"), const_cast<char*>("(JILjava/lang/String;Z)Ljava/lang/String;"), reinterpret_cast<void*>(readWeaponSound)},
         {const_cast<char*>("playActorSound"), const_cast<char*>("(JJLjava/lang/String;)J"), reinterpret_cast<void*>(playActorSound)},
+        {const_cast<char*>("actorVoiceActive"), const_cast<char*>("(J)Z"), reinterpret_cast<void*>(actorVoiceActive)},
         {const_cast<char*>("definitionType"), const_cast<char*>("(JI)Ljava/lang/String;"), reinterpret_cast<void*>(definitionType)},
         {const_cast<char*>("readAmmo"), const_cast<char*>("(JI)I"), reinterpret_cast<void*>(readAmmo)},
         {const_cast<char*>("setAmmo"), const_cast<char*>("(JII)Z"), reinterpret_cast<void*>(setAmmo)},

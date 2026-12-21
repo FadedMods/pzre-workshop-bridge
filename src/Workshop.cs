@@ -397,6 +397,15 @@ namespace PzreWorkshopBridge
                     (mod.VersionMax.Length == 0 ? "" : " (versionMax=" + mod.VersionMax + ")") + ".";
                 return mod;
             }
+            if (IsJavaProviderId(mod.Id))
+            {
+                bool buddy = mod.Id.Equals("ZombieBuddy", StringComparison.OrdinalIgnoreCase);
+                mod.Status = buddy ? "Built-in compatibility API" : "Built-in loader";
+                mod.Detail = buddy
+                    ? "FJL provides the ZombieBuddy compatibility API for eligible Java mods. The Workshop agent stays disabled. Individual patches can still fail."
+                    : "The bridge starts its embedded FJL loader for selected Java mods. The Workshop copy stays disabled.";
+                return mod;
+            }
             if (mod.JavaLoaders.Length > 0 || mod.JavaArchives.Length > 0 ||
                 payload.Keys.Any(path => path.EndsWith(".class", StringComparison.OrdinalIgnoreCase)))
             {

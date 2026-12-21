@@ -257,6 +257,7 @@ void JNICALL noteLegacyJava(JNIEnv* env, jclass, jstring name, jint status, jstr
         const auto plugin = name ? luaString(env, name) : std::string("Legacy Java");
         const auto reason = detail ? luaString(env, detail) : std::string();
         noteLoad(status == 2 ? "java-skip" : "java", plugin.c_str(), status != 0, reason.c_str());
+        recordFjlPatchResult(plugin, status == 0 ? std::string_view(reason) : std::string_view{});
     }
     catch (const std::exception& error) {
         log("Could not report Java mod startup", error.what());
@@ -287,7 +288,7 @@ std::optional<std::string> legacyWardrobe(JavaVM* vm, JNIEnv* env, const fs::pat
     if (!checkJava(env, "NewString(mod selection path)") || !path)
         throw std::runtime_error("Cannot open the launch selection in Java");
     luaStartup = &startLua;
-    const auto asset = static_cast<jbyteArray>(env->CallStaticObjectMethod(legacy, run, path));
+    const auto asset = runLegacyJavaBoot(env, legacy, run, path);
     luaStartup = nullptr;
     if (!checkJava(env, "Legacy Java startup"))
         throw std::runtime_error("Legacy Java startup failed. See the Java log for details.");
