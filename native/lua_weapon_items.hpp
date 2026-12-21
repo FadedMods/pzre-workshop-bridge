@@ -80,6 +80,17 @@ rawset(scriptMt, "__weaponField", nil)
 local function itemValue(self,key)
     if self:hasModData() then return self:getModData()[key] end
 end
+-- Stock inventory rendering compares these values even on tools and maps.
+-- Defaults and clamp ranges follow InventoryItem. Lua writes stay per item.
+function shared:getItemHeat() return itemValue(self,"pzre.item.heat") or 1 end
+function shared:getInvHeat() return 1-self:getItemHeat() end
+function shared:setItemHeat(value)
+    self:getModData()["pzre.item.heat"]=math.max(0,math.min(3,assert(tonumber(value))))
+end
+function shared:getMeltingTime() return itemValue(self,"pzre.item.melting") or 0 end
+function shared:setMeltingTime(value)
+    self:getModData()["pzre.item.melting"]=math.max(0,math.min(100,assert(tonumber(value))))
+end
 for name,default in pairs({PoisonPower=0,PoisonDetectionLevel=-1}) do
     local key="pzre.item."..name
     local property=name:lower()
