@@ -336,7 +336,7 @@ namespace PzreWorkshopBridge
             ForkInstall.WriteAtomic(profileFile, Encoding.ASCII.GetBytes(ProfileHeader + "\r\n"));
         }
 
-        internal Process Launch(byte[] profile = null)
+        internal Process Launch(byte[] profile = null, bool captureErrors = false)
         {
             EnsureInstalled();
             Install();
@@ -348,7 +348,9 @@ namespace PzreWorkshopBridge
             ForkInstall.WriteAtomic(snapshot, profile);
             try
             {
-                var info = new ProcessStartInfo(launchFile) { WorkingDirectory = root, UseShellExecute = false };
+                var info = new ProcessStartInfo(launchFile) {
+                    WorkingDirectory = root, UseShellExecute = false, RedirectStandardError = captureErrors
+                };
                 info.EnvironmentVariables[LaunchProfileVariable] = fileName;
                 var process = Process.Start(info);
                 if (process == null)

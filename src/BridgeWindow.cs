@@ -46,6 +46,7 @@ namespace PzreWorkshopBridge
         private readonly BridgeButton refresh = new BridgeButton("Refresh", false);
         private readonly BridgeButton restore = new BridgeButton("Restore", false);
         private readonly BridgeButton sort = new BridgeButton("Auto-sort", false) { Width = 110 };
+        private readonly BridgeButton copyLogs = new BridgeButton("Copy logs", false) { Width = 120 };
         private readonly Label dependencies = new Label {
             Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, ForeColor = Paper
         };
@@ -56,6 +57,7 @@ namespace PzreWorkshopBridge
         private readonly PictureBox mark = new PictureBox { Size = new Size(64, 64), Location = new Point(18, 11), SizeMode = PictureBoxSizeMode.Zoom };
         private Timer reportTimer;
         private Process reportProcess;
+        private CompatibilityReport lastLaunch;
         private string selectionRoot;
         private string[] selectionOrder = new string[0];
         private Icon windowIcon;
@@ -85,6 +87,12 @@ namespace PzreWorkshopBridge
                 Text = "Steam Workshop, ZombieBuddy, and FJL mods for PZ: RE", AutoSize = true, Location = new Point(100, 50),
                 ForeColor = Muted, BackColor = header.BackColor
             });
+            var support = new Panel { Dock = DockStyle.Right, Width = 136, BackColor = header.BackColor };
+            copyLogs.Location = new Point(0, 26);
+            copyLogs.Click += async (sender, args) => await CopyLogs();
+            tips.SetToolTip(copyLogs, "Copy a compatibility report and review it before sharing. Nothing is uploaded.");
+            support.Controls.Add(copyLogs);
+            header.Controls.Add(support);
             var accent = new Panel { Dock = DockStyle.Top, Height = 3, BackColor = Blood };
 
             var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(16, 14, 16, 10), BackColor = Ink };
@@ -182,7 +190,7 @@ namespace PzreWorkshopBridge
             tips.SetToolTip(launch, "Save the checked mods and start PZ: RE with that selection.");
             tips.SetToolTip(load, "Save the checked mods. A new item bake can take up to 7 minutes, and crafting up to 4. A saved bake is reused.");
             details.Text = "Check the mods you want to use, then click Launch. Load mods saves the selection for later.";
-            status.Text = "Looking for PZ: REâ€¦";
+            status.Text = "Looking for PZ: RE...";
             LoadArtwork();
             Shown += async (sender, args) => await RefreshList();
         }
@@ -288,8 +296,12 @@ namespace PzreWorkshopBridge
                 root = await Task.Run(() => ForkInstall.Find());
                 fork.Text = root;
             }
-            if (root.Length == 0)
-                return root;
+            return NormalizeRoot(root);
+        }
+
+        private static string NormalizeRoot(string root)
+        {
+            if (root.Length == 0) return root;
             var directory = new DirectoryInfo(root);
             return directory.Parent == null ? directory.FullName : directory.FullName.TrimEnd('\\', '/');
         }
@@ -304,7 +316,7 @@ namespace PzreWorkshopBridge
             tips.SetToolTip(dependencies, dependencies.Text);
             if (mod == null)
                 return;
-            details.Text = mod.Id + "  Â·  " + mod.ContentVersion + "  Â·  " + mod.Detail +
+            details.Text = mod.Id + "  \u00b7  " + mod.ContentVersion + "  \u00b7  " + mod.Detail +
                 (mod.RuntimeBlocker == null ? "" : Environment.NewLine + mod.RuntimeBlocker) +
                 (mod.LoadModAfter.Length == 0 ? "" : Environment.NewLine + "Load after  " + string.Join(", ", mod.LoadModAfter)) +
                 (mod.LoadModBefore.Length == 0 ? "" : Environment.NewLine + "Load before  " + string.Join(", ", mod.LoadModBefore)) +
@@ -385,7 +397,7 @@ namespace PzreWorkshopBridge
         private async Task PrepareSelection(bool start)
         {
             grid.EndEdit();
-            await Work("Reading Workshop and local modsâ€¦", async () =>
+            await Work("Reading Workshop and local mods...", async () =>
             {
                 string root = await FindFork();
                 if (root.Length == 0)
@@ -409,10 +421,10 @@ namespace PzreWorkshopBridge
                 if (!start)
                     return "Saved " + ids.Length + " selected mod(s)." + (bake == null ? "" : " " + bake);
                 StopWatchingReport();
-                Process game = await Task.Run(() => runtime.Launch(profile));
+                Process game = await Task.Run(() => runtime.Launch(profile, true));
                 WatchReport(root, game);
                 return "Started PZ: RE. Waiting for the runtime startup report.";
-            });
+            }, start);
         }
 
         private Task<Catalog> Scan()
@@ -430,26 +442,146 @@ namespace PzreWorkshopBridge
             return selectionOrder;
         }
 
+        private CompatibilityReport CurrentReport(string root)
+        {
+            string[] ids = CurrentSelection(root);
+            return new CompatibilityReport(root, version.Text.Trim(), includeLocal.Checked, replaceNativeUi.Checked,
+                ids == null ? null : catalog, ids ?? new string[0]);
+        }
+
+        // Invalid path input can itself be the launch error the user wants to report.
+        private string ReportRoot()
+        {
+            try { return NormalizeRoot(fork.Text.Trim()); }
+            catch (ArgumentException) { return ""; }
+            catch (NotSupportedException) { return ""; }
+            catch (IOException) { return ""; }
+            catch (System.Security.SecurityException) { return ""; }
+        }
+
+        private Task<string> BuildReport()
+        {
+            string root = ReportRoot();
+            var report = lastLaunch != null && lastLaunch.Matches(root) ? lastLaunch : CurrentReport(root);
+            return Task.Run(() => report.Build());
+        }
+
+        private async Task CopyLogs()
+        {
+            copyLogs.Enabled = false;
+            try
+            {
+                string root = ReportRoot();
+                string report = await BuildReport();
+                if (IsDisposed) return;
+                bool copied = false;
+                try
+                {
+                    Clipboard.SetText(report, TextDataFormat.UnicodeText);
+                    copied = true;
+                }
+                catch (System.Runtime.InteropServices.ExternalException) { }
+                using (var dialog = ReportWindow(report, root, copied))
+                    dialog.ShowDialog(this);
+            }
+            catch (Exception error)
+            {
+                MessageBox.Show(this, error.Message, "Could not copy logs", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                if (!IsDisposed) copyLogs.Enabled = !busy;
+            }
+        }
+
+        private Form ReportWindow(string report, string root, bool copied)
+        {
+            var dialog = new Form {
+                Text = "Mod compatibility report", BackColor = Ink, ForeColor = Paper, Font = Font,
+                StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, ShowInTaskbar = false,
+                ClientSize = new Size(740, 480), MinimumSize = new Size(560, 360), Padding = new Padding(16)
+            };
+            var heading = new Label {
+                Dock = DockStyle.Top, Height = 30, Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                Text = copied ? "Report copied to clipboard" : "Clipboard busy. Press Ctrl+A, then Ctrl+C to copy."
+            };
+            var notice = new Label {
+                Dock = DockStyle.Top, Height = 60,
+                Text = "Nothing has been uploaded. Check for personal details before pasting into a public GitHub issue. " +
+                    "Tell us what happened, how to reproduce it and whether you started a new world or loaded a save."
+            };
+            var preview = new TextBox {
+                Text = report, ReadOnly = true, Multiline = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical,
+                BackColor = Field, ForeColor = Paper, BorderStyle = BorderStyle.None, Font = new Font("Consolas", 10)
+            };
+            var buttons = new FlowLayoutPanel {
+                Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(0, 14, 0, 0), FlowDirection = FlowDirection.RightToLeft
+            };
+            var close = new BridgeButton("Close", false) { DialogResult = DialogResult.Cancel, Margin = Padding.Empty };
+            var issue = new BridgeButton("Report on GitHub", true) { Width = 164 };
+            issue.Click += (sender, args) => OpenReportTarget(dialog, "https://github.com/FadedMods/pzre-workshop-bridge/issues/new");
+            buttons.Controls.Add(close);
+            buttons.Controls.Add(issue);
+            string folder = root.Length == 0 ? "" : Path.Combine(root, "workshop-bridge", "runtime");
+            if (Directory.Exists(folder))
+            {
+                var open = new BridgeButton("Open log folder", false) { Width = 148 };
+                open.Click += (sender, args) => OpenReportTarget(dialog, folder);
+                buttons.Controls.Add(open);
+            }
+            dialog.CancelButton = close;
+            dialog.Controls.Add(Wrap(preview));
+            dialog.Controls.Add(buttons);
+            dialog.Controls.Add(notice);
+            dialog.Controls.Add(heading);
+            dialog.Shown += (sender, args) =>
+            {
+                preview.Focus();
+                preview.Select(0, copied ? 0 : preview.TextLength);
+            };
+            return dialog;
+        }
+
+        private static void OpenReportTarget(Form dialog, string target)
+        {
+            try
+            {
+                using (Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })) { }
+            }
+            catch (System.ComponentModel.Win32Exception error)
+            {
+                MessageBox.Show(dialog, error.Message + Environment.NewLine + target, "Could not open link or folder");
+            }
+        }
+
         private void WatchReport(string root, Process game)
         {
             reportProcess = game;
+            var launchLog = lastLaunch = CurrentReport(root);
+            launchLog.Start(game);
             string session = "session\t" + game.Id + "\t";
             DateTime started = game.StartTime.ToUniversalTime();
             string report = Path.Combine(root, "workshop-bridge", "runtime", "loaded.tsv");
+            bool ready = false;
             reportTimer = new Timer { Interval = 500 };
             reportTimer.Tick += (sender, args) =>
             {
-                string text = ReadReport(report, started);
+                string text = ready ? null : ReadReport(report, started);
                 if (text != null && text.StartsWith(session, StringComparison.Ordinal) &&
                     text.IndexOf("\ndone\t", StringComparison.Ordinal) >= 0)
                 {
-                    StopWatchingReport();
+                    ready = true;
                     ShowReport(text);
-                    return;
+                    launchLog.Record(status.Text);
+                    reportTimer.Interval = 2000;
                 }
                 if (game.HasExited)
                 {
-                    status.Text = "PZ: RE exited before reporting mod startup. Exit code " + game.ExitCode + ".";
+                    string outcome = (ready ? "PZ: RE exited." : "PZ: RE exited before reporting mod startup.") +
+                        " Exit code " + game.ExitCode + ".";
+                    launchLog.Record(outcome);
+                    if (!ready || game.ExitCode != 0)
+                        status.Text = outcome + " Click Copy logs for details.";
                     StopWatchingReport();
                 }
             };
@@ -514,7 +646,7 @@ namespace PzreWorkshopBridge
                     else if (!ok)
                         luaFail++;
                     if (!ok && problems.Count < 8)
-                        problems.Add(part[1] + " â€” " + description);
+                        problems.Add(part[1] + " - " + description);
                 }
                 else if (part[0] == "file")
                 {
@@ -531,18 +663,18 @@ namespace PzreWorkshopBridge
                     {
                         javaFail++;
                         string name = Path.IsPathRooted(part[1]) ? Path.GetFileName(part[1]) : part[1];
-                        problems.Add(name + " â€” " + description);
+                        problems.Add(name + " - " + description);
                     }
                 }
                 else if (part[0] == "java-skip")
                 {
                     javaSkipped++;
-                    problems.Add(part[1] + " â€” " + description);
+                    problems.Add(part[1] + " - " + description);
                 }
                 else if (part[0] == "runtime" && !ok)
                 {
                     runtimeErrors++;
-                    problems.Add(part[1] + " â€” " + description);
+                    problems.Add(part[1] + " - " + description);
                 }
             }
             int failures = luaFail + javaFail + runtimeErrors;
@@ -556,7 +688,7 @@ namespace PzreWorkshopBridge
         private async Task RefreshList()
         {
             grid.EndEdit();
-            await Work("Reading Workshop and local modsâ€¦", async () =>
+            await Work("Reading Workshop and local mods...", async () =>
             {
                 string root = await FindFork();
                 string[] selected = CurrentSelection(root);
@@ -619,7 +751,7 @@ namespace PzreWorkshopBridge
 
         private async Task Restore()
         {
-            await Work("Clearing the runtime profileâ€¦", async () =>
+            await Work("Clearing the runtime profile...", async () =>
             {
                 StopWatchingReport();
                 string root = await FindFork();
@@ -646,7 +778,7 @@ namespace PzreWorkshopBridge
             status.Text = text;
         }
 
-        private async Task Work(string message, Func<Task<string>> action)
+        private async Task Work(string message, Func<Task<string>> action, bool launching = false)
         {
             if (busy)
             {
@@ -664,6 +796,11 @@ namespace PzreWorkshopBridge
             {
                 status.Text = error.Message;
                 details.Text = error.Message;
+                if (launching)
+                {
+                    lastLaunch = CurrentReport(ReportRoot());
+                    lastLaunch.Record("Launch failed - " + error.Message);
+                }
             }
             finally
             {
@@ -680,7 +817,9 @@ namespace PzreWorkshopBridge
             restore.Enabled = !value;
             sort.Enabled = !value && selectionOrder.Length > 0;
             browse.Enabled = !value;
+            copyLogs.Enabled = !value;
             includeLocal.Enabled = !value;
+            replaceNativeUi.Enabled = !value;
             version.Enabled = !value;
             fork.ReadOnly = value;
             grid.Enabled = !value;

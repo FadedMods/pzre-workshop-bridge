@@ -1,8 +1,8 @@
 # PZ: RE Workshop Bridge
 
-[Download 0.35.8.0 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.8.0/PZRE-Workshop-Bridge-0.35.8.0.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.8.0) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
+[Download 0.35.8.1 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.8.1/PZRE-Workshop-Bridge-0.35.8.1.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.8.1) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
 
-This **preview** runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. Version **0.35.8.0** adds PZ: RE `1b6561cfb` and focuses on Armor Pk 2.0. Install the mod separately and select **ArmorPk2** by itself for the tested setup. Java support remains experimental.
+This **preview** runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. Version **0.35.8.1** adds [**Copy logs**](#diagnostics) to the launcher. You can share a compatibility report even if the game exits before mod startup finishes. Java support remains experimental.
 
 The launcher creates a separate `pz-workshop.exe`, leaves `pz.exe` intact and prepares mod assets in a separate cache. It reads game files from your own installation. This project is unaffiliated with The Indie Stone and the PZ: RE authors.
 
@@ -10,9 +10,9 @@ The launcher creates a separate `pz-workshop.exe`, leaves `pz.exe` intact and pr
 
 1. Use Windows 10 or 11 x64 with .NET Framework 4.8 and a Steam installation of Project Zomboid Build 42. This preview targets PZ: RE `1b6561cfb`. The launcher checks the fork executable before starting.
 2. Close the game and launcher. **Back up your saves**, including the matching `.workshop` files and the `workshop-bridge` folder. Try a fresh solo world first. Keep the same mod selection when reopening it.
-3. Extract [PZRE-Workshop-Bridge-0.35.8.0.zip](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.8.0/PZRE-Workshop-Bridge-0.35.8.0.zip) and run `PZRE-Workshop-Bridge.exe`. To update, replace the previous launcher with the extracted executable. The source archives on GitHub are for developers.
+3. Extract [PZRE-Workshop-Bridge-0.35.8.1.zip](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.8.1/PZRE-Workshop-Bridge-0.35.8.1.zip) and run `PZRE-Workshop-Bridge.exe`. To update, replace the previous launcher with the extracted executable. The source archives on GitHub are for developers.
 4. Select the fork folder containing `pz.exe`. Choose Workshop subscriptions and local mods. Review the order and dependencies below. **Load mods** saves and prepares the selection, **Launch** also starts the game, and **Restore** clears the selection. The first bake can take several minutes.
-5. For Armor Pk 2.0 select **Replace fork UI** and try a fresh solo save.
+5. For the Armor Pk 2.0 setup tested in 0.35.8.0, install the mod separately, select **ArmorPk2** alone with **Replace fork UI** and try a fresh solo save.
 
 The older profiles for `a56fb6516`, `d4f04ee7b`, `8e26fe268`, `f95f254a1`, `5ac21e1a8`, `deb8f98f7`, `ef4deb575`, `de755460d` and `3813ee58b` remain available. They were not retested for this preview. New fork builds may require an updated bridge.
 
@@ -89,9 +89,11 @@ The bridge runs an adapted Lua 5.4 runtime and uses Faded Java Loader for Java p
 
 ## Diagnostics
 
-Check `workshop-bridge\runtime\loaded.tsv` in the fork folder for `fail` and `api-fallback` entries. A Java plugin can initialize even if the fork never calls the Java class it patches.
+1. Start the game from the bridge. Keep the launcher open while you reproduce the problem.
+2. Click **Copy logs** in the upper right. This copies a plain-text report and opens a preview. It includes the launch settings, mod order, Workshop IDs, dependencies and relevant errors. If the game closed early, look for the exit code. If the clipboard is busy, copy the selected text manually.
+3. Check the preview for personal details. The bridge filters common paths and credentials, but mods can write their own messages. **Report on GitHub** opens a [blank public issue](https://github.com/FadedMods/pzre-workshop-bridge/issues/new). Paste with **Ctrl+V**, edit as needed and describe what happened, how to reproduce it and whether you started a new world or loaded a save. Nothing is uploaded automatically.
 
-For a bug report, include the fork build, stock version, mod IDs, dependencies, whether it was a new world or a reload, and the steps that reproduce the issue. Share the relevant error lines with personal paths removed. Keep full traces private.
+**Open log folder** opens `workshop-bridge\runtime` inside the selected PZ: RE folder. `last-launch.txt` records the latest launch attempt. `loaded.tsv` is a tab-separated text file with one runtime event per line. Look for `fail` and `api-fallback` entries. Java diagnostics are in `legacy\FadedJavaLoader\logs\legacy-java.log`. A Java plugin can initialize even if the fork never calls the Java class it patches. Keep raw logs, profiles and crash dumps private.
 
 Set these environment variables before launching to measure performance.
 
@@ -116,7 +118,7 @@ The build requires the following tools and local files.
 
 The build finds `projectzomboid.jar` in your Steam libraries, or takes `-StockGameJar`. For command-line options, run the launcher with `--help`.
 
-Run `.\tests\launcher_order.ps1` to check dependency selection and sorting. Run `python tests/lua_coverage.py` to check the trace importer and performance reports. Use the Lua boot and world runners only on disposable copies with prepared test profiles. Run one game process at a time.
+Run `.\tests\launcher_order.ps1` to check dependency selection, sorting and compatibility reports. Run `python tests/lua_coverage.py` to check the trace importer and performance reports. Use the Lua boot and world runners only on disposable copies with prepared test profiles. Run one game process at a time.
 
 ## Third-party software
 

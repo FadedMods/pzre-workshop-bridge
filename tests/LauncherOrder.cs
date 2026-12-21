@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace PzreWorkshopBridge
@@ -32,9 +33,109 @@ namespace PzreWorkshopBridge
             File.WriteAllText(Path.Combine(path, "mod.info"), "name=" + id + "\nid=" + id + "\n" + fields);
         }
 
+        static string Report(BridgeWindow window)
+        {
+            var method = typeof(BridgeWindow).GetMethod("BuildReport", BindingFlags.NonPublic | BindingFlags.Instance);
+            return ((Task<string>)method.Invoke(window, null)).GetAwaiter().GetResult();
+        }
+
+        static void CheckReports(BridgeWindow window, string root)
+        {
+            string runtime = Path.Combine(root, "workshop-bridge", "runtime");
+            Directory.CreateDirectory(runtime);
+            string layout = Path.Combine(runtime, "layout.txt");
+            File.WriteAllText(layout, "1b6561cfb\r\n");
+            string loaded = Path.Combine(runtime, "loaded.tsv");
+            File.WriteAllText(loaded, "session\t0\tok\tstarted\nlua\tPreviousGame\tfail\tWrong failure\ndone\tready\tok\tok\n");
+            var java = Path.Combine(runtime, "legacy", "FadedJavaLoader", "logs", "legacy-java.log");
+            Directory.CreateDirectory(Path.GetDirectoryName(java));
+            File.WriteAllText(java, "[ERROR] PreviousGame\n");
+            File.SetLastWriteTimeUtc(java, DateTime.UtcNow.AddMinutes(-5));
+            Field<TextBox>(window, "fork").Text = root;
+            Field<CheckBox>(window, "replaceNativeUi").Checked = true;
+            var status = Field<Label>(window, "status");
+            var info = new ProcessStartInfo(Application.ExecutablePath, "--exit-early") {
+                WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true
+            };
+            var game = Process.Start(info);
+            int pid = game.Id;
+            Invoke(window, "WatchReport", root, game);
+            var timer = Stopwatch.StartNew();
+            while (Field<Process>(window, "reportProcess") != null && timer.ElapsedMilliseconds < 5000)
+            {
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(10);
+            }
+            Check(status.Text.Contains("Exit code 1"), "Early exit disappeared from the status bar");
+            File.WriteAllText(layout, "a56fb6516\r\n");
+            string crashes = Directory.CreateDirectory(Path.Combine(root, "logs")).FullName;
+            File.WriteAllText(Path.Combine(crashes, "crash_2026-01-01_" + pid + ".txt"),
+                "player at square 1 2 3\nexception 0xC0000005 access violation\n\t#0 pz-workshop.exe+0x1234\n");
+            File.WriteAllText(Path.Combine(crashes, "crash_2026-01-01_" + pid + ".dmp"), "exception private dump");
+            Invoke(window, "UpdateChecks", (object)new string[0]);
+            string text = Report(window);
+            Check(text.Contains("Exit code 1") && text.Contains("1b6561cfb") && text.Contains("42.23.0") &&
+                text.Contains("Addon") && text.Contains("Library") && text.IndexOf("Library") < text.IndexOf("Middle") &&
+                text.Contains("Startup probe failed") && !text.Contains("PreviousGame"), "Wrong launch context: " + text);
+            Check(text.Contains("0xC0000005") && text.Contains("+0x1234") && !text.Contains("player at") &&
+                !text.Contains("private dump"), "Crash files must only contribute the exception and stack");
+            Check(!text.Contains("PrivateName") && !text.Contains("secret-value"), "Sensitive stderr");
+            using (var reopened = new BridgeWindow())
+            {
+                Field<TextBox>(reopened, "fork").Text = root;
+                Check(Report(reopened).Contains("Exit code 1"), "Lost the last exit on reopening");
+            }
+            string header = "session\t" + pid + "\tok\tstarted\n";
+            string failure = "lua\tOnInit (C:\\Users\\O'PrivateName\\Downloads\\mods\\Addon\\42\\media\\lua\\Bad.lua)" +
+                "\tfail\t...PrivateName\\Zomboid\\mods\\Addon\\42\\media\\lua\\Bad.lua:13: missing function\n";
+            File.WriteAllText(loaded, header + failure + "java-skip\tLegacyJar\tok\tMissing loader\n");
+            File.SetLastWriteTimeUtc(loaded, DateTime.UtcNow.AddDays(-2));
+            Check(!Report(window).Contains("Bad.lua"), "A reused PID pulled in an old log");
+            File.SetLastWriteTimeUtc(loaded, DateTime.UtcNow);
+            text = Report(window);
+            Check(text.Contains("Addon/Bad.lua") && text.Contains("Bad.lua:13") && text.Contains("LegacyJar") && !text.Contains("PrivateName") &&
+                !text.Contains("Downloads"), "Partial startup details or path redaction");
+            File.AppendAllText(loaded, "done\tready\tok\tok\n" + string.Concat(Enumerable.Repeat(failure, 5000)) +
+                "runtime\tLua host\tfail\tAfter startup\n");
+            File.WriteAllText(java, "[INFO] private chat\n[ERROR] MissingClass at file:/C:/Users/PrivateName/plugin.jar\n" +
+                "[WARN] user@example.com via 192.168.1.5:9020 access_token=secret-value\n" +
+                string.Concat(Enumerable.Repeat("[WARN] noisy\n", 8)));
+            using (File.Open(loaded, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+                text = Report(window);
+            Check(text.Contains("After startup") && text.Contains("MissingClass") && !text.Contains("private chat") &&
+                !text.Contains("PrivateName") && !text.Contains("192.168") && !text.Contains("secret-value") &&
+                !text.Contains("user@example") && text.Length < 32000, "Wrong or unbounded runtime log");
+            using (File.Open(loaded, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                Check(Report(window).Contains("Exit code 1"), "Locked report hid launcher diagnostics");
+            File.WriteAllText(loaded, header + failure + "done\tready\tok\tok\n" + new string('x', 5 * 1024 * 1024) +
+                "\nruntime\tLastEntry\tfail\tRecent failure\n");
+            text = Report(window);
+            Check(text.Contains("LastEntry") && text.Contains("Bad.lua:13") && text.Contains("truncated"),
+                "Missing the first or last rows of a large session");
+            File.WriteAllText(loaded, "session\t999999\tok\tstarted\n");
+            Check(!Report(window).Contains("MissingClass"), "Java errors leaked from another session");
+            Field<TextBox>(window, "fork").Text = Path.Combine(root, "DifferentFork");
+            Check(!Report(window).Contains("Addon"), "Launch leaked between fork folders");
+            Field<TextBox>(window, "fork").Text = "\"C:\\Users\\PrivateName\\missing folder\"";
+            var prepare = typeof(BridgeWindow).GetMethod("PrepareSelection", BindingFlags.NonPublic | BindingFlags.Instance);
+            var task = (Task)prepare.Invoke(window, new object[] { true });
+            while (!task.IsCompleted) Application.DoEvents();
+            task.GetAwaiter().GetResult();
+            text = Report(window);
+            Check(text.Contains("Launch failed") && !text.Contains("PrivateName") && !text.Contains("Exit code 1"),
+                "Missing launcher error before the game started");
+            Console.WriteLine("Passed launch diagnostics, stale reports, partial startup, redaction and log limits.");
+        }
+
         [STAThread]
         public static void Main(string[] args)
         {
+            if (args[0] == "--exit-early")
+            {
+                Console.Error.WriteLine(@"Startup probe failed at C:\Users\PrivateName\Game Data\pz.exe token=secret-value");
+                Environment.ExitCode = 1;
+                return;
+            }
             string path = args[0];
             Directory.CreateDirectory(path);
             Add(path, "Library", "");
@@ -83,6 +184,7 @@ namespace PzreWorkshopBridge
                 Check((bool)rows["Library"].Cells[0].Value && !(bool)rows["Middle"].Cells[0].Value, "shared library");
                 Invoke(window, "Fill", catalog, new[] {"Addon", "Missing"}, path, false);
                 Check(order() == "Library,Middle,Addon", "old selection");
+                CheckReports(window, path);
             }
             var conflicts = new List<string>();
             var hard = ModOrder.Sort(catalog, new[] { "Conflict" }, conflicts);
