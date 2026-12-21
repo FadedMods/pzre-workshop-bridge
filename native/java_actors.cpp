@@ -24,8 +24,6 @@ constexpr size_t ef4Endurance = 0xa6b4;
 constexpr size_t deb8Endurance = 0xa6ac;
 constexpr size_t f95Endurance = 0xa6b4;
 constexpr size_t nativePlayerId = 0;
-constexpr size_t nativePlayerCheats = 0x16a8;
-constexpr uint16_t nativeGhost = 1u << 1;
 constexpr uintptr_t fiveAcZombieSensesRva = 0x33da40;
 constexpr uintptr_t fiveAcWorldNoiseRva = 0x8ece0;
 constexpr uintptr_t ef4WorldNoiseRva = 0x1ee5b0;
@@ -357,8 +355,7 @@ void publishJavaPlayer(const unsigned char* image, const PlayerState& player) no
         publishJavaBodyDamage(image, revision);
         const auto timeOfDay = player.clock ? player.clock->timeOfDay : std::numeric_limits<float>::quiet_NaN();
         const auto worldAgeHours = player.clock ? player.clock->hours : std::numeric_limits<double>::quiet_NaN();
-        const bool isGhost = (fiveAcLayout() || eightELayout()) ? (read<uint16_t>(local + nativePlayerCheats) & nativeGhost) != 0 :
-            ef4Layout() && read<uint8_t>(local + nativePlayerCheats) != 0;
+        const bool isGhost = nativePlayerGhost(local);
         jstring name = nullptr;
         try {
             if (fiveAcLayout()) name = javaString(env, localPlayerName(image));

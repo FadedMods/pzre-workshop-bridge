@@ -39,7 +39,8 @@ namespace PzreWorkshopBridge
             RegexOptions.CultureInvariant);
         // One allowlist drives script selection and token parsing for stock and mod items.
         private static readonly HashSet<string> ItemMetadata = new HashSet<string>((
-            "BodyLocation CanBeEquipped BiteDefense ScratchDefense BulletDefense WeightReduction " +
+            "Map PoisonPower PoisonDetectionLevel HerbalistType " +
+            "BodyLocation CanBeEquipped BiteDefense ScratchDefense BulletDefense WeightReduction MaxCapacity " +
             "DoubleClickRecipe Tooltip CanBandage CanBeActivated AmmoType MaxAmmo AmmoBox MagazineType Ranged PartType MountOn ModelWeaponPart Icon " +
             "AimingPerkCritModifier AimingPerkHitChanceModifier AimingPerkMinAngleModifier AimingPerkRangeModifier " +
             "AimingTime CritDmgMultiplier CriticalChance DoorDamage HitChance JamGunChance MaxDamage " +

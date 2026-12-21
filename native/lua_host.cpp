@@ -163,7 +163,11 @@ class LuaHost {
     };
     struct ResolutionSizes { WindowSize previous; WindowSize current; };
     using Listeners = std::vector<std::shared_ptr<Callback>>;
-    using Events = std::map<std::string, Listeners, std::less<>>;
+    using Events = std::map<std::string, std::shared_ptr<Listeners>, std::less<>>;
+    struct ListenerUndo {
+        size_t originalSize;
+        std::shared_ptr<Listeners> beforeRemoval;
+    };
     struct SimulationSystem {
         std::string id;
         lua_Integer period;
@@ -183,8 +187,10 @@ public:
             throw std::runtime_error("Cannot create Lua state");
         replaceNativeUi = config.replaceNativeUi;
         userLuaRoot = config.userLuaRoot;
-        for (const auto& source : plan)
+        for (const auto& source : plan) {
             sources.emplace(source.module, &source);
+            indexModule(source.module, true);
+        }
 
         lua_State* l = state.get();
         *static_cast<LuaHost**>(lua_getextraspace(l)) = this;
@@ -485,10 +491,83 @@ end
         method(l, "getMaxWeight", playerCarryLimit);
         method(l, "getSquare", playerSquare);
         method(l, "getCurrentSquare", playerSquare);
+        method(l, "getBuilding", [](lua_State* current) {
+            playerSquare(current);
+            if (lua_isnil(current, -1)) return 1;
+            lua_getfield(current, -1, "getBuilding");
+            if (!lua_isfunction(current, -1)) {
+                lua_pushnil(current);
+                return 1;
+            }
+            lua_pushvalue(current, -2);
+            lua_call(current, 1, 1);
+            return 1;
+        });
+        // Stock IsoPlayer.isGhostMode delegates to isInvisible.
+        if (ef4Layout() || fiveAcLayout() || eightELayout())
+            for (const auto* name : {"isGhostMode", "isInvisible"})
+                method(l, name, [](lua_State* current) {
+                    lua_pushboolean(current, checkedPlayer(current).ghost);
+                    return 1;
+                });
+        method(l, "isInvPageDirty", [](lua_State* current) {
+            checkedPlayer(current);
+            const auto& owner = host(current);
+            lua_pushboolean(current, !owner.cleanInventory ||
+                *owner.cleanInventory != owner.inventory.playerInventoryStamp());
+            return 1;
+        });
+        method(l, "setInvPageDirty", [](lua_State* current) {
+            checkedPlayer(current);
+            auto& owner = host(current);
+            if (lua_toboolean(current, 2)) owner.cleanInventory.reset();
+            else owner.cleanInventory = owner.inventory.playerInventoryStamp();
+            return 0;
+        });
+        // The stock furniture flag is independent of ground sitting and vehicle seats.
+        method(l, "isSittingOnFurniture", [](lua_State* current) {
+            checkedPlayer(current);
+            lua_pushboolean(current, host(current).sittingOnFurniture);
+            return 1;
+        });
+        method(l, "setSittingOnFurniture", [](lua_State* current) {
+            checkedPlayer(current);
+            host(current).sittingOnFurniture = lua_toboolean(current, 2) != 0;
+            return 0;
+        });
+        method(l, "isOnKillDone", [](lua_State* current) {
+            checkedPlayer(current);
+            lua_pushboolean(current, host(current).playerKillDone);
+            return 1;
+        });
+        method(l, "setOnKillDone", [](lua_State* current) {
+            checkedPlayer(current);
+            host(current).playerKillDone = lua_toboolean(current, 2) != 0;
+            return 0;
+        });
         method(l, "getCell", playerCell);
         method(l, "getCurrentState", playerAnimationState);
         method(l, "getCharacterActions", playerActions);
         method(l, "getModData", playerModData);
+        method(l, "hasModData", [](lua_State* current) {
+            checkedPlayer(current);
+            peekObjectModData(current, localPlayerModData);
+            lua_pushboolean(current, modDataTableHasEntries(current, -1));
+            return 1;
+        });
+        // This handle represents the local human player, never a survivor or animal.
+        for (const auto* name : {"isAnimal", "isNpc", "isZombie", "isReanimatedForGrappleOnly"})
+            method(l, name, [](lua_State* current) {
+                checkedPlayer(current);
+                lua_pushboolean(current, 0);
+                return 1;
+            });
+        if (networkRole() == NetworkRole::Standalone)
+            method(l, "getAccessLevel", [](lua_State* current) {
+                checkedPlayer(current);
+                lua_pushliteral(current, "None");
+                return 1;
+            });
         method(l, "getJoypadBind", playerJoypadBind);
         method(l, "isUnwanted", playerUnwanted<false>);
         method(l, "setUnwanted", playerUnwanted<true>);
@@ -603,6 +682,12 @@ end
                 return 1;
             });
             method(l, "getBodyDamage", playerBodyDamage);
+            method(l, "getHealth", [](lua_State* current) {
+                const auto& self = checkedPlayer(current);
+                if (self.dead) lua_pushnumber(current, 0);
+                else host(current).bodyDamage.pushPlayerHealth(current);
+                return 1;
+            });
             method(l, "getMoodles", playerMoodles);
             method(l, "getStats", playerStats);
         }
@@ -1057,6 +1142,80 @@ end
         lua_setfield(l, -2, "__metatable");
         lua_pop(l, 1);
 
+        // The launch profile is immutable. Mod selector edits live in separate Lua lists.
+        const int profilesLoaded = luaL_loadstring(l, R"lua(
+local revision = ...
+local loaded = getActivatedMods()
+local profiles, order = {}, {}
+local methods = {}
+-- getMods() exposes a mutable ArrayList. Its content revision also changes
+-- on set(), where the list length and iterator revision remain unchanged.
+local index = setmetatable({}, {__mode="k"})
+local function selection(mods)
+    local current = revision(mods)
+    local cached = index[mods]
+    if cached and cached.revision == current then return cached end
+    local count = mods:size()
+    local reset = count ~= loaded:size()
+    local ids = {}
+    for i=0,count-1 do
+        local id = mods:get(i)
+        if type(id) == "string" then ids[id] = true end
+        if not reset and id ~= loaded:get(i) then reset = true end
+    end
+    cached = {revision=current, ids=ids, reset=reset}
+    index[mods] = cached
+    return cached
+end
+local function copy(target, source)
+    if target == source then return end
+    target:clear()
+    for i=0,source:size()-1 do target:add(source:get(i)) end
+end
+function methods:getMods() return self.mods end
+function methods:getMapOrder() return self.maps end
+function methods:isModActive(id)
+    if type(id) ~= "string" then return self.mods:contains(id) end
+    return selection(self.mods).ids[id] == true
+end
+function methods:setModActive(id, enabled)
+    if not enabled then self.mods:remove(id)
+    elseif not self.mods:contains(id) then self.mods:add(id) end
+end
+function methods:removeMod(id) self.mods:remove(id) end
+function methods:removeMapOrder(id) self.maps:remove(id) end
+function methods:clear() self.mods:clear() self.maps:clear() end
+function methods:copyFrom(other)
+    copy(self.mods, other:getMods())
+    copy(self.maps, other:getMapOrder())
+end
+ActiveMods = {}
+function ActiveMods.getById(id)
+    local key = string.lower(id)
+    if not profiles[key] then
+        local profile = setmetatable({mods=ArrayList.new(), maps=ArrayList.new()}, {__index=methods})
+        if key == "default" or key == "currentgame" then copy(profile.mods, loaded) end
+        profiles[key] = profile
+        order[#order+1] = profile
+    end
+    return profiles[key]
+end
+function ActiveMods.getByIndex(index) return order[index+1] end
+function ActiveMods.requiresResetLua(profile)
+    return selection(profile:getMods()).reset
+end
+ActiveMods.getById("default")
+)lua");
+        if (profilesLoaded == LUA_OK)
+            lua_pushcfunction(l, [](lua_State* current) {
+                lua_pushinteger(current, static_cast<lua_Integer>(arrayListContentRevision(current, 1)));
+                return 1;
+            });
+        if (profilesLoaded != LUA_OK || lua_pcall(l, 1, 0, 0) != LUA_OK) {
+            log("Cannot initialize active mod profiles", lua_tostring(l, -1));
+            lua_pop(l, 1);
+        }
+
         if (loot)
             loot->expose(l);
         lua_newtable(l);
@@ -1176,7 +1335,7 @@ end
         grid.retireZombies(state.get());
         retireJavaLuaWorld(state.get());
         detachPublishedLuaState(state.get());
-        previousCallbacks.reset();
+        previousCallbacks.clear();
         events.clear();
         state.reset();
         items.discard();
@@ -1195,6 +1354,8 @@ end
             // Stock's own helpers (round, strsplit, isTable, math.clamp, math.rangesOverlap ...).
             loadStockAtStartup("env");
             loadStockAtStartup("luautils");
+            loadStockAtStartup("Definitions/HairOutfitDefinitions");
+            loadStockAtStartup("VehicleZoneDefinition");
             if (f95Layout()) {
                 loadStockAtStartup("Logs/ISLogSystem", true);
                 loadStockAtStartup("TimedActions/ISTransferAction", true);
@@ -1217,6 +1378,7 @@ end
             loadStockAtStartup("FeedingTrough/Definitions/FeedingTroughDefinitions");
             activePhase = LuaPhase::Client;
             loadStockAtStartup("PZAPI/ModOptions");
+            loadStockAtStartup("TimedActions/ISContextualActions");
             if (eightELayout()) {
                 loadStockAtStartup("ISUI/ISPanel");
                 loadStockAtStartup("ISUI/Animal/ISAnimalContextMenu");
@@ -1230,7 +1392,7 @@ end
                     "PZAPI/ui/atoms/AtomExtensions", "PZAPI/ui/atoms/Meta", "PZAPI/ui/atoms/Node",
                     "PZAPI/ui/atoms/Text", "PZAPI/ui/atoms/TextEntry", "PZAPI/ui/atoms/Texture",
                     "PZAPI/ui/molecules/Panel", "PZAPI/ui/molecules/ImageButton", "PZAPI/ui/molecules/TextButton",
-                    "PZAPI/ui/organisms/Window"
+                    "PZAPI/ui/molecules/ScrollBarVertical", "PZAPI/ui/organisms/Window"
                 };
                 for (const auto name : uiModules)
                     loadStockAtStartup(name);
@@ -1245,6 +1407,7 @@ end
             if (eightELayout())
                 loadStockAtStartup("BuildingObjects/ISMoveableCursor");
             loadStockAtStartup("XpSystem/XpSystem_text");
+            loadStockAtStartup("XpSystem/XPSystem_SkillBook");
             activePhase = LuaPhase::Registry;
         }
         if (LuaAnimals::supported() || (eightELayout() && !plan.empty())) {
@@ -1266,6 +1429,7 @@ end
         }
         if (loot) {
             activePhase = LuaPhase::Server;
+            loadStockAtStartup("Items/Distribution_BagsAndContainers");
             if (eightELayout()) {
                 loadStockAtStartup("Items/WorldFiller");
                 for (const auto* module : {"Items/ApplianceOverlays", "Items/CounterOverlays",
@@ -1335,6 +1499,9 @@ end
         captureHotbar();
         if (worldReload && loot)
             loot->finishLuaRegistration(l, items);
+        // The loaded mod graph is long-lived. Collect short-lived UI tables
+        // separately instead of repeatedly traversing every loaded script.
+        lua_gc(l, LUA_GCGEN, 4, 100);
     }
 
     bool needsWorldReload(bool playerReady, bool playing, UiScene scene) const noexcept
@@ -1378,7 +1545,7 @@ end
             // The fork also emits OnPostSave for in-game saves. The stock UI lifetime follows the world.
             if (lua_pcall(l, 1, 0, 0) != LUA_OK)
                 log("Stock player UI save callback", lua_tostring(l, -1));
-            previousCallbacks.reset();
+            previousCallbacks.clear();
         }
         lua_settop(l, top);
     }
@@ -1470,6 +1637,9 @@ end
         if (entered) {
             mainMenuEntered = false;
             ++playerGeneration;
+            cleanInventory.reset();
+            sittingOnFurniture = false;
+            playerKillDone = player->dead;
             scriptVariables.clear();
             speech = {};
             worldTicks = 0;
@@ -1557,6 +1727,7 @@ end
         if (luaActionCount && player->dead)
             advanceTimedActions(0.f, true);
         if (previous && !previous->dead && player->dead) {
+            playerKillDone = true;
             dispatch(PlayerDeath);
             fire("OnCharacterDeath", pushPlayerOnly);
         }
@@ -1642,7 +1813,7 @@ end
     bool hasZombieUpdateListeners() const
     {
         const auto found = events.find(eventNames[ZombieUpdate]);
-        return found != events.end() && !found->second.empty();
+        return found != events.end() && !found->second->empty();
     }
 
     bool testDryingRecipe(const DryingCraftTest& selected, const unsigned char* image, void* context)
@@ -2027,6 +2198,7 @@ end
         std::vector<ModelPreview> previews;
         if (lua_istable(l, -1)) {
             const int count = std::min(2000, static_cast<int>(lua_rawlen(l, -1)));
+            draws.reserve(static_cast<size_t>(count));
             for (int index = 1; index <= count; ++index) {
                 lua_rawgeti(l, -1, index);
                 if (lua_istable(l, -1)) {
@@ -2035,39 +2207,42 @@ end
                     if (const char* kind = lua_tostring(l, -1))
                         command.kind = kind;
                     lua_pop(l, 1);
-                    lua_getfield(l, -1, "text");
-                    if (const char* text = lua_tostring(l, -1))
-                    {
-                        if (command.kind == "text") command.text = offlineText(text);
-                        if (command.text.empty()) command.text = text;
+                    if (command.kind == "text") {
+                        lua_getfield(l, -1, "text");
+                        if (const char* text = lua_tostring(l, -1))
+                        {
+                            command.text = offlineText(text);
+                            if (command.text.empty()) command.text = text;
+                        }
+                        lua_pop(l, 1);
+                        lua_getfield(l, -1, "align");
+                        if (const char* align = lua_tostring(l, -1))
+                            command.align = align;
+                        lua_pop(l, 1);
+                    } else if (command.kind == "tex" || command.kind == "nine-patch") {
+                        lua_getfield(l, -1, "path");
+                        if (const char* path = lua_tostring(l, -1)) {
+                            const int chars = MultiByteToWideChar(CP_UTF8, 0, path, -1, nullptr, 0);
+                            command.path.assign(chars > 0 ? static_cast<size_t>(chars) : 0, L'\0');
+                            if (chars > 0)
+                                MultiByteToWideChar(CP_UTF8, 0, path, -1, command.path.data(), chars);
+                            if (!command.path.empty() && command.path.back() == L'\0')
+                                command.path.pop_back();
+                        }
+                        lua_pop(l, 1);
+                        lua_getfield(l, -1, "texture");
+                        if (const auto region = uiAtlasRegion(l, -1)) {
+                            command.atlasSource = ModHit{region->x, region->y, region->width, region->height};
+                            command.atlasFile = uiAssets.atlasFile(l, -1).native();
+                        }
+                        lua_pop(l, 1);
+                        lua_getfield(l, -1, "linearSampling");
+                        command.linearSampling = lua_toboolean(l, -1) != 0;
+                        lua_pop(l, 1);
+                        lua_getfield(l, -1, "tiled");
+                        command.tiled = lua_toboolean(l, -1) != 0;
+                        lua_pop(l, 1);
                     }
-                    lua_pop(l, 1);
-                    lua_getfield(l, -1, "align");
-                    if (const char* align = lua_tostring(l, -1))
-                        command.align = align;
-                    lua_pop(l, 1);
-                    lua_getfield(l, -1, "path");
-                    if (const char* path = lua_tostring(l, -1)) {
-                        const int chars = MultiByteToWideChar(CP_UTF8, 0, path, -1, nullptr, 0);
-                        command.path.assign(chars > 0 ? static_cast<size_t>(chars) : 0, L'\0');
-                        if (chars > 0)
-                            MultiByteToWideChar(CP_UTF8, 0, path, -1, command.path.data(), chars);
-                        if (!command.path.empty() && command.path.back() == L'\0')
-                            command.path.pop_back();
-                    }
-                    lua_pop(l, 1);
-                    lua_getfield(l, -1, "texture");
-                    if (const auto region = uiAtlasRegion(l, -1)) {
-                        command.atlasSource = ModHit{region->x, region->y, region->width, region->height};
-                        command.atlasFile = uiAssets.atlasFile(l, -1).native();
-                    }
-                    lua_pop(l, 1);
-                    lua_getfield(l, -1, "linearSampling");
-                    command.linearSampling = lua_toboolean(l, -1) != 0;
-                    lua_pop(l, 1);
-                    lua_getfield(l, -1, "tiled");
-                    command.tiled = lua_toboolean(l, -1) != 0;
-                    lua_pop(l, 1);
                     command.x = luaPixel(l, lua_gettop(l), "x");
                     command.y = luaPixel(l, lua_gettop(l), "y");
                     command.w = luaPixel(l, lua_gettop(l), "w");
@@ -2701,7 +2876,7 @@ private:
         if (found == events.end())
             return;
         const auto registered = found->second;
-        dispatchTo(event, registered, callbacksRevision, parameter, nullptr);
+        dispatchTo(event, *registered, callbacksRevision, parameter, nullptr);
     }
 
     void dispatchBootstrapWorldInit()
@@ -2721,7 +2896,7 @@ private:
         // Other callbacks still contribute to the startup loot parser.
         const auto worldScript = depths->path.u8string();
         Listeners bootstrap;
-        for (const auto& callback : found->second) {
+        for (const auto& callback : *found->second) {
             if (callback->source == worldScript)
                 deferredWorldInit.push_back(callback);
             else
@@ -2743,7 +2918,7 @@ private:
         if (found == events.end())
             return;
         const auto registered = found->second;
-        dispatchTo(ResolutionChange, registered, callbacksRevision, 0, &change);
+        dispatchTo(ResolutionChange, *registered, callbacksRevision, 0, &change);
     }
 
     static void invokeMapObject(lua_State* l, const char* label)
@@ -2782,18 +2957,18 @@ private:
     bool listening(std::string_view name) const
     {
         const auto found = events.find(name);
-        return found != events.end() && !found->second.empty();
+        return found != events.end() && !found->second->empty();
     }
 
     void fire(std::string_view name, const EventArguments& arguments)
     {
         const auto found = events.find(name);
-        if (found == events.end() || found->second.empty())
+        if (found == events.end() || found->second->empty())
             return;
         const auto registered = found->second;
         const auto revision = callbacksRevision;
         lua_State* l = state.get();
-        for (const auto& callback : registered) {
+        for (const auto& callback : *registered) {
             if (revision != callbacksRevision && !hasCallback(name, callback))
                 continue;
             const LuaCallbackTimingScope timing(name, callback->source);
@@ -3002,7 +3177,7 @@ private:
     void dispatchZombieUpdates(const std::vector<ZombieUpdateBatch>& batches)
     {
         const auto found = events.find(eventNames[ZombieUpdate]);
-        if (found == events.end() || found->second.empty())
+        if (found == events.end() || found->second->empty())
             return;
         auto registered = found->second;
         auto revision = callbacksRevision;
@@ -3010,7 +3185,7 @@ private:
             for (const auto id : batch.ids) {
                 if (revision != callbacksRevision) {
                     const auto listeners = events.find(eventNames[ZombieUpdate]);
-                    if (listeners == events.end() || listeners->second.empty())
+                    if (listeners == events.end() || listeners->second->empty())
                         return;
                     registered = listeners->second;
                     revision = callbacksRevision;
@@ -3018,7 +3193,7 @@ private:
                 if (const auto* zombie = grid.findUpdatedZombie(id, batch.collection)) {
                     // A listener may add/remove actors and invalidate the roster before the next listener.
                     const auto snapshot = *zombie;
-                    dispatchTo(ZombieUpdate, registered, revision, 0, &snapshot);
+                    dispatchTo(ZombieUpdate, *registered, revision, 0, &snapshot);
                 }
             }
         }
@@ -3034,14 +3209,21 @@ private:
                 continue;
             const LuaCallbackTimingScope timing(name, callback->source);
             begin();
-            lua_pushcfunction(l, invoke);
-            lua_rawgeti(l, LUA_REGISTRYINDEX, callback->reference);
-            lua_pushinteger(l, event);
-            if (eventData)
-                lua_pushlightuserdata(l, const_cast<void*>(eventData));
-            else
-                lua_pushinteger(l, parameter);
-            const bool ok = lua_pcall(l, 3, 0, 0) == LUA_OK;
+            // Tick needs only a scalar. Keep the protected call and rollback
+            // boundary but avoid a second Lua call per listener per frame.
+            if (event == Tick) {
+                lua_rawgeti(l, LUA_REGISTRYINDEX, callback->reference);
+                lua_pushinteger(l, worldTicks);
+            } else {
+                lua_pushcfunction(l, invoke);
+                lua_rawgeti(l, LUA_REGISTRYINDEX, callback->reference);
+                lua_pushinteger(l, event);
+                if (eventData)
+                    lua_pushlightuserdata(l, const_cast<void*>(eventData));
+                else
+                    lua_pushinteger(l, parameter);
+            }
+            const bool ok = lua_pcall(l, event == Tick ? 1 : 3, 0, 0) == LUA_OK;
             finish(ok, callback->label.c_str(), event <= InitWorld && !nativeWorldReady,
                 event > Load ? &callback->status : nullptr);
             if (!ok)
@@ -3083,10 +3265,6 @@ private:
                 pushPlayerState(l, parameter & 0xff);
                 pushPlayerState(l, (parameter >> 8) & 0xff);
                 arguments = 3;
-                break;
-            case Tick:
-                lua_pushinteger(l, host(l).worldTicks);
-                arguments = 1;
                 break;
             case ZombieUpdate:
                 host(l).grid.pushZombie(l, *static_cast<const ZombieState*>(eventData));
@@ -5040,30 +5218,44 @@ private:
         lua_createtable(l, static_cast<int>(size), 0);
     }
 
+    // These two read-only catalogs have the lifetime of this Lua state. Keep
+    // the ordered array and a separate membership index for repeated UI queries.
+    template<class Names, class Push>
+    static int catalogList(lua_State* l, const Names& names, Push push)
+    {
+        static char cacheKey;
+        if (lua_rawgetp(l, LUA_REGISTRYINDEX, &cacheKey) == LUA_TUSERDATA)
+            return 1;
+        lua_pop(l, 1);
+        lua_newuserdatauv(l, 0, 2);
+        luaL_setmetatable(l, "pzre.List");
+        lua_createtable(l, static_cast<int>(names.size()), 0);
+        lua_createtable(l, 0, static_cast<int>(names.size()));
+        lua_Integer index = 1;
+        for (const auto& name : names) {
+            push(l, name);
+            lua_pushvalue(l, -1);
+            lua_rawseti(l, -4, index++);
+            lua_pushboolean(l, 1);
+            lua_rawset(l, -3);
+        }
+        lua_setiuservalue(l, -3, 2);
+        lua_setiuservalue(l, -2, 1);
+        lua_pushvalue(l, -1);
+        lua_rawsetp(l, LUA_REGISTRYINDEX, &cacheKey);
+        return 1;
+    }
+
     static int allItems(lua_State* l)
     {
-        const auto& names = host(l).items.names();
-        newList(l, names.size());
-        lua_Integer index = 1;
-        for (const auto name : names) {
-            pushScriptItem(l, name);
-            lua_rawseti(l, -2, index++);
-        }
-        lua_setiuservalue(l, -2, 1);
-        return 1;
+        return catalogList(l, host(l).items.names(), pushScriptItem);
     }
 
     static int activatedMods(lua_State* l)
     {
-        const auto& mods = host(l).activeMods;
-        newList(l, mods.size());
-        lua_Integer index = 1;
-        for (const auto& id : mods) {
+        return catalogList(l, host(l).activeMods, [](lua_State* l, const std::string& id) {
             lua_pushlstring(l, id.data(), id.size());
-            lua_rawseti(l, -2, index++);
-        }
-        lua_setiuservalue(l, -2, 1);
-        return 1;
+        });
     }
 
     static int modDataNames(lua_State* l)
@@ -5124,6 +5316,12 @@ private:
     {
         luaL_checkany(l, 2);
         const auto size = static_cast<lua_Integer>(list(l));
+        if (lua_getiuservalue(l, 1, 2) == LUA_TTABLE) {
+            lua_pushvalue(l, 2);
+            lua_pushboolean(l, lua_rawget(l, -2) != LUA_TNIL);
+            return 1;
+        }
+        lua_pop(l, 1);
         bool found = false;
         for (lua_Integer index = 1; index <= size && !found; ++index) {
             lua_rawgeti(l, -1, index);
@@ -5465,8 +5663,7 @@ private:
             const auto event = bridge.events.find(lua_tostring(l, lua_upvalueindex(1)));
             if (event == bridge.events.end())
                 return luaL_error(l, "Lua event is no longer registered");
-            bridge.snapshotCallbacks();
-            event->second.push_back(std::make_shared<Callback>(bridge, l, event->first));
+            bridge.editCallbacks(*event, false).push_back(std::make_shared<Callback>(bridge, l, event->first));
             return 0;
         }
         catch (const std::exception&) { }
@@ -5480,7 +5677,7 @@ private:
         const auto event = bridge.events.find(lua_tostring(l, lua_upvalueindex(1)));
         if (event == bridge.events.end())
             return 0;
-        auto& callbacks = event->second;
+        const auto& callbacks = *event->second;
         const auto match = std::find_if(callbacks.begin(), callbacks.end(), [l](const auto& callback) {
             lua_rawgeti(l, LUA_REGISTRYINDEX, callback->reference);
             const bool equal = lua_rawequal(l, 1, -1);
@@ -5488,15 +5685,22 @@ private:
             return equal;
         });
         if (match != callbacks.end()) {
-            bridge.snapshotCallbacks();
-            callbacks.erase(match);
+            const auto index = match - callbacks.begin();
+            auto& edited = bridge.editCallbacks(*event, true);
+            edited.erase(edited.begin() + index);
         }
         return 0;
     }
 
-    void createEvent(lua_State* l, const char* name)
+    void createEvent(lua_State* l, const char* name, bool scriptCreated = false)
     {
-        const auto inserted = events.try_emplace(name).second;
+        const auto [position, inserted] = events.try_emplace(name);
+        if (inserted) {
+            position->second = std::make_shared<Listeners>();
+            // LuaEventManager.AddEvent and Events[name] both create events.
+            if (scriptCreated)
+                previousCallbacks.try_emplace(position->first, std::nullopt);
+        }
         lua_rawgeti(l, LUA_REGISTRYINDEX, eventsRef);
         if (inserted) {
             lua_newtable(l);
@@ -5524,9 +5728,7 @@ private:
         if (bridge.closing)
             return 0;
         try {
-            if (bridge.events.find(name) == bridge.events.end())
-                bridge.snapshotCallbacks();
-            bridge.createEvent(l, name);
+            bridge.createEvent(l, name, true);
             return 1;
         }
         catch (const std::exception&) { }
@@ -5537,7 +5739,7 @@ private:
     {
         const auto event = events.find(name);
         return event != events.end() &&
-            std::find(event->second.begin(), event->second.end(), callback) != event->second.end();
+            std::find(event->second->begin(), event->second->end(), callback) != event->second->end();
     }
 
     static void ensureMainScreenInstance(lua_State* l)
@@ -5586,7 +5788,7 @@ private:
             }
             const auto registered = event->second;
             const auto revision = bridge.callbacksRevision;
-            for (const auto& callback : registered) {
+            for (const auto& callback : *registered) {
                 if (revision != bridge.callbacksRevision && !bridge.hasCallback(name, callback))
                     continue;
                 lua_rawgeti(l, LUA_REGISTRYINDEX, callback->reference);
@@ -6026,11 +6228,8 @@ local function recordDraw(key, ...)
     if tiled and not path then return end
     local red, green, blue, alpha = 1, 1, 1, n(p)
     if key ~= "DrawTextureScaled" then red, green, blue, alpha = n(p), n(q), n(s), n(t) end
-    local command = { x = n(x) + originX, y = n(y) + originY, w = n(w), h = n(h), r = red, g = green, b = blue, a = alpha }
-    command.k = path and "tex" or "rect"
-    command.path = path
-    command.texture = path and texture
-    command.tiled = tiled
+    local command = { k = path and "tex" or "rect", path = path, texture = path and texture, tiled = tiled,
+      x = n(x) + originX, y = n(y) + originY, w = n(w), h = n(h), r = red, g = green, b = blue, a = alpha }
     command.linearSampling = path and not tiled and textureUsesLinearSampling(texture, command.w, command.h)
     add(command)
     return
@@ -6044,16 +6243,15 @@ local function recordDraw(key, ...)
     if key == "DrawTextCentre" then align = "centre"
     elseif key == "DrawTextRight" then align = "right" end
     x, y = n(x) + originX, n(y) + originY
-    local function line(text, top)
-      add({ k = "text", text = text, x = x, y = top, r = red, g = green, b = blue, a = alpha, align = align })
-    end
     if not str:find("\n", 1, true) then
-      line(str, y)
+      add({ k = "text", text = str, x = x, y = y, r = red, g = green, b = blue, a = alpha, align = align })
       return
     end
     local height = getTextManager():getFontHeight(font or UIFont.Small)
     for text in (str .. "\n"):gmatch("(.-)\r?\n") do
-      if text ~= "" then line(text, y) end
+      if text ~= "" then
+        add({ k = "text", text = text, x = x, y = y, r = red, g = green, b = blue, a = alpha, align = align })
+      end
       if #list >= 2000 then break end
       y = y + height
     end
@@ -6520,31 +6718,49 @@ end
             auto& bridge = host(l);
             std::string module(name, length);
             std::replace(module.begin(), module.end(), '\\', '/');
-            if (module.size() >= 4 && module.compare(module.size() - 4, 4, ".lua") == 0)
+            if (module.size() >= 4 && moduleKey(module.substr(module.size() - 4)) == ".lua")
                 module.resize(module.size() - 4);
-            if (bridge.loot) {
-                if (const auto table = stockLootModule(module)) {
+            const bool safe = !module.empty() && module.front() != '/' && module.back() != '/' &&
+                module.find('\0') == module.npos && module.find(':') == module.npos &&
+                module.find("..") == module.npos && module.front() != '.' && module.back() != '.';
+            const LuaSource* source = safe ? bridge.moduleSource(module) : nullptr;
+            if (!source && safe && module.find('/') == module.npos && module.find('.') != module.npos) {
+                std::replace(module.begin(), module.end(), '.', '/');
+                source = bridge.moduleSource(module);
+            }
+            const auto key = moduleKey(module);
+            if (!source && safe) {
+                for (const auto& [prefix, phase] : {std::pair{"shared/", LuaPhase::Shared},
+                        std::pair{"client/", LuaPhase::Client}, std::pair{"server/", LuaPhase::Server}}) {
+                    if (key.rfind(prefix, 0) != 0)
+                        continue;
+                    const auto* candidate = bridge.moduleSource(module.substr(std::strlen(prefix)));
+                    if (candidate && candidate->phase == phase)
+                        source = candidate;
+                    break;
+                }
+            }
+            if (!source && safe && key.rfind("timedaction/", 0) == 0)
+                source = bridge.moduleSource("TimedActions/" + module.substr(12));
+            if (!source && key == "isui/isvehiclemenu")
+                source = bridge.moduleSource("Vehicles/ISUI/ISVehicleMenu");
+            if (!source && key == "timedactions/iswalktotimedaction")
+                source = bridge.moduleSource("TimedActions/WalkToTimedAction");
+            if (!source && safe) {
+                // Some packages require "Name" or "TimedActions/Name" from a deeper
+                // directory. Resolve only a unique suffix, then use the original
+                // path, phase and load cache so the script runs at most once.
+                const auto match = bridge.moduleSuffixes.find(key);
+                if (match != bridge.moduleSuffixes.end() && !match->second.empty())
+                    source = bridge.moduleSource(match->second);
+            }
+            if (bridge.loot && safe) {
+                if (const auto table = stockLootModule(source ? moduleKey(source->module) : key)) {
                     lua_getglobal(l, table);
                     return 1;
                 }
             }
-            const LuaSource* source = bridge.moduleSource(module);
-            if (!source && module.rfind("TimedAction/", 0) == 0)
-                source = bridge.moduleSource("TimedActions/" + module.substr(12));
-            if (!source && module == "ISUI/ISVehicleMenu")
-                source = bridge.moduleSource("Vehicles/ISUI/ISVehicleMenu");
-            if (!source && module == "TimedActions/ISWalkToTimedAction")
-                source = bridge.moduleSource("TimedActions/WalkToTimedAction");
-            if (!source && !module.empty() && module.front() != '/' && module.find('\0') == std::string::npos) {
-                // Some packages require "Name" or "TimedActions/Name" from a deeper
-                // directory. Resolve only a unique suffix, then use the original
-                // path, phase and load cache so the script runs at most once.
-                bridge.getStockUiModules();
-                const auto match = bridge.moduleSuffixes.find(module);
-                if (match != bridge.moduleSuffixes.end() && !match->second.empty())
-                    source = bridge.moduleSource(match->second);
-            }
-            if (!source && module.rfind("FadedFarmFish/", 0) == 0) {
+            if (!source && safe && module.rfind("FadedFarmFish/", 0) == 0) {
                 lua_pushboolean(l, 1);
                 return 1;
             }
@@ -6554,7 +6770,7 @@ end
             }
             if (source)
                 ok = bridge.load(l, *source, source->path.u8string());
-            else if (module.compare(0, 5, "ISUI/") == 0) {
+            else if (safe && module.compare(0, 5, "ISUI/") == 0) {
                 pushEngineStub(l);
                 const auto slash = module.rfind('/');
                 const std::string globalName = slash == std::string::npos ? module : module.substr(slash + 1);
@@ -6616,7 +6832,7 @@ end
         if (bridge.closing)
             return 0;
         try {
-            bridge.createEvent(l, name);
+            bridge.createEvent(l, name, true);
             return 1;
         }
         catch (const std::exception&) { }
@@ -7163,8 +7379,9 @@ return newMenu
         if (found == events.end())
             return;
         const auto registered = found->second;
-        for (const auto& callback : registered) {
-            if (!hasCallback(name, callback))
+        const auto revision = callbacksRevision;
+        for (const auto& callback : *registered) {
+            if (revision != callbacksRevision && !hasCallback(name, callback))
                 continue;
             lua_rawgeti(l, LUA_REGISTRYINDEX, callback->reference);
             lua_pushinteger(l, 0);
@@ -7208,7 +7425,7 @@ return newMenu
                 "OnPreFillInventoryObjectContextMenu", "OnFillInventoryObjectContextMenu"}) {
             const auto found = events.find(name);
             if (found != events.end())
-                listeners += found->second.size();
+                listeners += found->second->size();
         }
         if (listeners == 0)
             return {};
@@ -7369,7 +7586,7 @@ private:
             return;
         lua_State* l = state.get();
         const auto registered = found->second;
-        for (const auto& callback : registered) {
+        for (const auto& callback : *registered) {
             std::string source = callback->source;
             for (char& ch : source)
                 ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
@@ -7402,9 +7619,36 @@ private:
         hotbarSlots = std::move(next);
     }
 
+    static std::string moduleKey(std::string name)
+    {
+        for (auto& ch : name)
+            if (ch >= 'A' && ch <= 'Z')
+                ch = static_cast<char>(ch + ('a' - 'A'));
+        return name;
+    }
+
+    void indexModule(const std::string& module, bool selected)
+    {
+        const auto key = moduleKey(module);
+        const auto add = [&](auto& index, const std::string& name) {
+            auto [entry, added] = index.try_emplace(name, module);
+            if (!added && entry->second != module)
+                entry->second.clear();
+        };
+        if (selected)
+            add(moduleNames, key);
+        for (auto slash = key.find('/'); slash != key.npos; slash = key.find('/', slash + 1))
+            add(moduleSuffixes, key.substr(slash + 1));
+    }
+
     const LuaSource* moduleSource(const std::string& module)
     {
-        const auto selected = sources.find(module);
+        auto selected = sources.find(module);
+        if (selected == sources.end()) {
+            const auto alias = moduleNames.find(moduleKey(module));
+            if (alias != moduleNames.end() && !alias->second.empty())
+                selected = sources.find(alias->second);
+        }
         const auto* found = selected != sources.end() ? selected->second : nullptr;
         if (const auto* stock = stockSource(module); stock && (!found || stock->phase < found->phase))
             found = stock;
@@ -7416,28 +7660,39 @@ private:
         if (stockLuaRoot.empty() || module.empty() || module.back() == '/' ||
             module.find(':') != std::string::npos || module.find('\0') != std::string::npos)
             return nullptr;
-        auto [entry, inserted] = stockSources.try_emplace(module);
-        if (inserted) {
-            const auto relative = fs::u8path(module + ".lua");
-            if (!relative.has_root_path() &&
-                std::none_of(relative.begin(), relative.end(), [](const auto& part) {
-                    return part == L"." || part == L"..";
-                })) {
-                for (const auto& phase : {std::pair{L"shared", LuaPhase::Shared}, std::pair{L"client", LuaPhase::Client},
-                        std::pair{L"server", LuaPhase::Server}}) {
-                    std::error_code error;
-                    auto path = fs::canonical(stockLuaRoot / phase.first / relative, error);
-                    if (error || !fs::is_regular_file(path, error))
+        // Index filenames once. A mod-only require used to probe all three stock
+        // directories, and a short name triggered parsing every stock Lua file.
+        if (!stockIndexed) {
+            stockIndexed = true;
+            for (const auto& [directory, phase] : {std::pair{L"shared", LuaPhase::Shared},
+                    std::pair{L"client", LuaPhase::Client}, std::pair{L"server", LuaPhase::Server}}) {
+                const auto root = stockLuaRoot / directory;
+                std::error_code error;
+                for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, error), end;
+                        !error && it != end; it.increment(error)) {
+                    const auto& path = it->path();
+                    if (path.extension() != L".lua" || !it->is_regular_file(error))
                         continue;
-                    const auto within = path.lexically_relative(stockLuaRoot);
-                    if (within.empty() || within.is_absolute() || *within.begin() == L"..")
-                        continue;
-                    entry->second.emplace(LuaSource{module, std::move(path), phase.second});
-                    break;
+                    const auto name = path.lexically_relative(root).replace_extension().generic_u8string();
+                    indexModule(name, false);
+                    stockSources.try_emplace(moduleKey(name), LuaSource{name, path, phase});
                 }
             }
         }
-        return entry->second ? &*entry->second : nullptr;
+        auto entry = stockSources.find(moduleKey(module));
+        if (entry == stockSources.end())
+            return nullptr;
+        auto& source = entry->second;
+        if (validatedStock.insert(&source).second) {
+            std::error_code error;
+            auto path = fs::canonical(source.path, error);
+            const auto within = path.lexically_relative(stockLuaRoot);
+            if (error || within.empty() || within.is_absolute() || *within.begin() == L"..")
+                source.path.clear();
+            else
+                source.path = std::move(path);
+        }
+        return source.path.empty() ? nullptr : &source;
     }
 
     const std::unordered_map<std::string, std::string>& getStockUiModules()
@@ -7453,12 +7708,6 @@ private:
             if (!inserted && entry->second != module)
                 entry->second.clear();
         };
-        const auto addSuffixes = [&](const std::string& module) {
-            for (auto slash = module.find('/'); slash != std::string::npos; slash = module.find('/', slash + 1))
-                index(moduleSuffixes, module.substr(slash + 1), module);
-        };
-        for (const auto& source : sources)
-            addSuffixes(source.first);
         if (stockLuaRoot.empty())
             return modules;
         for (const auto* phase : {L"shared", L"client", L"server"}) {
@@ -7472,7 +7721,6 @@ private:
                 auto relative = path.lexically_relative(root);
                 relative.replace_extension();
                 const auto module = relative.generic_u8string();
-                addSuffixes(module);
                 const auto name = path.stem().u8string();
                 if (name.size() > 2 && name.compare(0, 2, "IS") == 0)
                     index(modules, name, module);
@@ -7492,10 +7740,10 @@ private:
 
     static const char* stockLootModule(std::string_view name)
     {
-        if (name == "Items/Distributions") return "Distributions";
-        if (name == "Items/SuburbsDistributions") return "SuburbsDistributions";
-        if (name == "Items/ProceduralDistributions") return "ProceduralDistributions";
-        if (name == "Vehicles/VehicleDistributions") return "VehicleDistributions";
+        if (name == "items/distributions") return "Distributions";
+        if (name == "items/suburbsdistributions") return "SuburbsDistributions";
+        if (name == "items/proceduraldistributions") return "ProceduralDistributions";
+        if (name == "vehicles/vehicledistributions") return "VehicleDistributions";
         return nullptr;
     }
 
@@ -7512,11 +7760,18 @@ private:
         setInstructionHook(state.get(), instructionLimit, 10000);
     }
 
-    void snapshotCallbacks()
+    // Dispatch holds a shared snapshot. Append-only edits can be undone by
+    // truncating one list. A removal also needs its old ordering and references.
+    Listeners& editCallbacks(Events::value_type& event, bool removing)
     {
         ++callbacksRevision;
-        if (!previousCallbacks)
-            previousCallbacks = events;
+        auto& list = event.second;
+        auto& undo = previousCallbacks.try_emplace(event.first, ListenerUndo{list->size(), {}}).first->second;
+        if (removing && undo && !undo->beforeRemoval)
+            undo->beforeRemoval = list;
+        if (list.use_count() > 1)
+            list = std::make_shared<Listeners>(*list);
+        return *list;
     }
 
     bool finish(bool ok, const char* name, bool startup = true, CallbackStatus* repeated = nullptr)
@@ -7550,17 +7805,23 @@ private:
             }
             if (changedLoot)
                 loot->restore(l);
-            if (previousCallbacks) {
+            if (!previousCallbacks.empty()) {
                 lua_rawgeti(l, LUA_REGISTRYINDEX, eventsRef);
-                for (const auto& event : events) {
-                    if (previousCallbacks->find(event.first) == previousCallbacks->end()) {
-                        lua_pushlstring(l, event.first.data(), event.first.size());
+                for (auto& [key, undo] : previousCallbacks) {
+                    if (!undo) {
+                        lua_pushlstring(l, key.data(), key.size());
                         lua_pushnil(l);
                         lua_rawset(l, -3);
+                        events.erase(key);
+                    } else {
+                        auto& list = events.at(key);
+                        if (undo->beforeRemoval)
+                            list = std::move(undo->beforeRemoval);
+                        if (list->size() != undo->originalSize)
+                            list->resize(undo->originalSize);
                     }
                 }
                 lua_pop(l, 1);
-                events = std::move(*previousCallbacks);
             }
             if (previousSimulationSystems)
                 simulationSystems = std::move(*previousSimulationSystems);
@@ -7570,7 +7831,7 @@ private:
                 loaded.erase(entry);
             }
         }
-        previousCallbacks.reset();
+        previousCallbacks.clear();
         previousSimulationSystems.reset();
         loadedThisCall.clear();
         return accepted;
@@ -7881,7 +8142,10 @@ private:
     LuaVitals vitals;
     LuaInventory inventory;
     std::unordered_map<std::string, const LuaSource*> sources;
-    std::unordered_map<std::string, std::optional<LuaSource>> stockSources;
+    bool stockIndexed = false;
+    std::unordered_map<std::string, LuaSource> stockSources;
+    std::unordered_set<const LuaSource*> validatedStock;
+    std::unordered_map<std::string, std::string> moduleNames;
     std::optional<std::unordered_map<std::string, std::string>> stockUiModules;
     std::unordered_map<std::string, std::string> moduleSuffixes;
     std::unordered_map<std::string, int> loaded;
@@ -7889,7 +8153,8 @@ private:
     std::unordered_set<std::string> current;
     Events events;
     uint64_t callbacksRevision = 0;
-    std::optional<Events> previousCallbacks;
+    // A null entry means the event itself was declared during this call.
+    std::map<std::string, std::optional<ListenerUndo>, std::less<>> previousCallbacks;
     int eventsRef = LUA_NOREF;
     int menuFactory = LUA_NOREF;
     std::vector<int> menuRefs;
@@ -7927,6 +8192,9 @@ private:
     lua_Integer helicopterDay = 2147483647;
     bool closing = false;
     bool seeDesignationZone = false;
+    std::optional<uint64_t> cleanInventory;
+    bool sittingOnFurniture = false;
+    bool playerKillDone = false;
     bool javaLua = false;
     LuaPhase activePhase = LuaPhase::Registry;
 };

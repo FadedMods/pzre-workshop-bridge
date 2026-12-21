@@ -169,7 +169,10 @@ fs::path resolveMedia(const std::vector<fs::path>& roots, const fs::path& relati
     }
     for (auto it = roots.rbegin(); it != roots.rend(); ++it) {
         std::error_code error;
-        const auto source = fs::canonical(*it / relative, error);
+        const auto candidate = *it / relative;
+        if (!fs::is_regular_file(candidate, error))
+            continue;
+        const auto source = fs::canonical(candidate, error);
         if (error || !fs::is_regular_file(source, error))
             continue;
         const auto inside = source.lexically_relative(*it);
@@ -249,6 +252,7 @@ int uiTextureUsesLinearSampling(lua_State* l)
 
 void LuaUiAssets::expose(lua_State* l, const Config& config, const fs::path& stock)
 {
+    directoryRoots.clear();
     roots = config.mediaRoots;
     if (roots.empty()) {
         for (const auto& script : config.lua) {
@@ -366,9 +370,26 @@ void LuaUiAssets::expose(lua_State* l, const Config& config, const fs::path& sto
     lua_setglobal(l, "TextManager");
 }
 
-fs::path LuaUiAssets::resolve(const fs::path& relative) const
+fs::path LuaUiAssets::resolve(const fs::path& relative)
 {
-    return resolveMedia(roots, relative);
+    // Selection roots stay fixed for this Lua state. Skip mods without the
+    // requested directory, preserving priority and canonical checks on hits.
+    if (roots.size() < 8 || !relative.has_parent_path() || relative.has_root_path())
+        return resolveMedia(roots, relative);
+    const auto directory = relative.parent_path();
+    if (const auto found = directoryRoots.find(directory); found != directoryRoots.end())
+        return resolveMedia(found->second, relative);
+    if (directoryRoots.size() >= 128 || directory.native().size() > 256)
+        return resolveMedia(roots, relative);
+    for (const auto& part : directory)
+        if (part == L"..") return {};
+    auto& candidates = directoryRoots[directory];
+    for (const auto& root : roots) {
+        std::error_code error;
+        if (fs::is_directory(root / directory, error))
+            candidates.push_back(root);
+    }
+    return resolveMedia(candidates, relative);
 }
 
 void LuaUiAssets::loadFonts(const std::string& language)
@@ -576,6 +597,18 @@ int LuaUiAssets::measureString(lua_State* l)
         return luaL_argerror(l, 3, "text is too large to measure");
     const auto translated = offlineText({value, length});
     if (!translated.empty()) { value = translated.data(); length = translated.size(); }
+    // Key by the displayed bytes, so an asynchronous translation can replace
+    // its English measurement. Bound both slot count and retained label length.
+    WidthEntry* entry = nullptr;
+    const std::string_view label(value, length);
+    if (length <= 256) {
+        const auto hash = std::hash<std::string_view>{}(label) ^ std::hash<const Font*>{}(&face);
+        entry = &asset.widths[hash % asset.widths.size()];
+        if (entry->font == &face && entry->text == label) {
+            lua_pushinteger(l, entry->width);
+            return 1;
+        }
+    }
     const int size = MultiByteToWideChar(CP_UTF8, 0, value, static_cast<int>(length), nullptr, 0);
     std::wstring text(static_cast<size_t>(size), L'\0');
     if (size != 0)
@@ -594,6 +627,11 @@ int LuaUiAssets::measureString(lua_State* l)
             widest = std::max(widest, width);
             previous = code;
         }
+    }
+    if (entry) {
+        entry->text.assign(label);
+        entry->font = &face;
+        entry->width = widest;
     }
     lua_pushinteger(l, widest);
     return 1;

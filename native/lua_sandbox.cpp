@@ -816,6 +816,8 @@ void exposeSandbox(lua_State* l, const SandboxView& sandbox)
     lua_setfield(l, -2, "getNumOptions");
     lua_pushcfunction(l, optionsToLua);
     lua_setfield(l, -2, "toLua");
+    lua_pushcfunction(l, optionsToLua);
+    lua_setfield(l, -2, "initSandboxVars");
     lua_pushcfunction(l, dayLengthMinutes);
     lua_setfield(l, -2, "getDayLengthMinutes");
     // Build 42.22.2 returns false for this diagnostic, which the vehicle panel reads on startup.

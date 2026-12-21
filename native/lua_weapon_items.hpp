@@ -15,6 +15,14 @@ local function subclass(name)
     return methods
 end
 local weapons, parts = subclass("HandWeapon"), subclass("WeaponPart")
+-- Fully qualified Kahlua names must address the same patchable classes.
+zombie = zombie or {}
+zombie.inventory = zombie.inventory or {}
+zombie.inventory.InventoryItem = InventoryItem
+zombie.inventory.ItemContainer = ItemContainer
+zombie.inventory.types = zombie.inventory.types or {}
+zombie.inventory.types.HandWeapon = HandWeapon
+zombie.inventory.types.WeaponPart = WeaponPart
 local shared = {}
 if detached and not rawget(detached, "hasModData") then
     rawset(detached, "hasModData", function(self) return next(self:getModData()) ~= nil end)
@@ -67,6 +75,35 @@ function shared:setCurrentAmmoCount(n) write(self, "count", n) end
 local scriptMt = pzreBridgeMetatable("pzre.Item")
 local field = rawget(scriptMt, "__weaponField")
 rawset(scriptMt, "__weaponField", nil)
+-- Baked defaults are shared. Keep overrides on the particular instance,
+-- without allocating ModData for a read-only query on a live item.
+local function itemValue(self,key)
+    if self:hasModData() then return self:getModData()[key] end
+end
+for name,default in pairs({PoisonPower=0,PoisonDetectionLevel=-1}) do
+    local key="pzre.item."..name
+    local property=name:lower()
+    local function get(script) return tonumber(field(script,property)) or default end
+    rawset(scriptMt,"get"..name,get)
+    shared["get"..name]=function(self) return itemValue(self,key) or get(self:getScriptItem()) end
+    shared["set"..name]=function(self,value) self:getModData()[key]=assert(tonumber(value)) end
+end
+function scriptMt:getHerbalistType() return field(self,"herbalisttype") end
+function shared:getHerbalistType() return self:getScriptItem():getHerbalistType() end
+function shared:getMapID()
+    return itemValue(self,"pzre.item.map") or field(self:getScriptItem(),"map") or self:getType()
+end
+function shared:setMapID(id) self:getModData()["pzre.item.map"]=id end
+function shared:getStashMap() return itemValue(self,"pzre.item.stash") end
+function shared:setStashMap(id) self:getModData()["pzre.item.stash"]=id end
+function shared:getMediaId() return self:getStashMap() or self:getMapID() end
+-- MaxCapacity is a separate script value (e.g. tires), not bag storage.
+function shared:getMaxCapacity()
+    local script = self:getScriptItem()
+    if not script then return -1 end
+    local value = field(script, "maxcapacity")
+    return (value and tonumber(value)) or script:getCapacity() or -1
+end
 local methodNames = {CritDmgMultiplier="CriticalDamageMultiplier", RackAfterShot="RackAfterShoot",
                      IsAimedFirearm="AimedFirearm"}
 local getterNames = {HaveChamber="haveChamber"}

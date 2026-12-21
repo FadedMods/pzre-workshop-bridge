@@ -1,5 +1,6 @@
 #pragma once
 #include "runtime.hpp"
+#include <array>
 
 struct lua_State;
 
@@ -40,12 +41,19 @@ private:
         std::unordered_map<uint64_t, int> kerning;
     };
 
+    struct WidthEntry {
+        const Font* font = nullptr;
+        std::string text;
+        int64_t width = 0;
+    };
+    std::array<WidthEntry, 512> widths;
     std::vector<fs::path> roots;
+    std::map<fs::path, std::vector<fs::path>> directoryRoots;
     std::map<std::string, Font, std::less<>> fonts;
     std::unordered_map<std::string, UiAtlasRegion> atlas;
     std::unordered_map<std::string, UiAtlasRegion> itemIcons;
     fs::path itemAtlasFile;
-    fs::path resolve(const fs::path& relative) const;
+    fs::path resolve(const fs::path& relative);
     void loadFonts(const std::string& language);
     void loadNativeAtlas();
     void loadItemIcons(const Config& config);

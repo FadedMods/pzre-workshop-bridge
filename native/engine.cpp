@@ -1777,7 +1777,7 @@ bool ItemEdits::acceptsScriptProperty(std::string_view key) const
 {
     const auto name = normalizeProperty(key);
     return listedProperty(name, {"displayname", "icon", "worldstaticmodel", "staticmodel", "primaryanimmask", "bodylocation", "canbeequipped",
-            "attachmenttype", "attachmentsprovided", "clothingitemextra", "clothingitemextraoption",
+            "attachmenttype", "attachmentsprovided", "clothingitemextra", "clothingitemextraoption", "swingsound",
             "clothingextrasubmenu", "onbreak", "secondaryanimmask", "secondaryanimmaskattachment",
             "evolvedrecipename", "replaceondeplete", "replaceonuse", "replaceonuseon",
             "replaceinprimaryhand", "replaceinsecondhand", "foodtype", "visionmodifier", "bloodlocation", "consolidateoption", "modelweaponpart"}) ||
@@ -1785,7 +1785,7 @@ bool ItemEdits::acceptsScriptProperty(std::string_view key) const
             "splatbloodonnodeath", "removeunhappinesswhencooked"}) ||
         listedProperty(name, {"usedelta", "maxuses", "mindamage", "maxdamage", "weightempty", "insulation",
             "windresistance", "waterresistance", "discomfortmodifier", "maxhitcount", "criticalchance",
-            "critdmgmultiplier", "weightwet"});
+            "critdmgmultiplier", "weightwet", "maxcapacity"});
 }
 
 std::string ItemEdits::scriptProperty(std::string_view id, std::string_view key) const
@@ -1824,10 +1824,12 @@ bool ItemEdits::setScriptProperty(std::string_view id, std::string_view key, std
         stored = flag ? "true" : "false";
     } else if (listedProperty(property, {"usedelta", "maxuses", "mindamage", "maxdamage", "weightempty", "insulation",
             "windresistance", "waterresistance", "discomfortmodifier", "maxhitcount", "criticalchance",
-            "critdmgmultiplier", "weightwet"})) {
+            "critdmgmultiplier", "weightwet", "maxcapacity"})) {
         double number = 0;
         const auto parsed = std::from_chars(value.data(), value.data() + value.size(), number);
         if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() || !std::isfinite(number))
+            return false;
+        if (property == "maxcapacity" && (number < -1 || number > INT_MAX || number != std::trunc(number)))
             return false;
         char formatted[64];
         const auto text = std::to_chars(formatted, formatted + sizeof formatted, number, std::chars_format::general);
@@ -1896,6 +1898,11 @@ void ItemEdits::applyScriptNumbers(const NumericEdits& changes, void* context)
 
 void ItemEdits::commit(bool fromLua, void* context)
 {
+    // Most frame callbacks only read game state. Avoid building the bag edit
+    // map and merging empty containers for each listener in that case.
+    if (pending.empty() && pendingDisplayCategories.empty() && pendingScriptText.empty() &&
+        pendingScriptNumbers.empty() && pendingScriptProperties.empty())
+        return;
     if (fiveAcLayout() || f95Layout() || eightELayout()) {
         for (const auto& [field, value] : pending) {
             if (fromLua)
@@ -2164,10 +2171,10 @@ public:
 std::string offlineText(std::string_view text) noexcept
 {
     try {
-        if (text.size() < 3 || text.size() > 2048 || text.find('\0') != text.npos ||
+        if (text.size() < 3 || text.size() > 2048 || runtimeConfig().language == "EN" || text.find('\0') != text.npos ||
             text.find_first_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") == text.npos ||
             text.find("###") != text.npos || text.find("://") != text.npos ||
-            text.find('\\') != text.npos || runtimeConfig().language == "EN") return {};
+            text.find('\\') != text.npos) return {};
         static TranslationQueue queue;
         return queue.lookup(text);
     } catch (...) { return {}; }

@@ -70,6 +70,50 @@ function descriptor:getForename() return "Survivor" end
 function descriptor:getSurname() return "" end
 function descriptor:isFemale() return getPlayer():isFemale() end
 function player:getDescriptor() return descriptor end
+function player:getFullName()
+    local d=self:getDescriptor()
+    local last=d:getSurname()
+    return d:getForename()..(last~="" and " "..last or "")
+end
+
+-- Print history belongs to the reader. Copies of a map share its media ID,
+-- except for annotated copies which use the stash ID instead.
+function player:isPrintMediaRead(id)
+    local read=self:getModData()._workshopReadPrintMedia
+    return read~=nil and read[id]==true
+end
+function player:addReadPrintMedia(id)
+    if type(id)~="string" or id=="" then return end
+    local data=self:getModData()
+    data._workshopReadPrintMedia=data._workshopReadPrintMedia or {}
+    data._workshopReadPrintMedia[id]=true
+end
+local function mapMedia(item)
+    if not instanceof(item,"InventoryItem") then return end
+    local script=item:getScriptItem()
+    if script and script:isItemType(ItemType.MAP) then return item:getMediaId() end
+end
+function player:hasReadMap(item)
+    local id=mapMedia(item)
+    return id~=nil and self:isPrintMediaRead(id)
+end
+function player:addReadMap(item) self:addReadPrintMedia(mapMedia(item)) end
+function player:isKnownPoison(item)
+    local instance=instanceof(item,"InventoryItem")
+    if not instance and not instanceof(item,"Item") then return false end
+    local script=item
+    if instance then script=item:getScriptItem() end
+    if not script or (instance and script:hasTag(ItemTag.NO_DETECT)) then return false end
+    if script:hasTag(ItemTag.SHOW_POISON) then return true end
+    if not script:isItemType(ItemType.FOOD) or item:getPoisonPower()<=0 then return false end
+    local herb=item:getHerbalistType()
+    if herb and herb~="" then return self:isRecipeActuallyKnown("Herbalist") end
+    local detect=item:getPoisonDetectionLevel()
+    -- The script definition overload has no individual cook or owner.
+    if not instance then return detect>=0 end
+    if detect>=0 and self:getPerkLevel(Perks.Cooking)>=10-detect then return true end
+    return item:hasModData() and item:getModData().addedPoisonBy==self:getFullName()
+end
 
 local fitness = {}
 fitness.__index = fitness

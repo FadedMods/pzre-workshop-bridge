@@ -7,6 +7,16 @@
 namespace pzre {
 inline constexpr uintptr_t ef4PlayerRva = 0xba1910;
 inline constexpr size_t ef4PlayerMovingOffset = 0x16a0;
+inline constexpr size_t nativePlayerCheats = 0x16a8;
+inline constexpr uint16_t nativeGhost = 1u << 1;
+
+inline bool nativePlayerGhost(const unsigned char* actor) noexcept
+{
+    // ef4 stored a boolean here. The December layouts use a bit field.
+    if (fiveAcLayout() || eightELayout())
+        return (actor[nativePlayerCheats] & nativeGhost) != 0;
+    return ef4Layout() && actor[nativePlayerCheats] != 0;
+}
 inline constexpr size_t ef4PlayerDeadOffset = 0x2170;
 inline constexpr size_t ef4PlayerAsleepOffset = 0xa888;
 inline constexpr size_t ef4PlayerStateOffset = 0xa480;

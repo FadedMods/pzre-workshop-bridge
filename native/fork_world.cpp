@@ -1202,6 +1202,7 @@ std::optional<PlayerState> de755Player(const unsigned char* image, void* context
         // The fixed-step speed controller observes this flag for the native awake transition.
         player.asleep = body[ef4PlayerAsleepOffset] != 0;
         player.actorStatus = readEf4ActorStatus(body);
+        player.ghost = nativePlayerGhost(body);
     }
     else if (bridgeLayout() || eightELayout()) {
         const auto* body = image + (eightELayout() ? familyPlayerRva.current() : fiveAcLayout() ? fiveAcPlayerRva : deb8PlayerRva);
@@ -1209,6 +1210,7 @@ std::optional<PlayerState> de755Player(const unsigned char* image, void* context
         player.actionCount = countNativeTimedActions<8>(body);
         player.asleep = body[deb8PlayerAsleepOffset] != 0;
         player.actorStatus = readNativeActorStatus<8>(body);
+        player.ghost = nativePlayerGhost(body);
     }
     return player;
 }
@@ -1446,6 +1448,7 @@ void TownRoomIndex::build(const unsigned char* image)
 {
     if (!eightELayout() || !image || !rooms.empty())
         return;
+    const ReadableScope memory;
     const auto definitions = read<Slice<RoomDefinition>>(image + tileAddresses().rooms);
     if (!definitions.valid(definitions.size))
         return;
@@ -1472,6 +1475,7 @@ void TownRoomIndex::build(const unsigned char* image)
 std::vector<int32_t> TownRoomIndex::intersect(const unsigned char* image, int x, int y, int w, int h,
     bool buildings) const
 {
+    const ReadableScope memory;
     std::vector<int32_t> result;
     const int right = static_cast<int>(std::min<int64_t>(65536, static_cast<int64_t>(x) + w));
     const int bottom = static_cast<int>(std::min<int64_t>(65536, static_cast<int64_t>(y) + h));

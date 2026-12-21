@@ -59,6 +59,18 @@ private:
     std::vector<std::pair<uint64_t, size_t>> zombiesByTile;
     bool zombieTilesIndexed = false;
     TownRoomIndex roomIndex;
+    // Keep only the last building visited this frame. Never retain fork heap pointers.
+    struct RoomCopy {
+        int32_t id, building, z;
+        std::string name;
+        std::vector<TownRoomRect> rects;
+    };
+    int32_t scannedBuilding = -1;
+    std::optional<TownBounds> scannedBounds;
+    std::vector<RoomCopy> scannedRooms;
+    size_t selectedRoom = 0;
+    void scanBuilding(int32_t id);
+    std::optional<TownRoom> roomDefinition(int32_t id) const;
     std::optional<uint64_t> playerTile;
     const PlayerState* playerPosition = nullptr;
     std::vector<VehicleState> vehicles;

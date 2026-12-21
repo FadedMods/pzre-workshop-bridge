@@ -98,12 +98,11 @@ void pushLocation(lua_State* l, LocationKind kind, int32_t id, int64_t generatio
     lua_remove(l, -2);
 }
 
-bool isBuildingRoom(const unsigned char* image, int32_t id) noexcept
+bool isBuildingRoom(const TownRoom& room) noexcept
 {
-    const auto room = de755Room(image, id);
     constexpr char outside[] = "emptyoutside";
-    return room && (room->name.size() != sizeof outside - 1 ||
-        _strnicmp(room->name.data(), outside, sizeof outside - 1) != 0);
+    return room.name.size() != sizeof outside - 1 ||
+        _strnicmp(room.name.data(), outside, sizeof outside - 1) != 0;
 }
 }
 
@@ -455,6 +454,9 @@ void LuaGrid::beginFrame(const unsigned char* gameImage, void* gameContext, int6
     }
     placedThisFrame = 0;
     generation = playerGeneration;
+    scannedBuilding = -1;
+    scannedRooms.clear();
+    scannedBounds.reset();
     playerPosition = player;
     zombiesLoaded = false;
     zombieTilesIndexed = false;
@@ -1037,7 +1039,7 @@ int LuaGrid::roomBounds(lua_State* l)
 {
     const auto& world = api(l);
     const auto id = checkedLocation(l, RoomDef, world.tileImage(), world.generation);
-    const auto room = de755Room(world.tileImage(), id);
+    const auto room = world.roomDefinition(id);
     if (!room || !room->rectCount) {
         lua_pushnil(l);
         return 1;
@@ -1111,7 +1113,7 @@ int LuaGrid::roomName(lua_State* l)
 {
     const auto& world = api(l);
     const auto id = checkedLocation(l, locationKind(l), world.tileImage(), world.generation);
-    const auto room = de755Room(world.tileImage(), id);
+    const auto room = world.roomDefinition(id);
     if (room && !room->name.empty())
         lua_pushlstring(l, room->name.data(), room->name.size());
     else
@@ -1129,11 +1131,46 @@ int LuaGrid::roomBuilding(lua_State* l)
     return 1;
 }
 
+// Town scans read four building coordinates and then iterate getRooms(). Filter
+// once in native order instead of walking the prefix again for every list:get.
+void LuaGrid::scanBuilding(int32_t id)
+{
+    if (id == scannedBuilding)
+        return;
+    const ReadableScope memory;
+    const auto* source = tileImage();
+    scannedBounds = de755BuildingBounds(source, id);
+    scannedRooms.clear();
+    selectedRoom = 0;
+    const auto rooms = de755BuildingRooms(source, id);
+    for (size_t i = 0; i < rooms.size; ++i) {
+        const int32_t key = rooms.data[i];
+        const auto room = de755Room(source, key);
+        if (!room || !isBuildingRoom(*room))
+            continue;
+        RoomCopy copy{key, room->building, room->z, std::string(room->name), {}};
+        if (room->rectCount)
+            copy.rects.assign(room->rects, room->rects + room->rectCount);
+        scannedRooms.push_back(std::move(copy));
+    }
+    scannedBuilding = id;
+}
+
+std::optional<TownRoom> LuaGrid::roomDefinition(int32_t id) const
+{
+    if (selectedRoom < scannedRooms.size() && scannedRooms[selectedRoom].id == id) {
+        const auto& room = scannedRooms[selectedRoom];
+        return TownRoom{room.building, room.name, room.z, room.rects.data(), room.rects.size()};
+    }
+    return de755Room(tileImage(), id);
+}
+
 int LuaGrid::buildingBounds(lua_State* l)
 {
-    const auto& world = api(l);
+    auto& world = api(l);
     const auto id = checkedLocation(l, BuildingDef, world.tileImage(), world.generation);
-    const auto bounds = de755BuildingBounds(world.tileImage(), id);
+    world.scanBuilding(id);
+    const auto& bounds = world.scannedBounds;
     if (!bounds) {
         lua_pushnil(l);
         return 1;
@@ -1154,14 +1191,10 @@ int LuaGrid::buildingRooms(lua_State* l)
 
 int LuaGrid::roomListSize(lua_State* l)
 {
-    const auto& world = api(l);
+    auto& world = api(l);
     const auto id = checkedLocation(l, RoomList, world.tileImage(), world.generation);
-    const auto rooms = de755BuildingRooms(world.tileImage(), id);
-    lua_Integer count = 0;
-    for (size_t i = 0; i < rooms.size; ++i) {
-        if (isBuildingRoom(world.tileImage(), rooms.data[i]))
-            ++count;
-    }
+    world.scanBuilding(id);
+    const auto count = world.scannedRooms.size();
     if (lua_tointeger(l, lua_upvalueindex(2)) == 0)
         lua_pushinteger(l, count);
     else
@@ -1171,16 +1204,14 @@ int LuaGrid::roomListSize(lua_State* l)
 
 int LuaGrid::roomListGet(lua_State* l)
 {
-    const auto& world = api(l);
+    auto& world = api(l);
     const auto id = checkedLocation(l, RoomList, world.tileImage(), world.generation);
-    const auto rooms = de755BuildingRooms(world.tileImage(), id);
-    auto index = luaL_checkinteger(l, 2);
-    for (size_t i = 0; index >= 0 && i < rooms.size; ++i) {
-        const auto room = rooms.data[i];
-        if (isBuildingRoom(world.tileImage(), room) && index-- == 0) {
-            pushLocation(l, RoomDef, room, world.generation);
-            return 1;
-        }
+    const auto index = luaL_checkinteger(l, 2);
+    world.scanBuilding(id);
+    if (index >= 0 && static_cast<size_t>(index) < world.scannedRooms.size()) {
+        world.selectedRoom = static_cast<size_t>(index);
+        pushLocation(l, RoomDef, world.scannedRooms[world.selectedRoom].id, world.generation);
+        return 1;
     }
     lua_pushnil(l);
     return 1;

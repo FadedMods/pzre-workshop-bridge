@@ -1281,6 +1281,16 @@ int LuaBodyDamage::pushPlayerBodyDamage(lua_State* l) const
     return 1;
 }
 
+void LuaBodyDamage::pushPlayerHealth(lua_State* l) const
+{
+    // Same native health and 0..1 scale as NativeActors.PlayerState.
+    const float value = body ? readFloat(body + fields[OverallHealth].offset) : unavailable;
+    if (std::isfinite(value))
+        lua_pushnumber(l, std::clamp(value, 0.f, 100.f) / 100.f);
+    else
+        lua_pushnil(l);
+}
+
 float LuaBodyDamage::timedActionTimeModifier() const noexcept
 {
     if (!body)

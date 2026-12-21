@@ -370,6 +370,49 @@ void LootEdits::expose(lua_State* l)
     lua_getglobal(l, "SuburbsDistributions");
     lua_rawseti(l, -2, 1);
     lua_setglobal(l, "Distributions");
+
+    // V rows describe the normal part map, VS rows the ordered variants.
+    // Reuse the exposed pools so edits through either spelling stay visible.
+    lua_getglobal(l, "VehicleDistributions");
+    const int vehicles = lua_absindex(l, -1);
+    lua_newtable(l);
+    const int index = lua_absindex(l, -1);
+    for (size_t cursor = 0; cursor < source.size();) {
+        auto row = nextLine(source, cursor);
+        const auto variant = nextColumn(row);
+        if (variant != "V" && variant != "VS")
+            continue;
+        const auto script = nextColumn(row);
+        const auto map = variant == "V" ? script : nextColumn(row);
+        if (script.empty() || script == "-" || map.empty() || map == "-")
+            continue;
+        rawField(l, vehicles, map);
+        if (!lua_istable(l, -1)) {
+            lua_pop(l, 1);
+            continue;
+        }
+        rawField(l, index, script);
+        if (lua_isnil(l, -1)) {
+            lua_pop(l, 1);
+            lua_newtable(l);
+            lua_pushvalue(l, -1);
+            setField(l, index, script);
+        }
+        if (variant == "V") {
+            lua_pushvalue(l, -2);
+            setField(l, -2, "Normal");
+        } else {
+            luaL_getsubtable(l, -1, "Specific");
+            lua_pushvalue(l, -3);
+            lua_rawseti(l, -2, lua_rawlen(l, -2) + 1);
+            lua_pop(l, 1);
+        }
+        lua_pop(l, 2);
+    }
+    lua_pushvalue(l, -1);
+    vehicleIndex = luaL_ref(l, LUA_REGISTRYINDEX);
+    lua_rawseti(l, vehicles, 1);
+    lua_pop(l, 1);
     lua_pzre_tablechanged(l);
 }
 
@@ -1169,6 +1212,10 @@ void LootEdits::restore(lua_State* l) const
                 lua_pushnil(l);
                 lua_rawset(l, -4);
             }
+        }
+        if (group.parent < 0 && group.name == "VehicleDistributions") {
+            lua_rawgeti(l, LUA_REGISTRYINDEX, vehicleIndex);
+            lua_rawseti(l, -2, 1);
         }
         setField(l, -2, group.name);
         lua_pop(l, 1);

@@ -108,6 +108,7 @@ private:
     std::vector<List> lists;
     std::vector<Distribution> previousDistributions;
     std::vector<ContainerAlias> containerAliases;
+    int vehicleIndex = -2;
     std::unordered_set<std::string> skippedReferences;
     std::deque<std::string> ownedNames;
     std::string failure;

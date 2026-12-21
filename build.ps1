@@ -91,6 +91,13 @@ $javaSourceList = Join-Path $PSScriptRoot '.work\java-bridge-sources.txt'
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile the Java bridge.' }
 & (Join-Path $JavaHome 'bin\jar.exe') --create --file $bridgeJar --manifest (Join-Path $native 'java-agent.mf') -C $classes .
 if ($LASTEXITCODE -ne 0) { throw 'Could not package the Java bridge.' }
+# The per-build staging directory is only needed until the JAR is complete.
+$staged = Get-Item -LiteralPath $classes
+if ($staged.Parent.FullName -eq (Join-Path $PSScriptRoot '.work') -and
+    $staged.Name -match '^java-bridge-classes-[0-9a-f]{32}$' -and
+    !($staged.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    Remove-Item -LiteralPath $staged.FullName -Recurse -Force
+}
 
 New-Item -ItemType Directory -Path $animationClasses -Force | Out-Null
 $animationSource = Join-Path $PSScriptRoot 'tools\animation\WorkshopAnimationImport.java'

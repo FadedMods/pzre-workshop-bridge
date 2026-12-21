@@ -13,7 +13,7 @@ import uuid
 from LuaPerformance import run_measured
 
 
-def sweep(fork, profile, dest, name, seconds, probes, drop):
+def sweep(fork, profile, dest, name, seconds, probes, drop, realtime=False, vsync_off=False, callbacks=True):
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,22}", name):
         raise ValueError("Supply a fresh alphanumeric world name")
     world = fork/"out"/"harness"/"saves"/name
@@ -32,11 +32,12 @@ def sweep(fork, profile, dest, name, seconds, probes, drop):
     dest.mkdir(parents=True)
     (dest/"profile.tsv").write_bytes(selected)
     script = dest/"create.txt"
-    script.write_text(f"save_world {name}\nhour 12\nfog 0\nclouds 0\nwarp 8150.5 11738.5 0\nplay_mode on\n"
+    setup = ("vsync off\n" if vsync_off else "") + ("frame_dt real\n" if realtime else "")
+    script.write_text(setup + f"save_world {name}\nhour 12\nfog 0\nclouds 0\nwarp 8150.5 11738.5 0\nplay_mode on\n"
                       f"wait {seconds}\nsave\nwait 0.5\n", encoding="ascii")
     snapshot = runtime/("launch-" + uuid.uuid4().hex + ".tsv")
     env = dict(os.environ, PZRE_WORKSHOP_PROFILE=snapshot.name, PZRE_WORKSHOP_FRAME_TIMING="1",
-               PZRE_WORKSHOP_FRAME_TIMING_HARNESS="1", PZRE_WORKSHOP_LUA_CALLBACK_TIMING="1")
+               PZRE_WORKSHOP_FRAME_TIMING_HARNESS="1", PZRE_WORKSHOP_LUA_CALLBACK_TIMING="1" if callbacks else "0")
     for key in ("PZRE_WORKSHOP_LUA_TRACE", "PZRE_WORKSHOP_API_DUMP"):
         env.pop(key, None)
     before = source.stat().st_mtime_ns if source.exists() else None
@@ -63,9 +64,12 @@ if __name__ == "__main__":
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--world", required=True)
     parser.add_argument("--seconds", type=float, default=250)
+    parser.add_argument("--realtime", action="store_true", help="Use the game harness real-time clock")
+    parser.add_argument("--vsync-off", action="store_true", help="Request vsync off in the disposable harness session")
+    parser.add_argument("--no-callback-timing", action="store_true", help="Collect frame and phase times without per-callback profiling")
     parser.add_argument("--probe", type=Path, action="append", default=[], help="Extra Lua probe for this session")
     parser.add_argument("--drop", action="append", default=["ProjectALifeInteractionProbe"],
                         help="Lua stem in the profile to leave out (default: the scripted interaction probe)")
     args = parser.parse_args()
     sweep(args.fixture.resolve(), args.profile.resolve(), args.out.resolve()/args.world, args.world, args.seconds,
-          args.probe, args.drop)
+          args.probe, args.drop, args.realtime, args.vsync_off, not args.no_callback_timing)

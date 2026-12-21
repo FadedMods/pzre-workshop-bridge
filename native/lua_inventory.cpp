@@ -428,6 +428,7 @@ std::string_view nativeText(const String& text) noexcept
 
 std::optional<uint16_t> liveItemDefinition(const unsigned char* image, uint32_t id) noexcept
 {
+    const ReadableScope reads;
     const auto& inventory = layout();
     const uint32_t slot = id & itemSlotMask;
     if (!image || !slot || entry<uint8_t>(image, inventory.itemLive, slot - 1).value_or(0) == 0)
@@ -455,6 +456,9 @@ std::string_view liveItemType(const unsigned char* image, uint32_t id, const Ite
 
 std::optional<Details> details(const unsigned char* image, uint32_t id) noexcept
 {
+    // Reuse memory checks only while reading this snapshot. Item handles
+    // still validate their generation again on every call.
+    const ReadableScope reads;
     const auto index = liveItemDefinition(image, id);
     if (!index)
         return std::nullopt;
@@ -2174,6 +2178,17 @@ void LuaInventory::beginFrame(const unsigned char* gameImage, void* gameContext,
 void LuaInventory::pushPlayerInventory(lua_State* l) const
 {
     pushHandle(l, containerClass, generation, 0);
+}
+
+uint64_t LuaInventory::playerInventoryStamp() const noexcept
+{
+    if (!image || !inventoryOperationsAvailable())
+        return 0;
+    const auto owner = playerContainer(image);
+    if (!owner)
+        return 0;
+    const auto revision = entry<uint32_t>(image, inventoryOperations().containerRevisions, owner - 1);
+    return (static_cast<uint64_t>(owner) << 32) | revision.value_or(0);
 }
 
 uint32_t LuaInventory::playerHandId(bool secondary) const noexcept

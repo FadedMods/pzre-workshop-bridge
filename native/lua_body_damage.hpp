@@ -14,6 +14,7 @@ public:
     void beginFrame(const unsigned char* image, int64_t generation) noexcept;
     void endFrame() noexcept { body = nullptr; }
     int pushPlayerBodyDamage(lua_State* l) const;
+    void pushPlayerHealth(lua_State* l) const;
     float timedActionTimeModifier() const noexcept;
 
 private:

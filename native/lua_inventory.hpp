@@ -133,6 +133,7 @@ public:
     void endFrame() noexcept { context = nullptr; image = nullptr; }
     void* gameContext() const noexcept { return context; }
     void pushPlayerInventory(lua_State* l) const;
+    uint64_t playerInventoryStamp() const noexcept;
     void pushPlayerHand(lua_State* l, bool secondary) const;
     // The item id in a player hand, 0 when empty (for the stock equip events).
     uint32_t playerHandId(bool secondary) const noexcept;

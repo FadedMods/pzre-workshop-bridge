@@ -164,6 +164,7 @@ struct PlayerState {
     unsigned char actionCount;
     bool asleep = false;
     uint32_t actorStatus = 0;
+    bool ghost = false;
 };
 
 enum class AnimalPose : unsigned char { Idle, Walk, Run, Dead };

@@ -23,3 +23,11 @@ if ($Workshop) {
 }
 & $exe @params
 if ($LASTEXITCODE) { throw 'Launcher order checks failed.' }
+# Keep failed runs for inspection. Successful fixtures contain only generated test data.
+$fixture = Get-Item -LiteralPath $work
+if ($fixture.Parent.FullName -eq (Join-Path $repository '.work') -and
+    $fixture.Name -match '^order-tests-[0-9a-f]{32}$' -and
+    !($fixture.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+    !(Get-ChildItem -LiteralPath $fixture.FullName -Recurse -Force -Attributes ReparsePoint)) {
+    Remove-Item -LiteralPath $fixture.FullName -Recurse -Force
+}
