@@ -46,6 +46,7 @@ struct Config {
     std::string javaMath;
     fs::path stockLuaRoot;
     fs::path translations;
+    std::string language = "EN";
     // Project Zomboid's own Zomboid\Lua folder: read-only fallback for GameFile (layout.ini, keys, mod options).
     fs::path userLuaRoot;
     std::string stockVersion;

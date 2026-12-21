@@ -1,3 +1,4 @@
+#include "offline_text.hpp"
 #include "item_definition.hpp"
 #include "runtime.hpp"
 #include "model_preview.hpp"
@@ -32,6 +33,7 @@
 #include <cstring>
 #include <cctype>
 #include <fstream>
+#include <map>
 #include <initializer_list>
 #include <iterator>
 #include <limits>
@@ -549,6 +551,11 @@ Config readConfig(const fs::path& path)
         }
         else if (kind == "stock-lua")
             config.stockLuaRoot = fs::u8path(value);
+        else if (kind == "language") {
+            if (value != "EN" && value != "RU" && value != "PL" && value != "CN" && value != "DE" && value != "ES")
+                throw std::runtime_error("Invalid translation language");
+            config.language = value;
+        }
         else if (kind == "translations")
             config.translations = fs::u8path(value);
         else if (kind == "user-lua")
@@ -1202,6 +1209,29 @@ std::optional<std::wstring> redirectImportedFile(const wchar_t* path)
         }
         return paths;
     }();
+    // The fork's bundled Noto Sans lacks CJK glyphs. Use an installed
+    // system font for Chinese without modifying or distributing font files.
+    if (pathSuffix(lowered, L"pzre/font/noto_sans/static/notosans-regular.ttf") &&
+        runtimeConfig().language == "CN") {
+        wchar_t windows[MAX_PATH];
+        const UINT length = GetWindowsDirectoryW(windows, MAX_PATH);
+        if (length && length < MAX_PATH) {
+            for (const auto* name : { L"msyh.ttc", L"simsun.ttc" }) {
+                const auto font = (fs::path(windows) / L"Fonts" / name).wstring();
+                if (regularFile(font)) {
+                    rememberRedirect(L"pzre/font/noto_sans/static/notosans-regular.ttf");
+                    return font;
+                }
+            }
+        }
+    }
+    if (pathSuffix(lowered, L"pzre/texts/ui.json")) {
+        auto found = bakedPaths.find(L"pzre/texts/ui.json");
+        if (found != bakedPaths.end() && regularFile(found->second)) {
+            rememberRedirect(found->first);
+            return found->second;
+        }
+    }
     size_t data = lowered.rfind(L"/data/");
     if (lowered.rfind(L"data/", 0) == 0 || data != std::wstring::npos) {
         auto key = data == std::wstring::npos ? lowered : lowered.substr(data + 1);
@@ -2063,6 +2093,165 @@ extern "C" __declspec(dllexport) uint64_t PzreOpenWardrobe(const pzre::OdinStrin
 }
 
 namespace pzre {
+// The companion runs independently. A slot goes from free (0) to input (1)
+// to output (2). Rendering never waits for inference or accesses the network.
+namespace {
+struct TranslationSlot {
+    volatile LONG state;
+    char bytes[4092];
+};
+static_assert(sizeof(TranslationSlot) == 4096);
+class TranslationQueue {
+    TranslationSlot* slots = nullptr;
+    std::map<std::string, std::string, std::less<>> cache;
+    std::array<std::string, 128> pending;
+    std::mutex lock;
+    ULONGLONG lastPoll = 0;
+    size_t next = 0;
+public:
+    TranslationQueue() {
+        wchar_t channel[80]{};
+        const auto n = GetEnvironmentVariableW(L"PZRE_TRANSLATION_CHANNEL", channel, 80);
+        if (!n || n >= 80 || std::wstring_view(channel).substr(0, 20) != L"Local\\PzreTranslate-") return;
+        HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+            static_cast<DWORD>(pending.size() * sizeof(TranslationSlot)), channel);
+        if (mapping) {
+            slots = static_cast<TranslationSlot*>(MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0,
+                pending.size() * sizeof(TranslationSlot)));
+            CloseHandle(mapping);
+        }
+    }
+    ~TranslationQueue() { if (slots) UnmapViewOfFile(slots); }
+    std::string lookup(std::string_view text) {
+        if (!slots) return {};
+        std::unique_lock<std::mutex> guard(lock, std::try_to_lock);
+        if (!guard) return {};
+        auto now = GetTickCount64();
+        if (now - lastPoll >= 16) {
+            lastPoll = now;
+            for (size_t i = 0; i < pending.size(); ++i) {
+                if (pending[i].empty() || InterlockedCompareExchange(&slots[i].state, 2, 2) != 2) continue;
+                auto& slot = slots[i];
+                const auto length = strnlen(slot.bytes, sizeof slot.bytes);
+                if (length < sizeof slot.bytes && pending[i] != std::string_view(slot.bytes, length))
+                    cache[pending[i]].assign(slot.bytes, length);
+                pending[i].clear();
+                InterlockedExchange(&slot.state, 0);
+            }
+        }
+        const auto hit = cache.find(text);
+        if (hit != cache.end()) return hit->second;
+        if (cache.size() >= 8192) {
+            cache.clear();
+            for (const auto& entry : pending) if (!entry.empty()) cache.try_emplace(entry);
+        }
+        for (size_t i = 0; i < pending.size(); ++i) {
+            const auto index = next++ % pending.size();
+            if (!pending[index].empty()) continue;
+            pending[index].assign(text);
+            cache.try_emplace(pending[index]);
+            auto& slot = slots[index];
+            std::memcpy(slot.bytes, text.data(), text.size());
+            slot.bytes[text.size()] = 0;
+            InterlockedExchange(&slot.state, 1);
+            break;
+        }
+        return {};
+    }
+};
+}
+
+std::string offlineText(std::string_view text) noexcept
+{
+    try {
+        if (text.size() < 3 || text.size() > 2048 || text.find('\0') != text.npos ||
+            text.find_first_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") == text.npos ||
+            text.find("###") != text.npos || text.find("://") != text.npos ||
+            text.find('\\') != text.npos || runtimeConfig().language == "EN") return {};
+        static TranslationQueue queue;
+        return queue.lookup(text);
+    } catch (...) { return {}; }
+}
+
+using DisplayLabels = std::map<std::string, std::string, std::less<>>;
+
+static std::string inventoryLabel(std::string_view text, const DisplayLabels& labels)
+{
+    for (const std::string_view prefix : {"Amount:", "Remaining:", "Condition:"}) {
+        if (text.substr(0, prefix.size()) != prefix) continue;
+        const auto value = text.substr(prefix.size());
+        const auto translation = labels.find(prefix);
+        if (translation != labels.end() && value.find_first_not_of(" 0123456789./%L") == value.npos)
+            return translation->second + std::string(value);
+    }
+    if (text.back() == ')') {
+        const auto suffix = text.rfind(" (");
+        if (suffix != text.npos) {
+            auto state = labels.find(text.substr(suffix + 1));
+            if (state != labels.end())
+                return std::string(text.substr(0, suffix + 1)) + state->second;
+        }
+    }
+    if (text.substr(0, 5) != "Age: ") return {};
+    text.remove_prefix(5);
+    auto format = labels.find("Age: %1 days (stale at %2, rotten at %3)");
+    if (format == labels.end()) return {};
+    std::string output = format->second;
+    char slot[] = "%1";
+    for (const std::string_view delimiter : {" days (stale at ", ", rotten at ", ")"}) {
+        const auto end = text.find(delimiter);
+        const auto at = output.find(slot);
+        if (!end || end == text.npos || at == output.npos || text.find_first_not_of("0123456789.") != end)
+            return {};
+        output.replace(at, 2, text.data(), end);
+        text.remove_prefix(end + delimiter.size());
+        ++slot[1];
+    }
+    return text.empty() ? output : std::string{};
+}
+
+extern "C" __declspec(dllexport) void* PzreShapeLabel(void* result, void* font, const OdinString* label,
+    void* options, void* allocator, void* context) noexcept
+{
+    static const auto original = reinterpret_cast<decltype(&PzreShapeLabel)>(
+        reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr)) + 0x3f5050);
+    OdinString display = *label;
+    std::string formatted;
+    try {
+        if (label->size > 0 && label->size <= 2048 && runtimeConfig().language != "EN") {
+            const std::string_view text(label->data, static_cast<size_t>(label->size));
+            // The table owns the bytes for the lifetime of the game. Only the
+            // shaping input changes; widget IDs and player data remain intact.
+            static const auto labels = [] {
+                DisplayLabels table;
+                const auto& assets = runtimeConfig().bakedAssets;
+                auto file = assets.find("bridge/display.tsv");
+                if (file != assets.end()) {
+                    std::ifstream input(gameFolder() / fs::u8path(file->second));
+                    std::string line;
+                    while (std::getline(input, line)) {
+                        const auto split = line.find('\t');
+                        if (split != std::string::npos && split && split + 1 < line.size())
+                            table.emplace(line.substr(0, split), line.substr(split + 1));
+                    }
+                }
+                return table;
+            }();
+            const auto translated = labels.find(text);
+            if (translated != labels.end())
+                display = { translated->second.data(), static_cast<int64_t>(translated->second.size()) };
+            else {
+                if (text.back() == ')' || text.front() == 'A' || text.front() == 'R' || text.front() == 'C')
+                    formatted = inventoryLabel(text, labels);
+                if (formatted.empty()) formatted = offlineText(text);
+                if (!formatted.empty())
+                    display = { formatted.data(), static_cast<int64_t>(formatted.size()) };
+            }
+        }
+    } catch (...) {}
+    return original(result, font, &display, options, allocator, context);
+}
+
 extern "C" __declspec(dllexport) HANDLE WINAPI PzreCreateFileW(LPCWSTR name, DWORD access, DWORD share,
     LPSECURITY_ATTRIBUTES security, DWORD disposition, DWORD flags, HANDLE templateFile) noexcept
 {

@@ -1,0 +1,73 @@
+EN	RU	PL	CN	DE	ES
+Inventory	Инвентарь	Ekwipunek	物品栏	Inventar	Inventario
+Ground	Земля	Podłoże	地面	Boden	Suelo
+SKILLS	НАВЫКИ	UMIEJĘTNOŚCI	技能	FÄHIGKEITEN	HABILIDADES
+Survivor	Выживший	Ocalały	幸存者	Überlebender	Superviviente
+Unemployed	Безработный	Bezrobotny	无业	Arbeitslos	Desempleado
+Survived	Прожито	Przeżyto	存活时间	Überlebt	Tiempo con vida
+Body	Тело	Ciało	身体	Körper	Cuerpo
+Constitution	Телосложение	Wytrzymałość	体质	Konstitution	Constitución
+Stomach	Желудок	Żołądek	肠胃	Magen	Estómago
+Rest	Отдых	Odpoczynek	休息	Erholung	Descanso
+Mind	Разум	Umysł	心智	Geist	Mente
+Composure	Самообладание	Opanowanie	镇定	Gelassenheit	Compostura
+Perception	Восприятие	Percepcja	感知	Wahrnehmung	Percepción
+Learning	Обучение	Nauka	学习	Lernfähigkeit	Aprendizaje
+Handling	Управление	Obsługa	操控	Handhabung	Manejo
+Acclimatization	Акклиматизация	Aklimatyzacja	环境适应	Akklimatisierung	Aclimatación
+Driving	Вождение	Prowadzenie	驾驶	Fahren	Conducción
+Brawling	Рукопашный бой	Walka wręcz	徒手格斗	Faustkampf	Pelea
+level reached	уровень получен	osiągnięty poziom	已达到等级	Stufe erreicht	nivel alcanzado
+XP into the next level	прогресс уровня	postęp do kolejnego poziomu	升级进度	Fortschritt zur nächsten Stufe	progreso al siguiente nivel
+perk earned	навык получен	zdobyty atut	已获专长	Vorteil erhalten	ventaja obtenida
+locked	заблокировано	zablokowane	未解锁	gesperrt	bloqueado
+XP boosts	бонусы опыта	premie do PD	经验加成	EP-Boni	bonos de EXP
+a skill book	учебник	podręcznik	技能书	Lehrbuch	libro de habilidad
+Loot	Добыча	Łup	战利品	Beute	Botín
+Equipment	Снаряжение	Wyposażenie	装备	Ausrüstung	Equipo
+Backpack	Рюкзак	Plecak	背包	Rucksack	Mochila
+Floor	Пол	Podłoga	地板	Fußboden	Piso
+Transfer All	Переложить всё	Przenieś wszystko	全部转移	Alles verschieben	Transferir todo
+Loot All	Забрать всё	Weź wszystko	全部拿取	Alles nehmen	Recoger todo
+Weight	Вес	Waga	重量	Gewicht	Peso
+Health	Здоровье	Zdrowie	健康	Gesundheit	Salud
+Skills	Навыки	Umiejętności	技能	Fähigkeiten	Habilidades
+Crafting	Ремесло	Rzemiosło	制作	Handwerk	Fabricación
+Character	Персонаж	Postać	角色	Charakter	Personaje
+Search	Поиск	Szukaj	搜索	Suche	Buscar
+Player	Игрок	Gracz	玩家	Spieler	Jugador
+Items	Предметы	Przedmioty	物品	Gegenstände	Objetos
+Vehicles	Транспорт	Pojazdy	车辆	Fahrzeuge	Vehículos
+Farming	Земледелие	Rolnictwo	农业	Landwirtschaft	Agricultura
+Network	Сеть	Sieć	网络	Netzwerk	Red
+World	Мир	Świat	世界	Welt	Mundo
+View	Вид	Widok	视图	Ansicht	Vista
+Weather	Погода	Pogoda	天气	Wetter	Clima
+Light	Свет	Światło	光照	Licht	Luz
+Game UI	Интерфейс игры	Interfejs gry	游戏界面	Spieloberfläche	Interfaz del juego
+Defaults	По умолчанию	Domyślne	默认设置	Standardwerte	Predeterminados
+Zombies	Зомби	Zombie	僵尸	Zombies	Zombis
+Clock	Часы	Zegar	时钟	Uhr	Reloj
+Stats	Статистика	Statystyki	统计	Statistik	Estadísticas
+Log	Журнал	Dziennik	日志	Protokoll	Registro
+Audio	Звук	Dźwięk	音频	Ton	Sonido
+None	Нет	Brak	无	Keine	Ninguno
+Action	Действие	Akcja	操作	Aktion	Acción
+Other	Другое	Inne	其他	Sonstiges	Otros
+Transfer all	Переложить всё	Przenieś wszystko	全部转移	Alles verschieben	Transferir todo
+Loot all	Забрать всё	Weź wszystko	全部拿取	Alles nehmen	Recoger todo
+Category:	Категория:	Kategoria:	类别：	Kategorie:	Categoría:
+(Fresh)	(свежее)	(świeże)	(新鲜)	(frisch)	(fresco)
+(Stale)	(несвежее)	(nieświeże)	(不新鲜)	(alt)	(pasado)
+(Rotten)	(гнилое)	(zgniłe)	(腐烂)	(verdorben)	(podrido)
+(Cooked)	(готовое)	(ugotowane)	(已烹饪)	(gekocht)	(cocinado)
+(Burnt)	(подгорелое)	(spalone)	(烧焦)	(verbrannt)	(quemado)
+(Frozen)	(заморожено)	(zamrożone)	(冷冻)	(gefroren)	(congelado)
+(Empty)	(пусто)	(puste)	(空)	(leer)	(vacío)
+(Broken)	(сломано)	(zepsute)	(损坏)	(kaputt)	(roto)
+(Wet)	(мокрое)	(mokre)	(潮湿)	(nass)	(mojado)
+(Dirty)	(грязное)	(brudne)	(脏)	(schmutzig)	(sucio)
+Age: %1 days (stale at %2, rotten at %3)	Дней: %1 (несвежее с %2, гниёт с %3)	Dni: %1 (nieświeże po %2, zgniłe po %3)	已过 %1 天（%2 天后不新鲜，%3 天后腐烂）	Alter: %1 Tage (alt ab %2, verdorben ab %3)	Días: %1 (pierde frescura a los %2, se pudre a los %3)
+Amount:	Объём:	Objętość:	容量：	Menge:	Cantidad:
+Remaining:	Осталось:	Pozostało:	剩余：	Verbleibend:	Restante:
+Condition:	Состояние:	Stan:	耐久度：	Zustand:	Estado:

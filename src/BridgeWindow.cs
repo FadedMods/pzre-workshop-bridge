@@ -21,6 +21,10 @@ namespace PzreWorkshopBridge
         private static readonly Color Blood = Color.FromArgb(168, 56, 46);
         private static readonly Color Chosen = Color.FromArgb(58, 42, 34);
 
+        private readonly ComboBox language = new ComboBox {
+            DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = 145,
+            AccessibleName = "Game language", BackColor = Panel, ForeColor = Paper
+        };
         private readonly TextBox fork = new TextBox();
         private readonly TextBox version = new TextBox { Text = ForkInstall.DefaultStockVersion, Width = 88 };
         private readonly CheckBox includeLocal = new CheckBox {
@@ -87,8 +91,14 @@ namespace PzreWorkshopBridge
                 Text = "Steam Workshop, ZombieBuddy, and FJL mods for PZ: RE", AutoSize = true, Location = new Point(100, 50),
                 ForeColor = Muted, BackColor = header.BackColor
             });
-            var support = new Panel { Dock = DockStyle.Right, Width = 136, BackColor = header.BackColor };
-            copyLogs.Location = new Point(0, 26);
+            language.Items.AddRange(StockTranslations.Names);
+            language.SelectedIndex = 0;
+            language.Location = new Point(0, 39);
+            tips.SetToolTip(language, "Game and mod translations where available. Missing text stays in English. Save with Load mods or Launch.");
+            var support = new Panel { Dock = DockStyle.Right, Width = 298, BackColor = header.BackColor };
+            support.Controls.Add(new Label { Text = "Game language", AutoSize = true, Location = new Point(0, 17), ForeColor = Paper });
+            support.Controls.Add(language);
+            copyLogs.Location = new Point(162, 26);
             copyLogs.Click += async (sender, args) => await CopyLogs();
             tips.SetToolTip(copyLogs, "Copy a compatibility report and review it before sharing. Nothing is uploaded.");
             support.Controls.Add(copyLogs);
@@ -409,11 +419,12 @@ namespace PzreWorkshopBridge
                 SetStatus("Preparing " + ids.Length + " selected mod(s). New asset bakes can take several minutes.");
                 byte[] profile = null;
                 bool useModUi = replaceNativeUi.Checked;
+                string locale = StockTranslations.Codes[language.SelectedIndex];
                 string bake = await Task.Run(() =>
                 {
                     runtime.Install();
                     installation.Install();
-                    return runtime.Configure(catalog, ids, new string[0], new string[0], null, out profile, useModUi);
+                    return runtime.Configure(catalog, ids, new string[0], new string[0], null, out profile, useModUi, locale);
                 });
                 Fill(catalog, ids, root);
                 tips.SetToolTip(status, string.Join(Environment.NewLine,
@@ -446,7 +457,7 @@ namespace PzreWorkshopBridge
         {
             string[] ids = CurrentSelection(root);
             return new CompatibilityReport(root, version.Text.Trim(), includeLocal.Checked, replaceNativeUi.Checked,
-                ids == null ? null : catalog, ids ?? new string[0]);
+                ids == null ? null : catalog, ids ?? new string[0], StockTranslations.Codes[language.SelectedIndex]);
         }
 
         // Invalid path input can itself be the launch error the user wants to report.
@@ -704,6 +715,7 @@ namespace PzreWorkshopBridge
                         var runtime = new ForkRuntime(new ForkInstall(root));
                         selected = await Task.Run(() => runtime.SelectedMods());
                         replaceNativeUi.Checked = await Task.Run(() => runtime.SelectedModUi());
+                        language.SelectedIndex = Array.IndexOf(StockTranslations.Codes, await Task.Run(() => runtime.SelectedLanguage()));
                     }
                 }
                 Catalog catalog = await Scan();
@@ -817,6 +829,7 @@ namespace PzreWorkshopBridge
             restore.Enabled = !value;
             sort.Enabled = !value && selectionOrder.Length > 0;
             browse.Enabled = !value;
+            language.Enabled = !value;
             copyLogs.Enabled = !value;
             includeLocal.Enabled = !value;
             replaceNativeUi.Enabled = !value;

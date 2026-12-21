@@ -1,3 +1,4 @@
+#include "offline_text.hpp"
 #include "lua_ui_assets.hpp"
 #include "ui_text.hpp"
 #include "lua.h"
@@ -261,7 +262,7 @@ void LuaUiAssets::expose(lua_State* l, const Config& config, const fs::path& sto
     if (!stock.empty())
         roots.insert(roots.begin(), stock);
     canonicalize(roots);
-    loadFonts();
+    loadFonts(config.language);
     if (bridgeLayout() || eightELayout())
         loadNativeAtlas();
     loadItemIcons(config);
@@ -370,9 +371,11 @@ fs::path LuaUiAssets::resolve(const fs::path& relative) const
     return resolveMedia(roots, relative);
 }
 
-void LuaUiAssets::loadFonts()
+void LuaUiAssets::loadFonts(const std::string& language)
 {
-    std::ifstream stream(resolve(fs::path(L"fonts/EN/fonts.txt")));
+    auto catalog = resolve(fs::path(L"fonts") / fs::u8path(language) / L"fonts.txt");
+    if (catalog.empty() || !fs::is_regular_file(catalog)) catalog = resolve(fs::path(L"fonts/EN/fonts.txt"));
+    std::ifstream stream(catalog);
     std::string line, fontName;
     while (std::getline(stream, line)) {
         const auto value = trim(line);
@@ -571,6 +574,8 @@ int LuaUiAssets::measureString(lua_State* l)
     }
     if (length > INT_MAX)
         return luaL_argerror(l, 3, "text is too large to measure");
+    const auto translated = offlineText({value, length});
+    if (!translated.empty()) { value = translated.data(); length = translated.size(); }
     const int size = MultiByteToWideChar(CP_UTF8, 0, value, static_cast<int>(length), nullptr, 0);
     std::wstring text(static_cast<size_t>(size), L'\0');
     if (size != 0)

@@ -22,7 +22,7 @@ inline int stockMeasureFont(std::string_view font, int lineHeight) noexcept
 
 class UiText {
 public:
-    void expose(lua_State* l, const fs::path& mediaRoot, const fs::path& translationsFile);
+    void expose(lua_State* l, const fs::path& mediaRoot, const fs::path& translationsFile, const std::string& language);
     std::optional<std::string_view> itemName(const std::string& fullType) const noexcept;
 
 private:

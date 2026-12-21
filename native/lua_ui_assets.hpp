@@ -46,7 +46,7 @@ private:
     std::unordered_map<std::string, UiAtlasRegion> itemIcons;
     fs::path itemAtlasFile;
     fs::path resolve(const fs::path& relative) const;
-    void loadFonts();
+    void loadFonts(const std::string& language);
     void loadNativeAtlas();
     void loadItemIcons(const Config& config);
     const Font& font(lua_State* l, int argument);

@@ -3,7 +3,7 @@
 #include <stdexcept>
 
 namespace pzre {
-void exposeStockValues(lua_State* l)
+void exposeStockValues(lua_State* l, const char* language)
 {
     // Value types used without a native world or UI object.
     static constexpr char code[] = R"lua(
@@ -19,24 +19,34 @@ function table.newarray(...)
 end
 function table.isempty(value) return next(value) == nil end
 
--- StockTranslations and the fork's UI font catalog currently load EN only.
--- All callers see the same Language object for the active and default locale.
 do
-    local language = {}
-    function language:name() return "EN" end
-    function language:text() return "English" end
-    function language:base() return nil end
-    function language:isAzerty() return false end
-    language.toString = language.name
-    setmetatable(language, {__tostring=language.name})
+    local selected = ...
+    local available = {}
+    local function locale(code, name)
+        local value = {}
+        function value:name() return code end
+        function value:text() return name end
+        function value:base() return nil end
+        function value:isAzerty() return false end
+        value.toString = value.name
+        available[code] = setmetatable(value, {__tostring=value.name})
+    end
+    locale("EN", "English")
+    locale("RU", "Russian")
+    locale("PL", "Polski")
+    locale("CN", "Chinese (Simplified)")
+    locale("DE", "Deutsch")
+    locale("ES", "Español (España)")
     Translator = {}
-    function Translator.getLanguage() return language end
-    Translator.getDefaultLanguage = Translator.getLanguage
+    function Translator.getLanguage() return available[selected] or available.EN end
+    function Translator.getDefaultLanguage() return available.EN end
     function Translator.getAvailableLanguage()
         local list = ArrayList.new()
-        list:add(language)
+        for _, id in ipairs({"EN","RU","PL","CN","DE","ES"}) do list:add(available[id]) end
         return list
     end
+    function Translator.getRecipeName(id) return getTextOrNull("Recipe_" .. id) or id end
+    function Translator.getMoveableDisplayName(id) return getTextOrNull("Moveable_" .. id) or id end
     function Translator.getText(...) return getText(...) end
     function Translator.getTextOrNull(...) return getTextOrNull(...) end
 end
@@ -283,8 +293,10 @@ function ZombRandFloat(low, high)
     return low + random() * (high - low)
 end
 )lua";
-    if (luaL_loadbufferx(l, code, sizeof code - 1, "=PZ: RE stock value API", "t") != LUA_OK ||
-        lua_pcall(l, 0, 0, 0) != LUA_OK)
+    if (luaL_loadbufferx(l, code, sizeof code - 1, "=PZ: RE stock value API", "t") != LUA_OK)
+        throw std::runtime_error(lua_tostring(l, -1));
+    lua_pushstring(l, language);
+    if (lua_pcall(l, 1, 0, 0) != LUA_OK)
         throw std::runtime_error(lua_tostring(l, -1));
 }
 }

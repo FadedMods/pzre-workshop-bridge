@@ -1,3 +1,4 @@
+#include "offline_text.hpp"
 #include "runtime.hpp"
 #include "survivor_locomotion.hpp"
 #include "runtime_performance.hpp"
@@ -94,7 +95,7 @@
 #include <utility>
 
 namespace pzre {
-void exposeStockValues(lua_State* l);
+void exposeStockValues(lua_State* l, const char* language);
 
 namespace {
 char animationStateKey;
@@ -199,7 +200,7 @@ public:
         installScriptHelpers(l);
         exposeLuaModStorage(l, luaCacheRoot, config);
         exposeModInfo(l, config);
-        exposeStockValues(l);
+        exposeStockValues(l, config.language.c_str());
         exposeCore(l, config.stockVersion);
         // Kahlua's __classmetatables reach the bridge's shared class metatables through this (UI chunk).
         lua_pushcfunction(l, [](lua_State* current) {
@@ -882,7 +883,7 @@ end
             else
                 log("Stock Lua module root unavailable", config.stockLuaRoot.u8string().c_str());
         }
-        uiText.expose(l, stockLuaRoot.parent_path(), config.translations);
+        uiText.expose(l, stockLuaRoot.parent_path(), config.translations, config.language);
         if (sandbox)
             exposeSandbox(l, *sandbox);
         if (ef4Layout() || bridgeLayout() || f95Layout() || eightELayout()) {
@@ -2036,7 +2037,10 @@ end
                     lua_pop(l, 1);
                     lua_getfield(l, -1, "text");
                     if (const char* text = lua_tostring(l, -1))
-                        command.text = text;
+                    {
+                        if (command.kind == "text") command.text = offlineText(text);
+                        if (command.text.empty()) command.text = text;
+                    }
                     lua_pop(l, 1);
                     lua_getfield(l, -1, "align");
                     if (const char* align = lua_tostring(l, -1))

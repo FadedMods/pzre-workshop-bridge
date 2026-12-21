@@ -1,3 +1,4 @@
+#include "offline_text.hpp"
 #include "ui_text.hpp"
 #include "fjl_runtime.hpp"
 #include "lua.h"
@@ -40,6 +41,8 @@ std::wstring wideText(lua_State* l, int index)
 {
     size_t length = 0;
     const char* text = luaL_checklstring(l, index, &length);
+    const auto translated = offlineText({text, length});
+    if (!translated.empty()) { text = translated.data(); length = translated.size(); }
     const auto bytes = static_cast<int>(length);
     if (bytes == 0)
         return {};
@@ -329,7 +332,7 @@ std::optional<std::string_view> UiText::itemName(const std::string& fullType) co
     return found == translations.end() ? std::nullopt : std::optional<std::string_view>(found->second);
 }
 
-void UiText::expose(lua_State* l, const fs::path& mediaRoot, const fs::path& translationsFile)
+void UiText::expose(lua_State* l, const fs::path& mediaRoot, const fs::path& translationsFile, const std::string& language)
 {
     if (!translationsFile.empty()) {
         try { loadTranslations(translationsFile); }
@@ -353,7 +356,9 @@ void UiText::expose(lua_State* l, const fs::path& mediaRoot, const fs::path& tra
     if (mediaRoot.empty())
         return;
     media = mediaRoot;
-    std::ifstream input(media / L"fonts/EN/fonts.txt");
+    auto catalog = media / L"fonts" / fs::u8path(language) / L"fonts.txt";
+    if (!fs::is_regular_file(catalog)) catalog = media / L"fonts/EN/fonts.txt";
+    std::ifstream input(catalog);
     std::string token, name;
     while (input >> token) {
         if (token == "font") {

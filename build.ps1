@@ -1,5 +1,5 @@
 param([string]$JavaHome, [string]$CMakePath, [string]$FjlAgentJar, [string]$OutputPath, [string]$StockGameJar,
-    [string]$SourceLinkedWorkshop, [switch]$CleanNative)
+    [string]$SourceLinkedWorkshop, [switch]$CleanNative, [switch]$WithOfflineTranslation)
 
 $ErrorActionPreference = 'Stop'
 $linkedReceipt = $null
@@ -121,6 +121,8 @@ $resources = @(
     '/resource:' + $FjlAgentJar + ',Pzre.FjlRuntime'
     '/resource:' + (Join-Path $native 'third_party\lua\LICENSE.txt') + ',Pzre.LuaNotice'
     '/resource:' + (Join-Path $PSScriptRoot 'assets\stock-lua-api-42.23.0.tsv') + ',Pzre.StockLuaApi'
+    '/resource:' + (Join-Path $PSScriptRoot 'assets\fork-ui.tsv') + ',Pzre.ForkUi'
+    '/resource:' + (Join-Path $PSScriptRoot 'assets\display-labels.tsv') + ',Pzre.DisplayLabels'
     '/resource:' + $mark + ',Pzre.Mark'
 )
 
@@ -139,5 +141,9 @@ try {
 }
 finally {
     if ($linkedIdentity) { Remove-Item -LiteralPath $linkedIdentity }
+}
+if ($WithOfflineTranslation) {
+    & python -B (Join-Path $PSScriptRoot 'tools\stage_offline.py') (Split-Path -Parent $output)
+    if ($LASTEXITCODE -ne 0) { throw "Could not stage the offline language companion." }
 }
 Get-Item -LiteralPath $output

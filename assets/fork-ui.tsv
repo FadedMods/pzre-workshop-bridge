@@ -1,0 +1,194 @@
+key	RU	PL	CN	DE	ES
+PZ_Map_You	Вы	Ty	你	Du	Tú
+PZ_Panel_Gear	Снаряжение	Ekwipunek	装备	Ausrüstung	Equipo
+PZ_MapOption_RemoteSymbols	Метки других игроков	Symbole innych graczy	其他玩家的标记	Symbole anderer Spieler	Símbolos de otros jugadores
+PZ_optionscreen_FadeZombies	Зомби исчезают за пределами видимости	Wygaszaj zombie poza polem widzenia	淡出视野外的丧尸	Zombies außerhalb des Sichtfelds ausblenden	Desvanecer zombis fuera del campo de visión
+PZ_optionscreen_KeysDefault	По умолчанию	Domyślne	默认	Standard	Predeterminado
+PZ_optionscreen_KeysClick	Нажмите клавишу, чтобы изменить назначение	Kliknij klawisz, aby go zmienić	点击按键以更改绑定	Taste zum Ändern anklicken	Pulsa una tecla para cambiarla
+PZ_optionscreen_KeysListen	Нажмите новую клавишу, Delete для сброса или Esc для отмены	Naciśnij nowy klawisz, Delete, aby wyczyścić, lub Esc, aby zachować	按下新按键，按 Delete 清除，按 Esc 保留原设置	Neue Taste drücken, Entf zum Löschen oder Esc zum Beibehalten	Pulsa la nueva tecla, Supr para borrar o Esc para conservar
+UI_NewGame_Creative	Творческий режим	Tryb kreatywny	创造模式	Kreativmodus	Modo creativo
+UI_NewGame_Creative_desc	Стройте мгновенно и бесплатно, летайте и создавайте предметы. Зомби появятся только по вашему желанию.	Buduj od razu i bez kosztów, lataj i twórz przedmioty. Zombie pojawią się tylko na twoje życzenie.	免费即时建造、飞行、生成所需物品。除非你主动生成，否则不会出现丧尸。	Sofort kostenlos bauen, fliegen und Gegenstände erzeugen. Zombies erscheinen nur auf deinen Wunsch.	Construye gratis al instante, vuela y genera lo que necesites. Solo habrá zombis si los añades.
+Sandbox_Creative	Творческий режим	Tryb kreatywny	创造模式	Kreativmodus	Modo creativo
+Sandbox_CreativeTools	Инструменты творчества	Narzędzia kreatywne	创造工具	Kreativwerkzeuge	Herramientas creativas
+Sandbox_CreativeTools_tooltip	Открывает инструменты на вкладке творчества в меню Tab. Мир навсегда получит отметку творческого режима.	Włącza narzędzia w zakładce kreatywnej panelu Tab. Świat zostanie trwale oznaczony jako kreatywny.	启用 Tab 面板中的创造选项卡和工具。此世界将永久标记为创造模式。	Aktiviert den Kreativreiter und seine Werkzeuge im Tab-Menü. Die Welt wird dauerhaft als kreativ markiert.	Activa la pestaña creativa y sus herramientas en el panel de Tab. El mundo quedará marcado como creativo para siempre.
+Sandbox_Title_CreativeStart	В начале игры	Na początku	游戏开始时	Zu Beginn	Al empezar
+Sandbox_CreativeGod	Бессмертие	Nieśmiertelność	无敌模式	Unverwundbarkeit	Modo dios
+Sandbox_CreativeGhost	Режим призрака	Tryb ducha	幽灵模式	Geistermodus	Modo fantasma
+Sandbox_CreativeInstant	Мгновенные действия	Natychmiastowe czynności	即时完成动作	Sofortige Aktionen	Acciones instantáneas
+Sandbox_CreativeNoMaterials	Стройка без материалов	Buduj bez materiałów	建造无需材料	Ohne Material bauen	Construir sin materiales
+PZ_Menu_Creative	ИНСТРУМЕНТЫ ТВОРЧЕСТВА	NARZĘDZIA KREATYWNE	创造工具	KREATIVWERKZEUGE	HERRAMIENTAS CREATIVAS
+PZ_Menu_Creative_Ask	Включить инструменты творчества? Сохранение навсегда получит отметку творческого режима.	Włączyć narzędzia kreatywne? Zapis zostanie trwale oznaczony jako kreatywny.	要为此世界启用创造工具吗？存档将永久标记为创造模式。	Kreativwerkzeuge aktivieren? Der Spielstand wird dauerhaft als kreativ markiert.	¿Activar las herramientas creativas? La partida quedará marcada como creativa para siempre.
+PZ_Load_Creative	Инструменты творчества включены	Narzędzia kreatywne włączone	已启用创造工具	Kreativwerkzeuge aktiv	Herramientas creativas activadas
+PZ_Panel_Creative	Творчество	Tworzenie	创造	Kreativ	Creativo
+PZ_Creative_Player	Игрок	Gracz	玩家	Spieler	Jugador
+PZ_Creative_Build	Строить	Buduj	建造	Bauen	Construir
+PZ_Creative_Vehicles	Транспорт	Pojazdy	车辆	Fahrzeuge	Vehículos
+PZ_Creative_Items	Предметы	Przedmioty	物品	Gegenstände	Objetos
+PZ_Creative_World	Мир	Świat	世界	Welt	Mundo
+PZ_Creative_Places	Места	Miejsca	地点	Orte	Lugares
+PZ_Creative_Safety	Защита	Bezpieczeństwo	安全	Sicherheit	Seguridad
+PZ_Creative_Moving	Перемещение	Poruszanie się	移动	Fortbewegung	Desplazamiento
+PZ_Creative_Actions	Действия и снаряжение	Czynności i sprzęt	动作与装备	Aktionen und Ausrüstung	Acciones y equipo
+PZ_Creative_Building	Строительство	Budowanie	建筑	Bau	Construcción
+PZ_Creative_Character	Персонаж	Postać	角色	Charakter	Personaje
+PZ_Creative_Heal	Вылечить	Ulecz	治疗	Heilen	Curar
+PZ_Creative_Skills_Note	Навыки (K) — удерживая Shift, нажмите на уровень или проведите по шкале.	Na ekranie umiejętności (K) przytrzymaj Shift i kliknij poziom lub przeciągnij po paskach.	在技能界面（K）按住 Shift 点击等级，或沿进度条拖动。	Im Fertigkeitsmenü (K) mit gedrückter Umschalttaste eine Stufe anklicken oder über die Balken ziehen.	En la pantalla de habilidades (K), mantén Mayús y pulsa un nivel o arrastra por las barras.
+PZ_Cheat_God	Бессмертие	Nieśmiertelność	无敌模式	Unverwundbarkeit	Modo dios
+PZ_Cheat_Ghost	Призрак	Duch	幽灵模式	Geistermodus	Modo fantasma
+PZ_Cheat_NoAttack	Зомби не атакуют	Zombie nie atakują	丧尸不攻击	Zombies greifen nicht an	Los zombis no atacan
+PZ_Cheat_Endurance	Бесконечная выносливость	Bez limitu wytrzymałości	无限耐力	Unbegrenzte Ausdauer	Resistencia ilimitada
+PZ_Cheat_NoClip	Сквозь стены	Przenikanie	穿墙	Durch Wände gehen	Atravesar paredes
+PZ_Cheat_FastMove	Быстрое движение	Szybki ruch	快速移动	Schnelle Bewegung	Movimiento rápido
+PZ_Cheat_Carry	Любой вес	Bez limitu udźwigu	无限负重	Unbegrenzte Traglast	Carga ilimitada
+PZ_Cheat_Moveable	Свободное перемещение мебели	Swobodne przenoszenie mebli	自由搬运家具	Möbel frei bewegen	Mover muebles libremente
+PZ_Cheat_Instant	Мгновенные действия	Natychmiastowe czynności	即时完成动作	Sofortige Aktionen	Acciones instantáneas
+PZ_Cheat_Ammo	Бесконечные патроны	Nieskończona amunicja	无限弹药	Unbegrenzte Munition	Munición infinita
+PZ_Cheat_Recipes	Все рецепты известны	Znajomość wszystkich przepisów	掌握全部配方	Alle Rezepte kennen	Conocer todas las recetas
+PZ_Cheat_Needs	Потребности удовлетворены	Zaspokojone potrzeby	需求保持满足	Bedürfnisse bleiben erfüllt	Necesidades siempre cubiertas
+PZ_Cheat_NoMaterials	Без материалов	Bez materiałów	无需材料	Ohne Material	Sin materiales
+PZ_Cheat_NoSkills	Без навыков	Bez umiejętności	无需技能	Ohne Fertigkeiten	Sin habilidades
+PZ_Creative_Undo	Отменить	Cofnij	撤销	Rückgängig	Deshacer
+PZ_Creative_Redo	Повторить	Ponów	重做	Wiederholen	Rehacer
+PZ_Creative_Nothing_Yet	Пока пусто.	Na razie pusto.	暂无内容。	Noch nichts vorhanden.	Todavía no hay nada.
+PZ_Creative_None_Found	Ничего не найдено.	Nic nie znaleziono.	未找到结果。	Nichts gefunden.	Sin resultados.
+PZ_Creative_Tool_One	Один	Jeden	单个	Einzeln	Uno
+PZ_Creative_Tool_Line	Линия	Linia	直线	Linie	Línea
+PZ_Creative_Tool_Area	Область	Obszar	区域	Fläche	Área
+PZ_Creative_Tool_Room	Комната	Pokój	房间	Raum	Habitación
+PZ_Creative_Tool_Eraser	Ластик	Gumka	橡皮擦	Radierer	Borrador
+PZ_Creative_Tool_Restore	Восстановить	Przywróć	还原	Wiederherstellen	Restaurar
+PZ_Creative_Kind_History	История действий	Historia zmian	操作记录	Verlauf	Historial
+PZ_Creative_Kind_Walls	Стены	Ściany	墙壁	Wände	Paredes
+PZ_Creative_Kind_Doors	Двери	Drzwi	门	Türen	Puertas
+PZ_Creative_Kind_Windows	Окна	Okna	窗户	Fenster	Ventanas
+PZ_Creative_Kind_Floors	Полы	Podłogi	地板	Böden	Suelos
+PZ_Creative_Kind_Fences	Заборы	Ogrodzenia	围栏	Zäune	Vallas
+PZ_Creative_Kind_Kitchen	Кухня	Kuchnia	厨房	Küche	Cocina
+PZ_Creative_Kind_Seating	Сиденья	Siedziska	座椅	Sitzmöbel	Asientos
+PZ_Creative_Kind_Tables	Столы	Stoły	桌子	Tische	Mesas
+PZ_Creative_Kind_Storage	Хранилища	Schowki	储物	Aufbewahrung	Almacenamiento
+PZ_Creative_Kind_Beds	Кровати	Łóżka	床	Betten	Camas
+PZ_Creative_Kind_Bathroom	Ванная	Łazienka	浴室	Bad	Baño
+PZ_Creative_Kind_Lights	Освещение	Oświetlenie	照明	Beleuchtung	Luces
+PZ_Creative_Kind_Curtains	Шторы	Zasłony	窗帘	Vorhänge	Cortinas
+PZ_Creative_Kind_Wall_Decoration	Украшения стен	Dekoracje ścienne	墙面装饰	Wandschmuck	Decoración de pared
+PZ_Creative_Kind_Rugs	Ковры	Dywany	地毯	Teppiche	Alfombras
+PZ_Creative_Kind_Shops	Магазины	Sklepy	商店	Geschäfte	Tiendas
+PZ_Creative_Kind_Signs	Вывески	Znaki	标牌	Schilder	Carteles
+PZ_Creative_Kind_Outdoors	Улица	Na zewnątrz	户外	Außenbereich	Exterior
+PZ_Creative_Kind_Crafted	Самодельное	Wytworzone	自制物品	Hergestellt	Fabricados
+PZ_Creative_Kind_Other	Прочее	Inne	其他	Sonstiges	Otros
+PZ_Creative_Vehicle_Hint	Нажмите, чтобы создать машину. Удерживайте и тяните для поворота. Зажигание взломано, детали новые, бак полон.	Kliknij, aby utworzyć pojazd. Przeciągnij, aby go obrócić. Zapłon zmostkowany, części jak nowe, pełny bak.	点击生成车辆，按住拖动可旋转。已接线启动，部件完好，油箱已满。	Zum Erzeugen klicken, zum Drehen ziehen. Kurzgeschlossen, alle Teile wie neu, vollgetankt.	Haz clic para crear el vehículo y arrastra para girarlo. Arranca sin llave, con piezas nuevas y depósito lleno.
+PZ_Creative_Vehicle_Pick	Выберите машину.	Wybierz pojazd.	选择要生成的车辆。	Fahrzeug auswählen.	Elige un vehículo.
+PZ_Creative_Vehicles_Cars	Легковые	Osobowe	轿车	Pkw	Coches
+PZ_Creative_Vehicles_Pickups	Пикапы	Pickupy	皮卡	Pick-ups	Camionetas
+PZ_Creative_Vehicles_Vans	Фургоны	Furgonetki	厢型车	Transporter	Furgonetas
+PZ_Creative_Vehicles_Trucks	Грузовики	Ciężarówki	卡车	Lkw	Camiones
+PZ_Creative_Vehicles_Emergency	Экстренные службы	Ratunkowe	应急车辆	Rettungsdienst	Emergencias
+PZ_Creative_Vehicles_Police	Полиция и армия	Policja i wojsko	军警车辆	Polizei und Militär	Policía y ejército
+PZ_Creative_Parts_New	Всё как новое	Wszystko jak nowe	全部翻新	Alle wie neu	Todo como nuevo
+PZ_Creative_Parts_Fill	Заполнить	Napełnij	加满	Füllen	Llenar
+PZ_Creative_Parts_To	Всё до	Wszystkie do	全部设为	Alle auf	Todo a
+PZ_Creative_Items_All	Все предметы	Wszystkie przedmioty	所有物品	Alle Gegenstände	Todos los objetos
+PZ_Creative_Give_Inventory	В инвентарь (ниже можно выбрать контейнер)	Do ekwipunku (poniżej możesz wybrać pojemnik)	放入背包（可在下方选择容器）	Ins Inventar (unten einen Behälter auswählen)	Al inventario (elige un recipiente abajo)
+PZ_Creative_Give_Picked	В выбранный ниже контейнер	Do wybranego poniżej pojemnika	放入下方选中的容器	In den unten gewählten Behälter	Al recipiente seleccionado abajo
+PZ_Creative_Time	Время	Czas	时间	Zeit	Tiempo
+PZ_Creative_Hour	Час	Godzina	小时	Stunde	Hora
+PZ_Creative_Hold	Остановить	Zatrzymaj	暂停	Anhalten	Detener
+PZ_Creative_Weather	Погода	Pogoda	天气	Wetter	Clima
+PZ_Creative_Weather_Sun	Солнце	Słońce	晴天	Sonne	Sol
+PZ_Creative_Weather_Clouds	Облака	Chmury	多云	Wolken	Nubes
+PZ_Creative_Weather_Rain	Дождь	Deszcz	雨	Regen	Lluvia
+PZ_Creative_Weather_Storm	Гроза	Burza	暴风雨	Gewitter	Tormenta
+PZ_Creative_Weather_Fog	Туман	Mgła	雾	Nebel	Niebla
+PZ_Creative_Weather_Snow	Снег	Śnieg	雪	Schnee	Nieve
+PZ_Creative_Weather_Let_Go	Разрешить изменения	Pozwól na zmiany	允许自然变化	Änderungen zulassen	Permitir cambios
+PZ_Creative_Zombies	Зомби	Zombie	丧尸	Zombies	Zombis
+PZ_Creative_Zombies_Add	Добавить	Dodaj	添加	Hinzufügen	Añadir
+PZ_Creative_Zombies_Remove	Удалить	Usuń	移除	Entfernen	Eliminar
+PZ_Creative_Zombies_Clear	Убрать всех	Usuń wszystkie	清空	Alle entfernen	Eliminar todos
+PZ_Creative_Brush	Кисть	Pędzel	画笔	Pinsel	Pincel
+PZ_Creative_Count	Количество	Liczba	数量	Anzahl	Cantidad
+PZ_Creative_Zombies_Near	Зомби рядом	Zombie w pobliżu	附近的丧尸	Zombies in der Nähe	Zombis cercanos
+PZ_Creative_Map_Note	Для машин есть отдельная страница. Откройте карту (M), нажмите правой кнопкой на место и выберите «Телепортироваться сюда».	Pojazdy mają osobną stronę. Na mapie (M) kliknij miejsce prawym przyciskiem i wybierz „Teleportuj tutaj”.	车辆有独立页面。打开地图（M），右键点击地点并选择“传送至此”。	Fahrzeuge haben eine eigene Seite. Auf der Karte (M) mit der rechten Maustaste einen Ort anklicken und „Hierher teleportieren“ wählen.	Los vehículos tienen su propia página. Abre el mapa (M), haz clic derecho en un lugar y elige «Teletransportarse aquí».
+PZ_Creative_Place	Место	Miejsce	地点	Ort	Lugar
+PZ_Creative_Place_Save	Сохранить место	Zapisz miejsce	保存此处	Ort speichern	Guardar este lugar
+PZ_Creative_Place_Go	Перейти	Idź	前往	Los	Ir
+PZ_Creative_Place_Forget	Забыть	Zapomnij	忘记	Vergessen	Olvidar
+PZ_Creative_Places_None	Сохранённых мест нет.	Brak zapisanych miejsc.	尚未保存地点。	Keine Orte gespeichert.	No hay lugares guardados.
+PZ_Creative_Script	Копировать как скрипт	Kopiuj jako skrypt	复制为脚本	Als Skript kopieren	Copiar como script
+PZ_Creative_Script_Copy	Копировать	Kopiuj	复制	Kopieren	Copiar
+PZ_Creative_Teleport	Телепортироваться сюда	Teleportuj tutaj	传送至此	Hierher teleportieren	Teletransportarse aquí
+Sandbox_Multiplayer	Сетевая игра	Gra wieloosobowa	多人游戏	Mehrspieler	Multijugador
+Sandbox_SleepAllowed	Сон разрешён	Sen dozwolony	允许睡眠	Schlaf erlaubt	Permitir dormir
+Sandbox_SleepAllowed_tooltip	Уставшие персонажи могут спать, но это необязательно.	Zmęczone postacie mogą spać, ale nie muszą.	角色疲劳时可以睡觉，但并非必须。	Müde Figuren dürfen schlafen, müssen aber nicht.	Los personajes cansados pueden dormir, pero no es obligatorio.
+Sandbox_SleepNeeded	Сон необходим	Sen wymagany	需要睡眠	Schlaf erforderlich	Necesidad de dormir
+Sandbox_SleepNeeded_tooltip	Персонажи устают и должны спать. Не действует при запрете сна.	Postacie męczą się i muszą spać. Nie działa, jeśli sen jest wyłączony.	角色会疲劳且需要睡觉。禁止睡眠时无效。	Figuren werden müde und müssen schlafen. Ohne erlaubten Schlaf wirkungslos.	Los personajes se cansan y deben dormir. Se ignora si no se permite dormir.
+Sandbox_PlayerRespawnWithOther	Появляться рядом с хозяином игры	Start obok gospodarza	在房主附近出生	Beim Host starten	Aparecer junto al anfitrión
+Sandbox_PlayerRespawnWithOther_tooltip	Новый персонаж может начать рядом с хозяином или в его машине.	Nowa postać może zacząć obok gospodarza lub w jego aucie.	新角色可在房主身边或其车内出生。	Neue Figuren können neben dem Host oder in dessen Auto starten.	Un nuevo personaje puede empezar junto al anfitrión o en su coche.
+Sandbox_SharedMap	Общая карта	Wspólna mapa	共享地图	Gemeinsame Karte	Mapa compartido
+Sandbox_SharedMap_tooltip	Все видят изученные места, прочитанные карты и пометки других игроков.	Wszyscy widzą miejsca odkryte przez innych, odczytane mapy i naniesione oznaczenia.	所有玩家都能看到彼此探索的区域、读到的地图和添加的标记。	Alle sehen die Erkundungen, gelesenen Karten und Zeichnungen aller Spieler.	Todos ven las zonas exploradas, los mapas leídos y las anotaciones de los demás.
+Sandbox_AllowDestructionBySledgehammer	Разрушение кувалдой	Niszczenie młotem	允许大锤破坏	Abriss mit Vorschlaghammer	Demolición con maza
+Sandbox_AllowDestructionBySledgehammer_tooltip	Гости могут ломать стены, двери и предметы кувалдой. Хозяин может всегда.	Goście mogą burzyć ściany, drzwi i przedmioty młotem. Gospodarz zawsze może to robić.	加入的玩家可以用大锤破坏墙壁、门和物品。房主始终可以。	Gäste dürfen Wände, Türen und Objekte mit dem Vorschlaghammer zerstören. Der Host darf das immer.	Los invitados pueden destruir paredes, puertas y objetos con una maza. El anfitrión siempre puede hacerlo.
+Sandbox_DayLength_tooltip	Длительность игровых суток в реальном времени.	Długość doby w grze w czasie rzeczywistym.	游戏内一天对应的现实时间。	Dauer eines Spieltags in Echtzeit.	Duración real de un día del juego.
+Sandbox_ZDoorOpeningPercentage_tooltip	Доля зомби, открывающих двери при случайном уровне интеллекта.	Odsetek zombie otwierających drzwi przy losowej inteligencji.	认知能力随机时会开门的丧尸比例。	Anteil der Zombies, die bei zufälliger Intelligenz Türen öffnen.	Porcentaje de zombis que abren puertas si la cognición es aleatoria.
+Sandbox_PopulationMultiplier_tooltip	Множитель численности зомби на карте.<br>Зависит от настройки численности.	Mnożnik liczby zombie na mapie.<br>Zależy od ustawienia liczebności zombie.	地图基础丧尸数量的倍数。<br>由丧尸数量设置决定。	Multiplikator für die Zombieanzahl der Karte.<br>Abhängig von der eingestellten Zombieanzahl.	Multiplicador de la población zombi del mapa.<br>Depende de la cantidad de zombis elegida.
+Sandbox_PopulationStartMultiplier_tooltip	Дополнительный множитель начальной численности зомби.<br>Зависит от настройки численности.	Dodatkowy mnożnik liczby zombie na początku gry.<br>Zależy od ustawienia liczebności zombie.	游戏开始时额外应用的丧尸数量倍数。<br>由丧尸数量设置决定。	Zusätzlicher Multiplikator für die anfängliche Zombieanzahl.<br>Abhängig von der eingestellten Zombieanzahl.	Multiplicador adicional de población al inicio.<br>Depende de la cantidad de zombis elegida.
+Sandbox_RedistributeHours_tooltip	Через сколько часов зомби начнут возвращаться в очищенную область.<br>0 отключает миграцию.	Po ilu godzinach zombie wrócą na oczyszczony teren.<br>0 wyłącza migrację.	清空区域后，附近丧尸重新迁入前的小时数。<br>设为 0 可禁用迁移。	Stunden bis Zombies erneut in geräumte Gebiete wandern.<br>0 deaktiviert die Wanderung.	Horas hasta que vuelvan zombis a una zona despejada.<br>0 desactiva la migración.
+Sandbox_RallyGroupSize_tooltip	Сколько зомби собирается в подвижную группу.<br>0 или 1 отключает группы.	Liczba zombie w poruszającej się grupie.<br>0 lub 1 wyłącza grupy.	一起移动的游荡丧尸数量。<br>设为 0 或 1 则不聚集。	Größe gemeinsam wandernder Zombiegruppen.<br>0 oder 1 verhindert Gruppen.	Cantidad de zombis que se desplazan en grupo.<br>0 o 1 impide formar grupos.
+Sandbox_RallyGroupSizeVariance_tooltip	Допустимое отклонение размера группы в процентах.	Procentowe odchylenie od rozmiaru grupy.	群体规模相对设定值的浮动百分比。	Prozentuale Abweichung von der Gruppengröße.	Variación porcentual del tamaño del grupo.
+Sandbox_RallyTravelDistance_tooltip	Расстояние до лидера в клетках, с которого зомби может войти в группу.	Maksymalna odległość od lidera w polach przy dołączaniu do grupy.	丧尸加入群体时与首领的最大距离（格）。	Maximaler Abstand zum Anführer beim Gruppenbeitritt in Feldern.	Distancia máxima al líder en casillas para unirse al grupo.
+Sandbox_RallyGroupSeparation_tooltip	Минимальная дистанция между лидерами групп в клетках.	Odstęp między liderami grup w polach.	不同群体首领间的间距（格）。	Abstand zwischen Gruppenanführern in Feldern.	Separación entre líderes de grupos en casillas.
+Sandbox_RallyGroupRadius_tooltip	На сколько клеток участники группы могут отойти от лидера.	Maksymalna odległość członków grupy od lidera w polach.	群体成员与首领的最大距离（格）。	Maximale Entfernung der Gruppe vom Anführer in Feldern.	Distancia máxima entre los zombis y su líder en casillas.
+Sandbox_GeneratorTileRange_tooltip	Радиус действия генератора в клетках.	Zasięg generatora w polach.	发电机供电半径（格）。	Versorgungsradius des Generators in Feldern.	Radio de suministro del generador en casillas.
+PZ_Net_Busy_Net	Уже подключено	Już połączono	已连接	Bereits verbunden	Ya conectado
+PZ_Net_Port_Busy	Нет свободных портов начиная с указанного	Brak wolnych portów od podanego numeru	从该端口起没有空闲端口	Ab diesem Port ist kein Port frei	No hay puertos libres desde el indicado
+PZ_Net_No_Answer	Хозяин игры не ответил	Gospodarz nie odpowiada	房主未响应	Der Host antwortet nicht	El anfitrión no responde
+PZ_Net_Taken	Персонажа уже выбрали. Выберите другого.	Postać jest już zajęta. Wybierz inną.	角色已被选用，请另选角色	Figur bereits vergeben. Bitte eine andere wählen.	Personaje ocupado. Elige otro.
+PZ_Net_Host_Left	Хозяин покинул игру	Gospodarz opuścił grę	房主已离开游戏	Der Host hat das Spiel verlassen	El anfitrión salió del juego
+PZ_Net_Unreachable	Адрес не отвечает	Brak odpowiedzi z tego adresu	该地址未响应	Keine Antwort von dieser Adresse	Esa dirección no responde
+PZ_Net_Busy	Хозяин занят — %1	Gospodarz zajęty — %1	房主忙碌：%1	Host beschäftigt – %1	Anfitrión ocupado — %1
+PZ_Net_Busy_Dead	хозяин погиб	gospodarz nie żyje	房主已死亡	Host ist tot	el anfitrión ha muerto
+PZ_Net_Busy_Climbing	хозяин карабкается	gospodarz się wspina	房主正在攀爬	Host klettert	el anfitrión está trepando
+PZ_Net_Busy_Falling	хозяин на земле	gospodarz leży	房主已倒地	Host liegt am Boden	el anfitrión está en el suelo
+PZ_Net_Busy_Fighting	хозяин сражается с зомби	gospodarz walczy z zombie	房主正在与丧尸战斗	Host kämpft gegen Zombies	el anfitrión lucha contra zombis
+PZ_Net_Busy_Driving	машина хозяина ещё не появилась	auta gospodarza jeszcze tu nie ma	房主的车辆尚未到达	Auto des Hosts noch nicht da	el coche del anfitrión aún no está aquí
+PZ_Net_Busy_Car_Full	в машине хозяина нет мест	w aucie gospodarza nie ma miejsc	房主车内没有空位	Kein Sitzplatz im Auto des Hosts frei	no hay sitio en el coche del anfitrión
+PZ_Net_Waiting_Approval	Ожидание разрешения хозяина…	Oczekiwanie na zgodę gospodarza…	等待房主批准…	Warte auf Freigabe durch den Host…	Esperando el permiso del anfitrión…
+PZ_Net_Joining	Подключение…	Łączenie…	正在加入…	Beitritt…	Conectando…
+PZ_Menu_Characters	ПЕРСОНАЖИ	POSTACIE	角色	CHARAKTERE	PERSONAJES
+PZ_Net_New_Character	ДОБАВИТЬ ПЕРСОНАЖА В МИР	DODAJ NOWĄ POSTAĆ DO ŚWIATA	向世界添加新角色	NEUEN CHARAKTER HINZUFÜGEN	AÑADIR PERSONAJE NUEVO AL MUNDO
+PZ_Net_Existing_Character	ВЫБРАТЬ ПЕРСОНАЖА МИРА	WYBIERZ ISTNIEJĄCĄ POSTAĆ	使用已有角色	VORHANDENEN CHARAKTER NUTZEN	USAR PERSONAJE EXISTENTE
+PZ_Net_No_Characters	Свободных персонажей нет	Brak wolnych postaci w tym świecie	此世界没有空闲角色	Kein Charakter dieser Welt ist frei	No quedan personajes libres en este mundo
+PZ_Net_Spawn	Место появления	Miejsce startu	出生地点	Startort	Aparición
+PZ_Net_Spawn_Random	Случайное	Losowe	随机	Zufällig	Aleatoria
+PZ_Net_Spawn_Host	Рядом с хозяином	Obok gospodarza	房主身边	Beim Host	Junto al anfitrión
+PZ_Net_Spawn_Where	Где начнёт ваш персонаж?	Gdzie zaczyna twoja postać?	你的角色从哪里开始？	Wo startet dein Charakter?	¿Dónde empieza tu personaje?
+PZ_Net_Spawn_Host_Row	РЯДОМ С ХОЗЯИНОМ	OBOK GOSPODARZA	在房主身边出生	BEIM HOST STARTEN	JUNTO AL ANFITRIÓN
+PZ_Net_Spawn_Host_Desc	Начать рядом с хозяином или на свободном месте в его машине.	Zacznij obok gospodarza lub na wolnym siedzeniu w jego aucie.	在房主身边或其车内空座上出生。	Starte neben dem Host oder auf einem freien Sitz im Auto des Hosts.	Empieza junto al anfitrión o en un asiento libre de su coche.
+PZ_Net_Spawn_Random_Row	СЛУЧАЙНОЕ МЕСТО	LOSOWY START	随机出生	ZUFÄLLIGER START	APARICIÓN ALEATORIA
+PZ_Net_Spawn_Random_Desc	Начать в одной из точек появления на карте.	Zacznij w jednym z punktów startowych na mapie.	在地图上的任一出生点开始。	Starte an einem Startpunkt der Karte.	Empieza en uno de los puntos de aparición del mapa.
+PZ_Net_Asks	%1 (%2) хочет присоединиться	%1 (%2) chce dołączyć	%1（%2）申请加入	%1 (%2) möchte beitreten	%1 (%2) quiere unirse
+PZ_Net_Hosting	Игра открыта на порту %1	Gra na porcie %1	正在通过端口 %1 主持游戏	Spiel auf Port %1 geöffnet	Partida en el puerto %1
+PZ_Net_Addresses	Адреса для подключения игроков	Adresy dla graczy	玩家可通过以下地址加入	Adressen zum Beitreten	Direcciones para unirse
+PZ_Net_Copy	КОПИРОВАТЬ	KOPIUJ	复制	KOPIEREN	COPIAR
+PZ_Net_Copied	Скопировано	Skopiowano	已复制	Kopiert	Copiado
+PZ_Net_Players	Игроков в сети — %1	Gracze online — %1	在线玩家：%1	Spieler online – %1	Jugadores en línea — %1
+PZ_Net_Creative	Творчество	Tryb kreatywny	创造模式	Kreativ	Creativo
+PZ_Net_Not_Hosting	Другие игроки могут присоединиться, пока вы открыли мир для сети.	Inni mogą dołączyć do udostępnionego świata.	主持游戏时其他玩家可以加入此世界。	Andere können beitreten, solange du diese Welt hostest.	Otros pueden unirse mientras alojas este mundo.
+PZ_Net_No_Pause	Во время сетевой игры пауза отключена.	Podczas udostępniania gry pauza nie działa.	主持游戏时无法暂停。	Beim Hosten pausiert das Spiel nicht mehr.	El juego no se pausa mientras alojas la partida.
+PZ_Net_Days	Прожито дней — %1	Przetrwano dni — %1	已生存 %1 天	Überlebte Tage – %1	Días de supervivencia — %1
+PZ_Net_Your_Name	Ваше имя	Twoja nazwa	你的名字	Dein Name	Tu nombre
+PZ_Net_No_Addresses	Сетевой адрес не найден	Nie znaleziono adresu sieciowego	未找到网络地址	Keine Netzwerkadresse gefunden	No se encontró dirección de red
+PZ_Net_Upnp_Searching	Запрос на открытие порта роутера…	Wysyłanie prośby o otwarcie portu…	正在请求路由器开放端口…	Portfreigabe beim Router angefragt…	Solicitando la apertura del puerto al rúter…
+PZ_Net_Upnp_Open	Порт открыт. Внешний адрес для подключения — %1	Port otwarty. Gracze spoza sieci mogą dołączyć przez %1	端口已开放。外网玩家可通过 %1 加入。	Port offen. Spieler außerhalb deines Netzwerks treten über %1 bei.	Puerto abierto. Los jugadores externos pueden unirse mediante %1.
+PZ_Net_Upnp_None	Роутер не ответил или UPnP отключён. Откройте порт вручную для внешних подключений.	Brak odpowiedzi routera lub UPnP wyłączone. Otwórz port ręcznie dla graczy spoza sieci.	路由器未响应或 UPnP 已关闭。请手动开放端口以允许外网玩家加入。	Keine Antwort vom Router oder UPnP deaktiviert. Port für externe Spieler manuell öffnen.	Sin respuesta del rúter o UPnP desactivado. Abre el puerto manualmente para jugadores externos.
+PZ_Net_Upnp_Failed	Роутер отказал в открытии порта (%1). Откройте его вручную.	Router odmówił otwarcia portu (%1). Otwórz go ręcznie.	路由器拒绝开放端口（%1），请手动开放。	Router verweigert Portfreigabe (%1). Port manuell öffnen.	El rúter rechazó abrir el puerto (%1). Ábrelo manualmente.
+ContextMenu_VehicleHotwireSkill	Нет ключа. Для взлома зажигания нужно<br>%1, уровень %2<br>.	Brak klucza. Aby uruchomić auto bez klucza, potrzebujesz<br>%1 na poziomie %2<br>.	没有钥匙。接线启动需要<br>%1 达到 %2 级<br>。	Kein Schlüssel. Zum Kurzschließen brauchst du<br>%1 auf Stufe %2<br>.	Sin llave. Para hacer un puente necesitas<br>%1 de nivel %2<br>.
+Sandbox_ZSprinterPercentage_tooltip	Доля бегунов при случайной скорости зомби.	Odsetek biegaczy przy losowej prędkości zombie.	速度随机时奔跑丧尸所占的比例。	Anteil der Sprinter bei zufälliger Geschwindigkeit.	Porcentaje de velocistas si la velocidad es aleatoria.
+Sandbox_OtherLootNew_tooltip	Всё остальное.	Cała reszta.	其他所有物品。	Alles andere.	Todo lo demás.
+Sandbox_AnimalGrassRegrowTime_tooltip	Через сколько часов отрастает скошенная трава.	Liczba godzin do odrośnięcia skoszonej trawy.	割草后重新长出所需的小时数。	Stunden, bis geschnittenes Gras nachwächst.	Horas que tarda en volver a crecer la hierba cortada.
+Sandbox_WaterShut_tooltip	Через сколько времени после начала игры вода в кранах перестанет быть бесконечной.	Czas do wyczerpania nieograniczonego zapasu wody w kranach.	游戏开始后，水龙头等设备不再无限供水前的时间。	Zeit vom Spielbeginn bis Wasserhähne nicht mehr unbegrenzt Wasser liefern.	Tiempo desde el inicio hasta que los grifos dejan de proporcionar agua ilimitada.
+Sandbox_ElecShut_tooltip	Когда после начала игры навсегда отключится электричество.	Czas do trwałego wyłączenia prądu od początku gry.	游戏开始后到永久停电的时间。	Zeit vom Spielbeginn bis zum dauerhaften Stromausfall.	Tiempo desde el inicio hasta el corte definitivo de electricidad.
+Sandbox_HoursForCorpseRemoval_tooltip	Через сколько часов исчезнет труп зомби. При гниении могут появиться личинки.<br>0 отключает гниение и исчезновение.	Po ilu godzinach znikną zwłoki zombie. Podczas rozkładu mogą pojawić się larwy.<br>0 wyłącza rozkład i znikanie zwłok.	丧尸尸体消失前的小时数。腐烂过程中可能生蛆。<br>设为 0 时尸体不会腐烂或消失。	Stunden bis zum Verschwinden einer Zombieleiche. Beim Verrotten können Maden entstehen.<br>Bei 0 verrotten und verschwinden Leichen nie.	Horas hasta que desaparece un cadáver zombi. Al pudrirse pueden aparecer larvas.<br>Con 0 los cadáveres nunca se pudren ni desaparecen.
+Sandbox_SeeNotLearntRecipe_tooltip	Показывать неизученные рецепты вместе с известными в окне литературы и списке рецептов книги.	Pokazuj nieznane przepisy obok znanych w oknie literatury i na liście przepisów książki.	在读物窗口和书籍的配方列表中同时显示未学会和已学会的配方。	Im Literaturfenster und in der Rezeptliste eines Buchs auch unbekannte Rezepte anzeigen.	Mostrar las recetas desconocidas junto con las aprendidas en la ventana de literatura y en la lista de recetas de un libro.

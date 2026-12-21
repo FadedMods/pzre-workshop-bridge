@@ -9,8 +9,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PZ: RE Workshop Bridge")]
 [assembly: AssemblyProduct("PZ: RE Workshop Bridge")]
-[assembly: AssemblyVersion("0.35.8.1")]
-[assembly: AssemblyFileVersion("0.35.8.1")]
+[assembly: AssemblyVersion("0.35.9.0")]
+[assembly: AssemblyFileVersion("0.35.9.0")]
 
 namespace PzreWorkshopBridge
 {
@@ -60,7 +60,7 @@ namespace PzreWorkshopBridge
                 Console.WriteLine("install | restore | launch [--fork PATH]");
                 Console.WriteLine("apply --mods ID[,ID] [--fork PATH] [--version " + ForkInstall.DefaultStockVersion + "] [--steam PATH] [--workshop PATH] [--local PATH]");
                 Console.WriteLine("runtime-install | runtime-launch [--fork PATH]");
-                Console.WriteLine("runtime-config [--fork PATH] [--mods ID[,ID]] [--lua PATH] [--java JAR] [--java-home PATH] [--ui fork|mod]");
+                Console.WriteLine("runtime-config [--fork PATH] [--mods ID[,ID]] [--lua PATH] [--java JAR] [--java-home PATH] [--ui fork|mod] [--language EN|RU|PL|CN|DE|ES]");
                 return;
             }
 
@@ -73,7 +73,7 @@ namespace PzreWorkshopBridge
                 { "runtime-install", new[] { "--fork" } },
                 { "runtime-launch", new[] { "--fork" } },
                 { "runtime-config", new[] { "--fork", "--version", "--steam", "--workshop", "--local", "--mods",
-                    "--lua", "--java", "--java-home", "--ui" } }
+                    "--lua", "--java", "--java-home", "--ui", "--language" } }
             };
             string[] flags;
             if (!allowed.TryGetValue(args[0], out flags))
@@ -117,7 +117,7 @@ namespace PzreWorkshopBridge
                     if (ui != "fork" && ui != "mod")
                         throw new ArgumentException("Use --ui fork or --ui mod.");
                     string bake = new ForkRuntime(installation).Configure(catalog, selected, values["--lua"], values["--java"],
-                        values["--java-home"].FirstOrDefault(), ui == "mod");
+                        values["--java-home"].FirstOrDefault(), ui == "mod", values["--language"].FirstOrDefault() ?? "EN");
                     Console.WriteLine("Saved the in-process runtime profile.");
                     if (bake != null)
                         Console.WriteLine(bake);

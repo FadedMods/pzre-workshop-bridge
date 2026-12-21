@@ -1,8 +1,8 @@
 # PZ: RE Workshop Bridge
 
-[Download 0.35.8.1 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.8.1/PZRE-Workshop-Bridge-0.35.8.1.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.8.1) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
+[Download 0.35.9.0 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.9.0/PZRE-Workshop-Bridge-0.35.9.0.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.9.0) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
 
-This **preview** runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. Version **0.35.8.1** adds [**Copy logs**](#diagnostics) to the launcher. You can share a compatibility report even if the game exits before mod startup finishes. Java support remains experimental.
+This **preview** adds offline translation for Russian, Polish, Simplified Chinese, German and Spanish. English remains the default. The launcher runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. Java support remains experimental.
 
 The launcher creates a separate `pz-workshop.exe`, leaves `pz.exe` intact and prepares mod assets in a separate cache. It reads game files from your own installation. This project is unaffiliated with The Indie Stone and the PZ: RE authors.
 
@@ -10,9 +10,16 @@ The launcher creates a separate `pz-workshop.exe`, leaves `pz.exe` intact and pr
 
 1. Use Windows 10 or 11 x64 with .NET Framework 4.8 and a Steam installation of Project Zomboid Build 42. This preview targets PZ: RE `1b6561cfb`. The launcher checks the fork executable before starting.
 2. Close the game and launcher. **Back up your saves**, including the matching `.workshop` files and the `workshop-bridge` folder. Try a fresh solo world first. Keep the same mod selection when reopening it.
-3. Extract [PZRE-Workshop-Bridge-0.35.8.1.zip](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.8.1/PZRE-Workshop-Bridge-0.35.8.1.zip) and run `PZRE-Workshop-Bridge.exe`. To update, replace the previous launcher with the extracted executable. The source archives on GitHub are for developers.
+3. Extract [PZRE-Workshop-Bridge-0.35.9.0.zip](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.9.0/PZRE-Workshop-Bridge-0.35.9.0.zip) into a new folder. Keep the entire `offline` folder beside `PZRE-Workshop-Bridge.exe`. Run the launcher and choose **Game language**. Extracting just the EXE skips the offline fallback. The GitHub source archives are for developers.
 4. Select the fork folder containing `pz.exe`. Choose Workshop subscriptions and local mods. Review the order and dependencies below. **Load mods** saves and prepares the selection, **Launch** also starts the game, and **Restore** clears the selection. The first bake can take several minutes.
 5. For the Armor Pk 2.0 setup tested in 0.35.8.0, install the mod separately, select **ArmorPk2** alone with **Replace fork UI** and try a fresh solo save.
+
+### Offline translation
+
+The Bridge uses installed translations first. On PZ: RE 1b6561cfb a local CPU model can also translate missing English labels in native UI and Lua mod tooltips. The ZIP includes all five models. No API key or separate Python installation is needed. Allow about 1.1 GB after extraction. If the worker cannot start, check that the Microsoft Visual C++ x64 runtime is installed.
+
+New text can appear briefly in English while the model works. Translation is automatic and may miss or mistranslate short labels, names, mixed-language text or custom mod interfaces. Text in images and spoken audio are outside the translation system. Please report problems with the selected language, a screenshot, affected mods and **Copy logs** after reviewing the report.
+
 
 The older profiles for `a56fb6516`, `d4f04ee7b`, `8e26fe268`, `f95f254a1`, `5ac21e1a8`, `deb8f98f7`, `ef4deb575`, `de755460d` and `3813ee58b` remain available. They were not retested for this preview. New fork builds may require an updated bridge.
 

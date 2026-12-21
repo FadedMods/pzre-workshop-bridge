@@ -23,13 +23,13 @@ namespace PzreWorkshopBridge
         private string outcome;
         private string build;
 
-        internal CompatibilityReport(string root, string stock, bool local, bool modUi, Catalog catalog, string[] order)
+        internal CompatibilityReport(string root, string stock, bool local, bool modUi, Catalog catalog, string[] order, string language)
         {
             this.root = root;
             runtime = root.Length == 0 ? null : Path.Combine(root, "workshop-bridge", "runtime");
             var text = new StringBuilder();
             text.AppendLine("PZ: RE Workshop Bridge " + Assembly.GetExecutingAssembly().GetName().Version);
-            text.AppendLine("Stock " + Clean(stock) + " | Local mods " + (local ? "on" : "off") +
+            text.AppendLine("Stock " + Clean(stock) + " | Language " + language + " | Local mods " + (local ? "on" : "off") +
                 " | Replace fork UI " + (modUi ? "on" : "off"));
             text.AppendLine("Mod order (" + order.Length + ")");
             for (int i = 0; i < order.Length; i++)

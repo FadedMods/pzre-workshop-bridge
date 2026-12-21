@@ -144,14 +144,14 @@ namespace PzreWorkshopBridge
         }
 
         internal string Configure(Catalog catalog, string[] ids, IEnumerable<string> scripts, IEnumerable<string> archives,
-            string javaHome, bool replaceNativeUi = false)
+            string javaHome, bool replaceNativeUi = false, string language = "EN")
         {
             byte[] contents;
-            return Configure(catalog, ids, scripts, archives, javaHome, out contents, replaceNativeUi);
+            return Configure(catalog, ids, scripts, archives, javaHome, out contents, replaceNativeUi, language);
         }
 
         internal string Configure(Catalog catalog, string[] ids, IEnumerable<string> scripts, IEnumerable<string> archives,
-            string javaHome, out byte[] contents, bool replaceNativeUi = false)
+            string javaHome, out byte[] contents, bool replaceNativeUi = false, string language = "EN")
         {
             EnsureInstalled();
             Install();
@@ -224,8 +224,12 @@ namespace PzreWorkshopBridge
                 throw new InvalidOperationException("Replacing the native interface requires a mapped UI build (deb8f98f7, 5ac21e1a8, f95f254a1, 8e26fe268, d4f04ee7b, a56fb6516, or 1b6561cfb).");
             if (mappedUi)
                 rows.Add(replaceNativeUi ? "ui\tmod" : "ui\tfork");
+            if (!StockTranslations.Codes.Contains(language))
+                throw new ArgumentException("Use EN, RU, PL, CN, DE or ES for language.");
+            if (language != "EN") rows.Add("language\t" + language);
+            Dictionary<string, string> labels = null;
             bool stockAnimals = layout == "de755460d";
-            if (lua.Count > 0 || stockAnimals)
+            if (lua.Count > 0 || stockAnimals || language != "EN")
             {
                 string stockLua = catalog.StockFolders().Select(folder => Path.Combine(folder, "media", "lua"))
                     .FirstOrDefault(path => File.Exists(Path.Combine(path, "shared", "ISBaseObject.lua")));
@@ -234,7 +238,7 @@ namespace PzreWorkshopBridge
                 string userLua = ForkInstall.UserLuaFolder();
                 if (userLua.Length > 0)
                     rows.Add("user-lua\t" + ProfileValue(userLua));
-                string translations = StockTranslations.Prepare(runtimeFolder, catalog, resolved);
+                string translations = StockTranslations.Prepare(runtimeFolder, catalog, resolved, language, out labels);
                 if (translations != null)
                     rows.Add("translations\t" + ProfileValue(translations));
             }
@@ -298,11 +302,19 @@ namespace PzreWorkshopBridge
             }
             if (layout == "5ac21e1a8")
                 rows.AddRange(WorldFluidBake.Prepare(root, runtimeFolder, resolved, out fluids, rows));
+            if (language != "EN") StockTranslations.LocalizeAssets(root, rows, labels);
             contents = new UTF8Encoding(false).GetBytes(string.Join("\r\n", rows) + "\r\n");
             ForkInstall.WriteAtomic(profileFile, contents);
             var summaries = new[] { crafting, items, sound, vehicles, tiles, wardrobe, animation, fluids }
                 .Where(message => !string.IsNullOrEmpty(message)).ToArray();
             return summaries.Length == 0 ? null : string.Join(" ", summaries);
+        }
+
+        internal string SelectedLanguage()
+        {
+            if (!File.Exists(profileFile)) return "EN";
+            string row = File.ReadLines(profileFile).FirstOrDefault(s => s.StartsWith("language\t", StringComparison.Ordinal));
+            return row != null && StockTranslations.Codes.Contains(row.Substring(9)) ? row.Substring(9) : "EN";
         }
 
         internal string[] SelectedMods()
@@ -352,9 +364,31 @@ namespace PzreWorkshopBridge
                     WorkingDirectory = root, UseShellExecute = false, RedirectStandardError = captureErrors
                 };
                 info.EnvironmentVariables[LaunchProfileVariable] = fileName;
+                string row = Encoding.UTF8.GetString(profile).Split('\n')
+                    .FirstOrDefault(line => line.StartsWith("language\t", StringComparison.Ordinal));
+                string code = row == null ? "EN" : row.Substring(9).Trim();
+                string companion = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "offline");
+                string python = Path.Combine(companion, "pythonw.exe");
+                string channel = @"Local\PzreTranslate-" + Guid.NewGuid().ToString("N");
+                bool translate = code != "EN" && StockTranslations.Codes.Contains(code) &&
+                    File.Exists(python) && File.Exists(Path.Combine(companion, "worker.py")) &&
+                    File.Exists(Path.Combine(companion, "models", code, "model", "model.bin"));
+                info.EnvironmentVariables.Remove("PZRE_TRANSLATION_CHANNEL");
+                if (translate) info.EnvironmentVariables["PZRE_TRANSLATION_CHANNEL"] = channel;
                 var process = Process.Start(info);
                 if (process == null)
                     throw new InvalidOperationException("PZ: RE could not be started.");
+                if (translate)
+                {
+                    try
+                    {
+                        var worker = new ProcessStartInfo(python, "-I -B worker.py " + code + " " + process.Id + " " + channel) {
+                            UseShellExecute = false, WorkingDirectory = companion, CreateNoWindow = true
+                        };
+                        using (Process.Start(worker)) { }
+                    }
+                    catch (System.ComponentModel.Win32Exception) { /* Dictionary translation remains available. */ }
+                }
                 return process;
             }
             catch
@@ -763,6 +797,9 @@ namespace PzreWorkshopBridge
                 }
                 if (layout == "1b6561cfb")
                 {
+                    // Text layout, measurement and drawing in the pinned 1b6561cfb build.
+                    imports.Add(new ImportHook("PzreShapeLabel", 0x3f5050,
+                        0x1ef6ca, 0x1f0d15, 0x1fb9ef, 0x1fbc83, 0x36f76e, 0x3f57b6, 0x3f5970, 0x76fb02));
                     imports.Add(new ImportHook("PzreReadLoot", 0x763880, 0x33ec3));
                     imports.Add(new ImportHook("PzreEightESetCursor", 0x6283f0, new[] { 0x78d7d7 }, new[] { 0x775373 }));
                     imports.Add(new ImportHook("PzreEightEStepZombies", 0x636240, 0x3496a9, 0x2c2f03));
