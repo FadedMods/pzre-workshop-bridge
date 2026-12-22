@@ -28,3 +28,9 @@ Build: `dist/PZRE-Workshop-Bridge-Iteration3.exe` (native runtime SHA in probe J
 - Item 2: scoped region cache enlarged 16 -> 64 ranges with newest-first scan (native/engine.cpp). Item 3: Texture:pzreBounds() returns width/height/offsetX/offsetY in one call; widget DrawTexture/DrawTextureColor/DrawTextureScaledUniform use it (lua_ui_assets.cpp, lua_ui_widgets.hpp; the elements literal was split to stay under the MSVC string limit). Item 4: profiler GAMEPLAY API now also reports item calls and zombie calls per mod (runtime_performance.hpp, mod_profiler.cpp, counters in lua_inventory.cpp itemProperty and lua_zombies.cpp zombieValue).
 - Rebuilt dist/PZRE-Workshop-Bridge-Iteration3.exe; mod_profiler.py and launcher_order.ps1 pass; TraitIter3b 0.155 ms/frame, ZomIter3b recorded 37,864 zombie calls, zero fail rows. Fixture runtime restored.
 - Real A/B still pending: replay this horde scene on the new build and compare Bandits2/UGO query ms/frame. If queries stay in the thousands per frame, the next fix is scoping the specific getters those mods call, now identifiable via item/zombie call counts.
+
+## Iteration 4: frame-scoped memory-check cache
+
+Tester horde capture (833 frames, 3.578 FPS): Bandits2 48.286 query ms/frame at 2,133.632 queries/frame and 40,595 zombie reads/frame; A-Life 29.797 at 1,223.178. Per-call scopes could not help because each getter is its own bridge call. The dispatch now holds one ReadableScope for the whole frame (lua_host.cpp worldFrame) and the cache holds 128 regions, newest first (engine.cpp).
+
+Stress A/B on the fixture (8 items x 5 getters x 400 reps = 16,000 item calls/frame, profiler on): new build 450 frames at 37.394 FPS with 2.996 queries/frame and 0.054 query ms/frame; previous build's frame windows ran at p50 1,764 ms (~0.56 FPS, 52 frames in the same harness). The stress is getter-dense by design, so real-world gains will be smaller; the horde scene retest is the deciding measurement.

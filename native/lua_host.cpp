@@ -1774,6 +1774,11 @@ end
             recipeCallbacksReady = true;
         if (!dispatchTick)
             return;
+        // One memory-check cache for the whole dispatch: the game thread stays
+        // parked while Lua runs, and mods re-read the same heap regions in
+        // thousands of getter calls per frame. Per-call scopes kept paying
+        // VirtualQuery for each of them. The cache dies with this frame.
+        const ReadableScope frameReads;
         if (playing && recipeCallbacksReady)
             dispatchRecipeCallbacks();
         if (luaActionCount && player->dead)

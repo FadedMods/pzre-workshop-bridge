@@ -173,7 +173,7 @@ struct ScopedRange {
     bool canWrite = false;
 };
 thread_local int readableScopes = 0;
-thread_local std::array<ScopedRange, 64> scopedRanges{};
+thread_local std::array<ScopedRange, 128> scopedRanges{};
 thread_local size_t nextScopedRange = 0;
 }
 
