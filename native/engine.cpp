@@ -15,6 +15,7 @@
 #include "lua_sandbox.hpp"
 #include "ragdoll_bridge.hpp"
 #include "runtime_performance.hpp"
+#include "mod_profiler.hpp"
 #include "runtime_memory_query.hpp"
 #include "ui_sound.hpp"
 #include "world_feed.hpp"
@@ -255,6 +256,7 @@ std::string loadField(const char* text)
 }
 
 thread_local unsigned loadBatchDepth = 0;
+thread_local bool batchHasRows = false;
 void writeLoad(const char* kind, const char* name, bool ok, const char* detail, bool start, bool finish = false)
 {
     static std::mutex gate;
@@ -281,6 +283,8 @@ void writeLoad(const char* kind, const char* name, bool ok, const char* detail, 
     }
     if (kind)
         pending += loadField(kind) + '\t' + loadField(name) + '\t' + (ok ? "ok" : "fail") + '\t' + loadField(detail) + "\r\n";
+    if (loadBatchDepth && kind)
+        batchHasRows = true;
     if (pending.empty() || (loadBatchDepth && ok && !start && !finish && pending.size() < 65536))
         return;
 
@@ -311,7 +315,8 @@ void writeLoad(const char* kind, const char* name, bool ok, const char* detail, 
 LuaLoadBatch::LuaLoadBatch() noexcept { ++loadBatchDepth; }
 LuaLoadBatch::~LuaLoadBatch() noexcept
 {
-    if (--loadBatchDepth == 0) {
+    if (--loadBatchDepth == 0 && batchHasRows) {
+        batchHasRows = false;
         try { writeLoad(nullptr, nullptr, true, nullptr, false, true); }
         catch (...) {}
     }
@@ -583,6 +588,22 @@ Config readConfig(const fs::path& path)
         }
         else if (kind == "media-root")
             config.mediaRoots.push_back(fs::u8path(value));
+        else if (kind == "bump-hit") {
+            const auto tab = value.find('\t');
+            int percent = 0;
+            if (tab == std::string::npos || tab == 0 || tab > 3 || value.size() <= tab + 1 ||
+                value.size() > 516 || config.bumpEvents.size() >= 4096 ||
+                std::from_chars(value.data(), value.data() + tab, percent).ptr != value.data() + tab ||
+                percent < 1 || percent > 100)
+                throw std::runtime_error("Malformed bump event");
+            config.bumpEvents.emplace(value.substr(tab + 1), percent);
+        }
+        else if (kind == "outfit-template") {
+            if (value.size() <= 2 || value.size() > 514 || value[1] != '\t' || value[0] < '1' || value[0] > '3' ||
+                config.outfitTemplates.size() >= 8192)
+                throw std::runtime_error("Malformed outfit template");
+            config.outfitTemplates.emplace(value.substr(2), value[0] - '0');
+        }
         else if (kind == "mod")
             selected.push_back(value);
         else if (kind == "item-module") {
@@ -773,6 +794,8 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
         throw;
     }
     const auto& config = *configured;
+    ModStartup startupProfile(config);
+    const LuaLoadBatch startupRows;
     if (config.profilePath.filename() != L"profile.tsv")
         report.snapshot = config.profilePath;
     for (const auto& id : config.activeMods)
@@ -797,6 +820,7 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
     if (config.lua.empty() && config.jars.empty() && !config.legacyJava &&
         (!townWorldLayout() || config.stockLuaRoot.empty()) && (!sandbox || sandbox->defaults.empty()))
         return {};
+    startupProfile.stage("Item, recipe and loot catalogs");
     const auto items = std::make_shared<ItemEdits>(image, config.itemModules, context);
     if (ef4Layout() || fiveAcLayout() || eightELayout()) {
         const auto craftAsset = [&root](std::string_view name) {
@@ -837,6 +861,7 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
             log("Stock loot API unavailable", error.what());
         }
     }
+    startupProfile.stage("Lua and Java startup");
     bool luaStarted = false;
     const auto startLua = [&] {
         if (luaStarted)
@@ -866,6 +891,7 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
         noteLoad("runtime", "Java host", false, error.what());
     }
     startLua();
+    startupProfile.stage("Craft, wardrobe and loot overlays");
     if (ef4Layout() || fiveAcLayout() || eightELayout())
         publishCraftOverlays();
     addLuaWardrobeRules(overlays.wardrobe);
@@ -2595,6 +2621,7 @@ extern "C" __declspec(dllexport) void PzreDe755SaveAndLeave(const void* reason, 
     // Both callers are process exit paths. Tear down Lua on the game thread
     // after the final save instead of relying on DLL detach.
     try {
+        pzre::sampleGameplayFrame(false);
         pzre::closeLua();
     }
     catch (const std::exception& error) {

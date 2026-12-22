@@ -220,6 +220,7 @@ namespace PzreWorkshopBridge
             string layout = File.ReadAllText(Path.Combine(runtimeFolder, "layout.txt")).Trim();
             bool decemberBuild = layout == "8e26fe268" || layout == "d4f04ee7b" || layout == "a56fb6516" || layout == "1b6561cfb";
             bool mappedUi = layout == "deb8f98f7" || layout == "5ac21e1a8" || layout == "f95f254a1" || decemberBuild;
+            if (decemberBuild) rows.AddRange(WardrobeBake.ScriptOutfits(resolved));
             if (replaceNativeUi && !mappedUi)
                 throw new InvalidOperationException("Replacing the native interface requires a mapped UI build (deb8f98f7, 5ac21e1a8, f95f254a1, 8e26fe268, d4f04ee7b, a56fb6516, or 1b6561cfb).");
             if (mappedUi)
@@ -348,7 +349,7 @@ namespace PzreWorkshopBridge
             ForkInstall.WriteAtomic(profileFile, Encoding.ASCII.GetBytes(ProfileHeader + "\r\n"));
         }
 
-        internal Process Launch(byte[] profile = null, bool captureErrors = false)
+        internal Process Launch(byte[] profile = null, bool captureErrors = false, bool profileMods = false)
         {
             EnsureInstalled();
             Install();
@@ -364,6 +365,7 @@ namespace PzreWorkshopBridge
                     WorkingDirectory = root, UseShellExecute = false, RedirectStandardError = captureErrors
                 };
                 info.EnvironmentVariables[LaunchProfileVariable] = fileName;
+                info.EnvironmentVariables["PZRE_WORKSHOP_MOD_PROFILER"] = profileMods ? "1" : "0";
                 string row = Encoding.UTF8.GetString(profile).Split('\n')
                     .FirstOrDefault(line => line.StartsWith("language\t", StringComparison.Ordinal));
                 string code = row == null ? "EN" : row.Substring(9).Trim();

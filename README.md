@@ -1,5 +1,7 @@
 # PZ: RE Workshop Bridge
 
+**Source preview 0.35.10.1** adds the [Lua mod profiler](#find-expensive-mods), physical Bandits V2 spawning in solo tests and faster Project A-Life world entry. See [test results and remaining limits](verification/bandits-0.35.10.1.md). These changes are newer than the Windows download below.
+
 [Download 0.35.9.3 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.9.3/PZRE-Workshop-Bridge-0.35.9.3.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.9.3) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
 
 This **preview** improves frame pacing with large mod lists, fixes missing inventory and player queries, and improves Lua module lookup. Offline translation remains available for Russian, Polish, Simplified Chinese, German and Spanish. English remains the default. The launcher runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. Java support remains experimental.
@@ -24,6 +26,16 @@ New text can appear briefly in English while the model works. Translation is aut
 The older profiles for `d4f04ee7b`, `8e26fe268`, `f95f254a1`, `5ac21e1a8`, `deb8f98f7`, `ef4deb575`, `de755460d` and `3813ee58b` remain available. They were not retested for this preview. New fork builds may require an updated bridge.
 
 To uninstall, close the game and keep your backups. Remove the bridge copies of `pz-workshop.exe`, `pz-workshop.exe.stamp`, `PzreWorkshopRuntime.dll` and `PZRE-Workshop-Bridge.exe` from the fork folder. Preserve any settings and mod data you need before removing the bridge's `workshop-bridge` folder.
+
+## Find expensive mods
+
+1. Check **Profile mods** before clicking **Launch**. Profiling is off by default and adds overhead. The command-line equivalent for a prepared installation is `runtime-launch --fork "PATH" --profiler on`.
+2. Play through the slowdown. After at least five seconds of gameplay, click **View profile** in the launcher. Reopen the preview for a fresh snapshot. The last profiled session stays in `workshop-bridge/runtime/mod-profile.txt` until the next profiled launch writes a report.
+3. Start with **Longest gameplay frames**. Compare the full interval with the largest Lua contributor's time on that frame. A mod taking 0.3 ms in a 90 ms frame explains very little of the pause.
+4. In **Gameplay**, look for high **ms/frame** for sustained costs. Check **peak/frame**, the number of frames at or above 4 ms and the slowest callback for intermittent spikes. **Startup and world entry** lists script loading and entry callbacks separately. The source line, when present, is the function definition.
+5. Confirm a suspect in a disposable world or a copy of the save, keeping the scene and other mods as similar as possible. Disable profiling for the FPS comparison. Use **Copy profile** to share a snapshot with the mod list, location and steps to reproduce. Review filenames and mod IDs before posting. Nothing is uploaded automatically.
+
+The bridge measures time inside instrumented Lua calls, including work they request from the engine. It subtracts nested timed callbacks from the parent. Helpers called directly count toward their caller. Stock scripts and unrecognized sources have separate rows. Engine phases overlap. Native simulation, Java, rendering, collection and waits can also delay frames. The report cannot assign all of that time to individual mods. Gameplay intervals require a supported gameplay hook. A session with no intervals can still show startup work.
 
 ## Large mod lists in 0.35.9.3
 

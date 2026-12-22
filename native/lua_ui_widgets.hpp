@@ -563,10 +563,10 @@ local beginUiProfile, finishUiProfile = pzreProfileUiStart, pzreProfileUiFinish
 local function callbackOn(element, widget, name, ...)
   local fn = widget and widget[name]
   if type(fn) ~= "function" then return false end
-  local started, frame
-  if beginUiProfile then started, frame = beginUiProfile() end
+  local started, frame, accounted
+  if beginUiProfile then started, frame, accounted = beginUiProfile() end
   local ok, result = pcall(fn, widget, ...)
-  if started then finishUiProfile(started, frame, name, fn) end
+  if started then finishUiProfile(started, frame, name, fn, accounted) end
   if ok then return result end
   local prior = errors[element]
   if not prior then prior = {} errors[element] = prior end

@@ -30,6 +30,7 @@ bool gameplayLuaCallbackTimingRequested() noexcept;
 struct LuaCallbackTimingStamp {
     int64_t start = 0;
     uint64_t frame = 0;
+    int64_t accounted = 0;
 };
 
 LuaCallbackTimingStamp beginLuaCallbackTiming() noexcept;
@@ -38,16 +39,16 @@ void recordLuaCallbackTiming(std::string_view event, std::string_view source, in
 
 class LuaCallbackTimingScope {
 public:
-    LuaCallbackTimingScope(std::string_view event, std::string_view source) noexcept;
+    // Arguments must remain valid for the duration of the protected call.
+    LuaCallbackTimingScope(std::string_view event, std::string_view source, int line = 0) noexcept;
     ~LuaCallbackTimingScope();
     LuaCallbackTimingScope(const LuaCallbackTimingScope&) = delete;
     LuaCallbackTimingScope& operator=(const LuaCallbackTimingScope&) = delete;
 
 private:
-    int64_t start = 0;
-    uint64_t frame = 0;
-    std::array<char, 48> event;
-    std::array<char, 144> source;
+    LuaCallbackTimingStamp stamp;
+    std::string_view event, source;
+    int line;
 };
 
 }

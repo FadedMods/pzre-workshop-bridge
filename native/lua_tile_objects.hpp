@@ -21,4 +21,5 @@ struct LuaTileSquare {
 std::string tileObjectDataKey(int x, int y, int z, uint32_t id, std::string_view sprite,
     uint32_t occurrence, bool metadata);
 bool bindJavaTileProperties(JNIEnv* env) noexcept;
+void preloadTileProperties() noexcept;
 }

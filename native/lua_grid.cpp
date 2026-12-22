@@ -183,6 +183,18 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
     }
     if (eightELayout()) {
         method("getFreeTile", freeTile);
+        // A reaction carrier for scripted hits, never an actor in the cell list.
+        lua_pushcfunction(l, [](lua_State* state) {
+            lua_newtable(state);
+            lua_pushcfunction(state, [](lua_State* row) {
+                lua_settop(row, 3);
+                lua_rawset(row, 1);
+                return 0;
+            });
+            lua_setfield(state, -2, "setVariable");
+            return 1;
+        });
+        lua_setfield(l, -2, "getFakeZombieForHit");
         // No snow cover is read from the fork yet: the cell reports none.
         lua_pushcfunction(l, [](lua_State* state) { lua_pushnumber(state, 0); return 1; });
         lua_setfield(l, -2, "getSnowTarget");
@@ -261,6 +273,8 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
         if (bridgeLayout() || eightELayout()) {
             method("getRandomizedWorldBase", randomizedWorldBase);
             if (eightELayout()) {
+                lua_getglobal(l, "getClimateManager");
+                lua_setfield(l, -2, "getClimateManager");
                 luaL_newmetatable(l, "pzre.MetaGrid");
                 lua_pushvalue(l, -1);
                 lua_setfield(l, -2, "__index");
@@ -454,7 +468,10 @@ void LuaGrid::beginFrame(const unsigned char* gameImage, void* gameContext, int6
     }
     placedThisFrame = 0;
     generation = playerGeneration;
+    buildings.entries.fill({});
     scannedBuilding = -1;
+    buildingBatch.clear();
+    lastRoom.reset();
     scannedRooms.clear();
     scannedBounds.reset();
     playerPosition = player;
@@ -771,14 +788,14 @@ int LuaGrid::exterior(lua_State* l)
 
 int LuaGrid::squareLocation(lua_State* l)
 {
-    const auto& world = api(l);
+    auto& world = api(l);
     const auto& square = checkedSquare(l, world.tileImage(), world.generation);
     const auto kind = locationKind(l);
-    const auto id = de755TileRoom(world.tileImage(), square.x, square.y, square.z, world.context);
-    if (id && (kind == Building || kind == BuildingDef)) {
-        const auto room = de755Room(world.tileImage(), *id);
-        pushLocation(l, kind, room ? room->building : -1, world.generation);
+    if (kind == Building || kind == BuildingDef) {
+        const auto id = world.buildings.lookup(world.tileImage(), square.x, square.y, square.z, world.context);
+        pushLocation(l, kind, id, world.generation);
     } else {
+        const auto id = de755TileRoom(world.tileImage(), square.x, square.y, square.z, world.context);
         pushLocation(l, kind, id.value_or(-1), world.generation);
     }
     return 1;
@@ -1025,8 +1042,22 @@ int LuaGrid::metaIntersections(lua_State* l)
         box[i] = static_cast<int>(std::floor(n));
     }
     const auto kind = locationKind(l);
-    world.roomIndex.build(world.tileImage());
-    const auto ids = world.roomIndex.intersect(world.tileImage(), box[0], box[1], box[2], box[3], kind == BuildingDef);
+    std::vector<int32_t> ids;
+    {
+        const ReadableScope memory;
+        world.roomIndex.build(world.tileImage());
+        ids = world.roomIndex.intersect(world.tileImage(), box[0], box[1], box[2], box[3], kind == BuildingDef);
+        // Town-wide searches iterate the same neighboring heaps many times.
+        // Validate committed ranges once in this read-only call, before any Lua
+        // allocation. Keep small, bounded result sets for the following getters.
+        if (kind == BuildingDef && ids.size() >= 8 && ids.size() <= 1024 && world.buildingBatch.empty()) {
+            for (const auto id : ids) {
+                world.scanBuilding(id);
+                world.buildingBatch.emplace(id, BuildingCopy{world.scannedBounds, std::move(world.scannedRooms)});
+                world.scannedBuilding = -1;
+            }
+        }
+    }
     for (const auto id : ids) {
         pushLocation(l, kind, id, world.generation);
         appendArrayList(l, 6, -1);
@@ -1037,7 +1068,7 @@ int LuaGrid::metaIntersections(lua_State* l)
 
 int LuaGrid::roomBounds(lua_State* l)
 {
-    const auto& world = api(l);
+    auto& world = api(l);
     const auto id = checkedLocation(l, RoomDef, world.tileImage(), world.generation);
     const auto room = world.roomDefinition(id);
     if (!room || !room->rectCount) {
@@ -1111,7 +1142,7 @@ int LuaGrid::freeTile(lua_State* l)
 
 int LuaGrid::roomName(lua_State* l)
 {
-    const auto& world = api(l);
+    auto& world = api(l);
     const auto id = checkedLocation(l, locationKind(l), world.tileImage(), world.generation);
     const auto room = world.roomDefinition(id);
     if (room && !room->name.empty())
@@ -1137,6 +1168,14 @@ void LuaGrid::scanBuilding(int32_t id)
 {
     if (id == scannedBuilding)
         return;
+    if (auto found = buildingBatch.find(id); found != buildingBatch.end()) {
+        scannedBounds = found->second.bounds;
+        scannedRooms = std::move(found->second.rooms);
+        buildingBatch.erase(found);
+        scannedBuilding = id;
+        selectedRoom = 0;
+        return;
+    }
     const ReadableScope memory;
     const auto* source = tileImage();
     scannedBounds = de755BuildingBounds(source, id);
@@ -1156,13 +1195,24 @@ void LuaGrid::scanBuilding(int32_t id)
     scannedBuilding = id;
 }
 
-std::optional<TownRoom> LuaGrid::roomDefinition(int32_t id) const
+std::optional<TownRoom> LuaGrid::roomDefinition(int32_t id)
 {
     if (selectedRoom < scannedRooms.size() && scannedRooms[selectedRoom].id == id) {
         const auto& room = scannedRooms[selectedRoom];
         return TownRoom{room.building, room.name, room.z, room.rects.data(), room.rects.size()};
     }
-    return de755Room(tileImage(), id);
+    // Rooms returned directly by getRoomsIntersecting have no building cursor.
+    // Copy one room for the usual name, level and four bounds reads.
+    if (!lastRoom || lastRoom->id != id) {
+        const auto def = de755Room(tileImage(), id);
+        if (!def) return std::nullopt;
+        RoomCopy copy{id, def->building, def->z, std::string(def->name), {}};
+        if (def->rectCount)
+            copy.rects.assign(def->rects, def->rects + def->rectCount);
+        lastRoom = std::move(copy);
+    }
+    const auto& room = *lastRoom;
+    return TownRoom{room.building, room.name, room.z, room.rects.data(), room.rects.size()};
 }
 
 int LuaGrid::buildingBounds(lua_State* l)

@@ -55,6 +55,8 @@ struct Config {
     std::map<std::string, std::string> modVersions;
     std::multimap<std::string, std::string, std::less<>> modStorageAliases;
     std::vector<fs::path> mediaRoots;
+    std::map<std::string, int> outfitTemplates;
+    std::map<std::string, int> bumpEvents;
     std::vector<LuaSource> lua;
     std::vector<LuaSource> characterPreview;
     std::vector<fs::path> jars;

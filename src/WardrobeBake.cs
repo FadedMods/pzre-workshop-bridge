@@ -343,6 +343,67 @@ namespace PzreWorkshopBridge
             return resized;
         }
 
+        // Some actor mods declare empty named templates, then supply the
+        // entire wardrobe through ItemVisuals. They need no baked clothing.
+        internal static IEnumerable<string> ScriptOutfits(IEnumerable<WorkshopMod> mods)
+        {
+            var templates = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            foreach (var file in mods.SelectMany(mod => mod.WardrobeSources ?? new KeyValuePair<string, string>[0])
+                .Where(entry => Paths.Equals(entry.Key, Media + Outfits)))
+            {
+                XmlDocument xml;
+                try { xml = LoadXml(file.Value, "outfitManager"); }
+                catch (XmlException) { continue; }
+                catch (IOException) { continue; }
+                catch (InvalidDataException) { continue; }
+                catch (UnauthorizedAccessException) { continue; }
+                foreach (var row in xml.DocumentElement.ChildNodes.OfType<XmlElement>())
+                {
+                    int sex = row.Name == "m_MaleOutfits" ? 1 : row.Name == "m_FemaleOutfits" ? 2 : 0;
+                    var name = Field(row, "m_Name");
+                    if (sex == 0 || name.Length == 0 || name.Length > 128 || name.Any(char.IsControl)) continue;
+                    int flags;
+                    templates.TryGetValue(name, out flags);
+                    bool empty = row["m_items"] == null && row["m_Items"] == null &&
+                        Field(row, "m_Top").Equals("false", StringComparison.OrdinalIgnoreCase) &&
+                        Field(row, "m_Pants").Equals("false", StringComparison.OrdinalIgnoreCase);
+                    templates[name] = empty ? flags | sex : flags & ~sex;
+                }
+            }
+            foreach (var pair in templates.Where(pair => pair.Value != 0).Take(8192))
+                yield return "outfit-template\t" + pair.Value + "\t" + pair.Key;
+
+            if (!templates.Values.Any(sex => sex != 0)) yield break;
+            // The fork does not run custom zombie animation graphs. Retain
+            // contact markers only, never arbitrary XML commands or scripts.
+            var contacts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            foreach (var file in mods.SelectMany(mod => mod.AnimationSources ?? new KeyValuePair<string, string>[0])
+                .Where(entry => entry.Key.StartsWith(@"media\AnimSets\zombie\bumped\", StringComparison.OrdinalIgnoreCase)))
+            {
+                XmlDocument xml;
+                try { xml = LoadXml(file.Value, "animNode"); }
+                catch (XmlException) { continue; }
+                catch (IOException) { continue; }
+                catch (InvalidDataException) { continue; }
+                catch (UnauthorizedAccessException) { continue; }
+                var node = xml.DocumentElement;
+                var test = node.SelectSingleNode("m_Conditions[m_Name='BumpType']") as XmlElement;
+                if (test == null) continue;
+                var key = Field(test, "m_StringValue");
+                if (key.Length == 0 || key.Length > 128 || key.Any(char.IsControl)) continue;
+                foreach (XmlElement marker in node.SelectNodes("m_Events"))
+                {
+                    double fraction;
+                    if (Field(marker, "m_EventName") == "SetVariable" && Field(marker, "m_ParameterValue") == "BanditHit=true" &&
+                        double.TryParse(Field(marker, "m_TimePc"), NumberStyles.Float, CultureInfo.InvariantCulture, out fraction) &&
+                        fraction > 0 && fraction <= 1)
+                        contacts[key] = Math.Max(1, (int)Math.Round(100 * fraction));
+                }
+            }
+            foreach (var pair in contacts.Take(4096))
+                yield return "bump-hit\t" + pair.Value.ToString(CultureInfo.InvariantCulture) + "\t" + pair.Key;
+        }
+
         private static XmlDocument LoadXml(string file, string root)
         {
             var document = new XmlDocument { XmlResolver = null };

@@ -274,6 +274,7 @@ typedef struct global_State {
   lu_byte gcstepmul;  /* GC "speed" */
   lu_byte gcstepsize;  /* (log2 of) GC granularity */
   lu_byte pzre_tablechanged;  /* a bridge-observed table was written */
+  Table *pzre_globals;  /* identity only, used by the distribution root watch */
   GCObject *allgc;  /* list of all collectable objects */
   GCObject **sweepgc;  /* current position of sweep in list */
   GCObject *finobj;  /* list of collectable objects with finalizers */
@@ -336,7 +337,8 @@ struct lua_State {
 #define G(L)	(L->l_G)
 
 #define pzre_tablewritten(g,t) \
-  ((void)(((t)->flags & PZRE_WATCHED_TABLE) && ((g)->pzre_tablechanged = 1)))
+  ((void)(((t)->flags & PZRE_WATCHED_TABLE) && \
+          ((g)->pzre_tablechanged |= ((t) == (g)->pzre_globals ? 2 : 1))))
 
 /*
 ** 'g->nilvalue' being a nil value flags that the state was completely

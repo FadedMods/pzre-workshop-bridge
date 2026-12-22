@@ -51,6 +51,11 @@ namespace PzreWorkshopBridge
         private readonly BridgeButton restore = new BridgeButton("Restore", false);
         private readonly BridgeButton sort = new BridgeButton("Auto-sort", false) { Width = 110 };
         private readonly BridgeButton copyLogs = new BridgeButton("Copy logs", false) { Width = 120 };
+        private readonly CheckBox profileMods = new CheckBox { Text = "Profile mods", AutoSize = true, ForeColor = Paper };
+        private readonly BridgeButton viewProfile = new BridgeButton("View profile", false) { Width = 122 };
+        private int profiledPid;
+        private DateTime profileStarted;
+        private string profiledRoot;
         private readonly Label dependencies = new Label {
             Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, ForeColor = Paper
         };
@@ -95,10 +100,17 @@ namespace PzreWorkshopBridge
             language.SelectedIndex = 0;
             language.Location = new Point(0, 39);
             tips.SetToolTip(language, "Game and mod translations where available. Missing text stays in English. Save with Load mods or Launch.");
-            var support = new Panel { Dock = DockStyle.Right, Width = 298, BackColor = header.BackColor };
+            var support = new Panel { Dock = DockStyle.Right, Width = 434, BackColor = header.BackColor };
             support.Controls.Add(new Label { Text = "Game language", AutoSize = true, Location = new Point(0, 17), ForeColor = Paper });
             support.Controls.Add(language);
-            copyLogs.Location = new Point(162, 26);
+            profileMods.Location = new Point(158, 10);
+            tips.SetToolTip(profileMods, "Time Lua scripts, events and widgets on launch. Profiling adds overhead. Leave off for normal play.");
+            support.Controls.Add(profileMods);
+            viewProfile.Location = new Point(158, 37);
+            viewProfile.Click += (sender, args) => ShowProfile();
+            tips.SetToolTip(viewProfile, "Review the latest local timings, including the slowest gameplay frames. Updates every five seconds during play.");
+            support.Controls.Add(viewProfile);
+            copyLogs.Location = new Point(298, 26);
             copyLogs.Click += async (sender, args) => await CopyLogs();
             tips.SetToolTip(copyLogs, "Copy a compatibility report and review it before sharing. Nothing is uploaded.");
             support.Controls.Add(copyLogs);
@@ -432,7 +444,14 @@ namespace PzreWorkshopBridge
                 if (!start)
                     return "Saved " + ids.Length + " selected mod(s)." + (bake == null ? "" : " " + bake);
                 StopWatchingReport();
-                Process game = await Task.Run(() => runtime.Launch(profile, true));
+                bool profiling = profileMods.Checked;
+                Process game = await Task.Run(() => runtime.Launch(profile, true, profiling));
+                if (profiling)
+                {
+                    profiledPid = game.Id;
+                    profiledRoot = root;
+                    profileStarted = game.StartTime.ToUniversalTime();
+                }
                 WatchReport(root, game);
                 return "Started PZ: RE. Waiting for the runtime startup report.";
             }, start);
@@ -505,10 +524,27 @@ namespace PzreWorkshopBridge
             }
         }
 
-        private Form ReportWindow(string report, string root, bool copied)
+        private void ShowProfile()
+        {
+            string root = ReportRoot();
+            string path = Path.Combine(root, "workshop-bridge", "runtime", "mod-profile.txt");
+            bool current = string.Equals(root, profiledRoot, StringComparison.OrdinalIgnoreCase);
+            string text = root.Length == 0 ? null : ReadReport(path, current ? profileStarted : DateTime.MinValue.AddDays(1));
+            if (string.IsNullOrEmpty(text) || (current && !text.StartsWith("Workshop Bridge  |  Lua mod profiler  |  PID " +
+                    profiledPid + "\r\n", StringComparison.Ordinal)))
+            {
+                MessageBox.Show(this, "Check Profile mods and click Launch. The first report appears after mod startup. " +
+                    "Play for at least five seconds for frame timings.", "Lua mod profiler");
+                return;
+            }
+            using (var dialog = ReportWindow(text, root, false, true))
+                dialog.ShowDialog(this);
+        }
+
+        private Form ReportWindow(string report, string root, bool copied, bool profiling = false)
         {
             var dialog = new Form {
-                Text = "Mod compatibility report", BackColor = Ink, ForeColor = Paper, Font = Font,
+                Text = profiling ? "Lua mod profiler" : "Mod compatibility report", BackColor = Ink, ForeColor = Paper, Font = Font,
                 StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, ShowInTaskbar = false,
                 ClientSize = new Size(740, 480), MinimumSize = new Size(560, 360), Padding = new Padding(16)
             };
@@ -529,10 +565,37 @@ namespace PzreWorkshopBridge
                 Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(0, 14, 0, 0), FlowDirection = FlowDirection.RightToLeft
             };
             var close = new BridgeButton("Close", false) { DialogResult = DialogResult.Cancel, Margin = Padding.Empty };
-            var issue = new BridgeButton("Report on GitHub", true) { Width = 164 };
-            issue.Click += (sender, args) => OpenReportTarget(dialog, "https://github.com/FadedMods/pzre-workshop-bridge/issues/new");
             buttons.Controls.Add(close);
-            buttons.Controls.Add(issue);
+            if (profiling)
+            {
+                dialog.Width = Math.Min(1150, Screen.FromControl(this).WorkingArea.Width);
+                heading.Text = "Latest profiled launch";
+                notice.Text = "Reopen for a fresh snapshot. Profiling adds overhead. Only timed Lua calls are attributed to mods. " +
+                    "Review mod IDs and filenames before sharing. Nothing is uploaded.";
+                preview.WordWrap = false;
+                preview.ScrollBars = ScrollBars.Both;
+                var copy = new BridgeButton("Copy profile", true) { Width = 142 };
+                copy.Click += (sender, args) =>
+                {
+                    try
+                    {
+                        Clipboard.SetText(preview.Text, TextDataFormat.UnicodeText);
+                        heading.Text = "Profile copied to clipboard";
+                    }
+                    catch (System.Runtime.InteropServices.ExternalException)
+                    {
+                        heading.Text = "Clipboard busy. Press Ctrl+A, then Ctrl+C to copy.";
+                        preview.Focus();
+                    }
+                };
+                buttons.Controls.Add(copy);
+            }
+            else
+            {
+                var issue = new BridgeButton("Report on GitHub", true) { Width = 164 };
+                issue.Click += (sender, args) => OpenReportTarget(dialog, "https://github.com/FadedMods/pzre-workshop-bridge/issues/new");
+                buttons.Controls.Add(issue);
+            }
             string folder = root.Length == 0 ? "" : Path.Combine(root, "workshop-bridge", "runtime");
             if (Directory.Exists(folder))
             {
@@ -548,7 +611,7 @@ namespace PzreWorkshopBridge
             dialog.Shown += (sender, args) =>
             {
                 preview.Focus();
-                preview.Select(0, copied ? 0 : preview.TextLength);
+                preview.Select(0, copied || profiling ? 0 : preview.TextLength);
             };
             return dialog;
         }
@@ -619,7 +682,7 @@ namespace PzreWorkshopBridge
             {
                 if (!File.Exists(path) || File.GetLastWriteTimeUtc(path) < started.AddSeconds(-1))
                     return null;
-                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 using (var reader = new StreamReader(stream))
                     return reader.ReadToEnd();
             }
@@ -831,6 +894,8 @@ namespace PzreWorkshopBridge
             browse.Enabled = !value;
             language.Enabled = !value;
             copyLogs.Enabled = !value;
+            profileMods.Enabled = !value;
+            viewProfile.Enabled = !value;
             includeLocal.Enabled = !value;
             replaceNativeUi.Enabled = !value;
             version.Enabled = !value;

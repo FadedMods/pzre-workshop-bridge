@@ -49,10 +49,10 @@ namespace PzreWorkshopBridge
             "SwingTime MinAngle KnockdownMod RecoilDelay SplatNumber ConditionLowerChanceOneIn MaxAngle " +
             "ClipSize MinRangeRanged BaseSpeed EnduranceMod SoundGain TreeDamage SpentRoundCount " +
             "AmmoPerShoot CyclicRateMultiplier ShellFallSoundRadius PiercingBullets UseEndurance " +
-            "RackAfterShot AngleFalloff RangeFalloff KnockBackOnNoDeath SplatBloodOnNoDeath MultipleHitConditionAffected " +
+            "RackAfterShot AngleFalloff RangeFalloff KnockBackOnNoDeath SplatBloodOnNoDeath DamageMakeHole MultipleHitConditionAffected " +
             "RoundChambered ContainsClip SpentRoundChambered Jammed TwoHandWeapon RequiresEquippedBothHands " +
             "IsAimedFirearm HaveChamber InsertAmmoStartSoundPlay WeaponSprite MuzzleFlashModelKey " +
-            "SwingSound ClickSound RackSound FireMode WeaponReloadType FireModePossibilities InsertAmmoSound " +
+            "SwingSound ClickSound RackSound ZombieHitSound HitSound EquipSound FireMode WeaponReloadType FireModePossibilities InsertAmmoSound " +
             "EjectAmmoSound BringToBearSound OnCreate").Split(' '), Paths);
         private static readonly Regex ItemTextField = new Regex(
             @"\G([a-zA-Z0-9_]+)[ \t]*=[ \t]*([^,}\r\n]*)", RegexOptions.CultureInvariant);
@@ -120,6 +120,15 @@ namespace PzreWorkshopBridge
                 if (stock == null || !File.Exists(baker) || !File.Exists(town))
                 {
                     message = "Item conversion needs stock Project Zomboid, pzrbak.exe, and the fork's baked town catalog.";
+                    // Stock guns still need their ammo, box and magazine declarations
+                    // when a selected mod's new items cannot be converted.
+                    if (includeText && stock != null && File.Exists(Path.Combine(fork, "data", Items)))
+                    {
+                        var empty = new KeyValuePair<string, string>[0];
+                        string[] stockOrder;
+                        var scripts = CollectInput(stock, empty, empty, out stockOrder);
+                        return ItemTextRows(scripts, stockOrder, Path.Combine(fork, "data", Items), aliases);
+                    }
                     return new string[0];
                 }
 

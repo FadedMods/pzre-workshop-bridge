@@ -155,6 +155,11 @@ namespace PzreWorkshopBridge
             using (var window = new BridgeWindow())
             {
                 var handle = window.Handle;
+                var profiling = Field<CheckBox>(window, "profileMods");
+                var view = Field<Button>(window, "viewProfile");
+                Check(!profiling.Checked && profiling.Enabled, "Profiling must start off");
+                Check(!profiling.Bounds.IntersectsWith(view.Bounds) && view.Right <= view.Parent.ClientSize.Width,
+                    "Profiler controls overlap or extend outside the launcher");
                 var grid = Field<DataGridView>(window, "grid");
                 var rows = Field<Dictionary<string,DataGridViewRow>>(window, "modRows");
                 var line = Field<Label>(window, "dependencies");

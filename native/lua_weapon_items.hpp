@@ -75,6 +75,23 @@ function shared:setCurrentAmmoCount(n) write(self, "count", n) end
 local scriptMt = pzreBridgeMetatable("pzre.Item")
 local field = rawget(scriptMt, "__weaponField")
 rawset(scriptMt, "__weaponField", nil)
+-- Script-created clothing has no live inventory handle. Use the same baked
+-- coverage mask as LuaInventory when a mod inspects an NPC's garments.
+if detached then
+    function detached:getCoveredParts()
+        local wear = field(self:getScriptItem(), "wear") or ""
+        local mask, index = 0, 0
+        for value in wear:gmatch("[^;]+") do
+            index = index + 1
+            if index == 8 then mask = tonumber(value) or 0 break end
+        end
+        local result = ArrayList.new()
+        for i=0,17 do
+            if mask & (1 << i) ~= 0 then result:add(BloodBodyPartType.FromIndex(i)) end
+        end
+        return result
+    end
+end
 -- Baked defaults are shared. Keep overrides on the particular instance,
 -- without allocating ModData for a read-only query on a live item.
 local function itemValue(self,key)
@@ -152,20 +169,26 @@ ConditionLowerChanceOneIn MaxAngle ClipSize MinRangeRanged BaseSpeed EnduranceMo
 SpentRoundCount AmmoPerShoot CyclicRateMultiplier ShellFallSoundRadius
 ]], "number")
 accessors([[
-PiercingBullets UseEndurance RackAfterShot AngleFalloff RangeFalloff KnockBackOnNoDeath SplatBloodOnNoDeath
+PiercingBullets UseEndurance RackAfterShot AngleFalloff RangeFalloff KnockBackOnNoDeath SplatBloodOnNoDeath DamageMakeHole
 MultipleHitConditionAffected RoundChambered ContainsClip SpentRoundChambered Jammed TwoHandWeapon
 RequiresEquippedBothHands IsAimedFirearm HaveChamber InsertAmmoStartSoundPlay
 ]], "bool")
 accessors([[
-WeaponSprite MuzzleFlashModelKey SwingSound ClickSound RackSound FireMode WeaponReloadType
+WeaponSprite MuzzleFlashModelKey SwingSound ClickSound RackSound ZombieHitSound HitSound EquipSound FireMode WeaponReloadType
 InsertAmmoSound EjectAmmoSound BringToBearSound
 ]], "string")
+local zombieHitSound = weapons.getZombieHitSound
+function weapons:getZombieHitSound()
+    return zombieHitSound(self) or self:getHitSound()
+end
 -- This property has a different name on Item and HandWeapon. Gunworks
 -- dynamically selects the inventory getter when applying a round profile.
 weapons.getConditionLowerChance = weapons.getConditionLowerChanceOneIn
 function weapons:setConditionLowerChance(value)
     write(self, "conditionlowerchanceonein", (math.modf(value)))
 end
+)lua"
+R"lua(
 local reloadTypes = {}
 for name in ("NONE BOLT_ACTION BOLT_ACTION_NO_MAG DOUBLE_BARREL_SHOTGUN DOUBLE_BARREL_SHOTGUN_SAWN HANDGUN LEVER_ACTION REVOLVER SHOTGUN"):gmatch("%S+") do
     reloadTypes[name] = (name:lower():gsub("_",""))
@@ -223,6 +246,10 @@ function weapons:getMagazineType()
     return self:getScriptItem():getMagazineType()
 end
 function weapons:setMagazineType(id) write(self, "mag", id or false) end
+function weapons:usesExternalMagazine()
+    local magazine = self:getMagazineType()
+    return magazine ~= nil and magazine ~= ""
+end
 function weapons:isRanged() return self:getScriptItem():isRanged() end
 function weapons:getAmmoBox() return self:getScriptItem():getAmmoBox() end
 function parts:getPartType() return self:getScriptItem():getPartType() end

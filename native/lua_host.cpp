@@ -2,6 +2,7 @@
 #include "runtime.hpp"
 #include "survivor_locomotion.hpp"
 #include "runtime_performance.hpp"
+#include "mod_profiler.hpp"
 #include "lua_api_profile.hpp"
 #include <windows.h>
 #include <intrin.h>
@@ -39,9 +40,11 @@
 #include "lua_sandbox.hpp"
 #include "lua_stock_fallback.hpp"
 #include "lua_zombie_gear.hpp"
+#include "lua_named_outfits.hpp"
 #include "lua_player_support.hpp"
 #include "lua_legacy_skills.hpp"
 #include "lua_tile_edges.hpp"
+#include "lua_tile_objects.hpp"
 #include "lua_tile_overlays.hpp"
 #include "item_model_render.hpp"
 #include "lua_vehicle_control.hpp"
@@ -79,6 +82,7 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <future>
 #include <cmath>
 #include <functional>
 #include <unordered_map>
@@ -121,6 +125,7 @@ class LuaHost {
     struct Callback {
         LuaHost& owner;
         int reference;
+        int line = 0;
         std::string source;
         std::string label;
         CallbackStatus status;
@@ -129,8 +134,10 @@ class LuaHost {
         {
             lua_Debug info{};
             lua_pushvalue(l, function);
-            if (lua_getinfo(l, ">S", &info) && info.srclen > 1 && info.source[0] == '@')
+            if (lua_getinfo(l, ">S", &info) && info.srclen > 1 && info.source[0] == '@') {
                 source.assign(info.source + 1, info.srclen - 1);
+                line = info.linedefined;
+            }
             if (!source.empty())
                 label += " (" + source + ")";
             lua_pushvalue(l, function);
@@ -178,7 +185,7 @@ class LuaHost {
 public:
     LuaHost(const Config& config, std::shared_ptr<ItemEdits> edits, std::shared_ptr<LootEdits> lootEdits,
             const fs::path& wardrobe, const SandboxView* sandbox)
-        : state(lua_newstate(allocate, &bytesUsed), lua_close), itemOwner(std::move(edits)),
+        : state(lua_newstate(allocate, &heap), lua_close), itemOwner(std::move(edits)),
           items(*itemOwner), loot(std::move(lootEdits)), activeMods(config.activeMods), plan(config.lua),
           wardrobeFile(wardrobe), luaCacheRoot(config.profilePath.parent_path() / L"lua-cache"),
           animals(grid), inventory(items, uiText, grid, uiAssets)
@@ -1294,6 +1301,32 @@ end
             log("Cannot install zombie inventory", lua_tostring(l, -1));
             lua_pop(l, 1);
         }
+        if (eightELayout() && !config.outfitTemplates.empty()) {
+            if (luaL_loadbuffer(l, namedOutfitApi, sizeof(namedOutfitApi) - 1, "=named-outfits") == LUA_OK) {
+                lua_newtable(l);
+                int ordinal = 8192;
+                for (const auto& [name, sex] : config.outfitTemplates) {
+                    lua_createtable(l, 0, 2);
+                    lua_pushinteger(l, ordinal++);
+                    lua_setfield(l, -2, "ordinal");
+                    lua_pushinteger(l, sex);
+                    lua_setfield(l, -2, "sex");
+                    lua_setfield(l, -2, name.c_str());
+                }
+                lua_newtable(l);
+                for (const auto& [name, timing] : config.bumpEvents) {
+                    lua_pushinteger(l, timing);
+                    lua_setfield(l, -2, name.c_str());
+                }
+                if (lua_pcall(l, 2, 0, 0) != LUA_OK) {
+                    log("Cannot install named outfit support", lua_tostring(l, -1));
+                    lua_pop(l, 1);
+                }
+            } else {
+                log("Cannot load named outfit support", lua_tostring(l, -1));
+                lua_pop(l, 1);
+            }
+        }
         if (eightELayout() && luaL_dostring(l, vehicleControlApi) != LUA_OK) {
             log("Cannot install vehicle control", lua_tostring(l, -1));
             lua_pop(l, 1);
@@ -1490,6 +1523,14 @@ end
         }
 
         activePhase = LuaPhase::All;
+        // Object classification otherwise parses all stock tile files on
+        // the first town scan. This immutable table uses no Lua/game state.
+        std::future<void> tileLoad;
+        if (!worldReload && eightELayout() && (listening("OnFillContainer") || listening("OnZombieUpdate") ||
+                listening("LoadGridsquare"))) {
+            try { tileLoad = std::async(std::launch::async, preloadTileProperties); }
+            catch (const std::exception&) {} // The lazy path is still available.
+        }
         dispatch(GameBoot);
         loadModOptions();
         for (size_t event = PreDistribution; event < InitWorld; ++event)
@@ -1610,8 +1651,18 @@ end
             clearPlayer();
             return;
         }
-        if (playing && !boundWorld && waitingForNativePopulationWorldName())
-            return;
+        if (playing && !boundWorld) {
+            // A named harness run has a transient player before its save_world
+            // command. Opening the anonymous world here boots every mod twice.
+            static const bool namedHarness = [] {
+                wchar_t value[2]{};
+                return GetEnvironmentVariableW(L"PZRE_WORKSHOP_NAMED_HARNESS", value, 2) == 1 && value[0] == L'1';
+            }();
+            if (waitingForNativePopulationWorldName() || (namedHarness && eightELayout() && nativeSaveWorldUnnamedHarness())) {
+                profileWorldEntry();
+                return;
+            }
+        }
         const auto world = worldSaveState();
         const bool newSession = boundWorld != world.revision;
         const bool newCharacter = !newSession && player && player->dead && !position->dead;
@@ -1635,6 +1686,7 @@ end
         const auto previous = player;
         player = position;
         if (entered) {
+            profileWorldEntry();
             mainMenuEntered = false;
             ++playerGeneration;
             cleanInventory.reset();
@@ -2971,7 +3023,7 @@ private:
         for (const auto& callback : *registered) {
             if (revision != callbacksRevision && !hasCallback(name, callback))
                 continue;
-            const LuaCallbackTimingScope timing(name, callback->source);
+            const LuaCallbackTimingScope timing(name, callback->source, callback->line);
             begin();
             lua_pushcfunction(l, invokeDerived);
             lua_rawgeti(l, LUA_REGISTRYINDEX, callback->reference);
@@ -3207,7 +3259,7 @@ private:
         for (const auto& callback : registered) {
             if (revision != callbacksRevision && !hasCallback(name, callback))
                 continue;
-            const LuaCallbackTimingScope timing(name, callback->source);
+            const LuaCallbackTimingScope timing(name, callback->source, callback->line);
             begin();
             // Tick needs only a scalar. Keep the protected call and rollback
             // boundary but avoid a second Lua call per listener per frame.
@@ -4627,21 +4679,60 @@ private:
     static int getMinutesStamp(lua_State* l) { lua_pushinteger(l, minutesStamp(checkedClock(l))); return 1; }
     static int getWorldFrameSeconds(lua_State* l) { lua_pushnumber(l, host(l).worldFrameSeconds); return 1; }
 
+    // Stock UI and mod callbacks release and recreate many small tables.
+    // Keep exact-size blocks local to this VM. Count even the idle ones
+    // against the heap limit and give them back before failing an allocation.
+    struct LuaHeap {
+        struct Bin { void* blocks[128]; size_t count; };
+        Bin bins[65]{};
+        size_t used = 0;
+        size_t idle = 0;
+        Bin* bin(size_t bytes) noexcept {
+            return bytes && bytes <= 512 && bytes % 8 == 0 ? &bins[bytes / 8] : nullptr;
+        }
+        void trim() noexcept {
+            for (auto& bin : bins)
+                while (bin.count) std::free(bin.blocks[--bin.count]);
+            used -= idle;
+            idle = 0;
+        }
+        ~LuaHeap() { trim(); }
+    };
+
     static void* allocate(void* opaque, void* block, size_t before, size_t after) noexcept
     {
-        auto& used = *static_cast<size_t*>(opaque);
+        auto& heap = *static_cast<LuaHeap*>(opaque);
+        auto& used = heap.used;
         if (!block)
             before = 0;
         if (after == 0) {
+            if (auto* bin = heap.bin(before); bin && bin->count < std::size(bin->blocks) &&
+                heap.idle + before <= 1024 * 1024) {
+                bin->blocks[bin->count++] = block;
+                heap.idle += before;
+                return nullptr;
+            }
             std::free(block);
             used -= before;
             return nullptr;
         }
         // The shared VM carries stock Lua and all selected mods through world streaming.
         constexpr size_t capacity = 384 * 1024 * 1024;
-        if (after > before && after - before > capacity - used)
-            return nullptr;
+        if (!block) {
+            if (auto* bin = heap.bin(after); bin && bin->count) {
+                heap.idle -= after;
+                return bin->blocks[--bin->count];
+            }
+        }
+        if (after > before && after - before > capacity - used) {
+            heap.trim();
+            if (after - before > capacity - used) return nullptr;
+        }
         void* next = std::realloc(block, after);
+        if (!next && heap.idle) {
+            heap.trim();
+            next = std::realloc(block, after);
+        }
         if (next)
             used = used - before + after;
         return next;
@@ -5791,6 +5882,7 @@ private:
             for (const auto& callback : *registered) {
                 if (revision != bridge.callbacksRevision && !bridge.hasCallback(name, callback))
                     continue;
+                const LuaCallbackTimingScope timing(name, callback->source, callback->line);
                 lua_rawgeti(l, LUA_REGISTRYINDEX, callback->reference);
                 for (int i = 0; i < arguments; ++i)
                     lua_pushvalue(l, i + 2);
@@ -8026,6 +8118,7 @@ private:
             lua_pushnil(l);
             return true;
         }
+        const LuaCallbackTimingScope timing("Load", key);
         std::ifstream file(source.path, std::ios::binary | std::ios::ate);
         if (!file) {
             lua_pushfstring(l, "cannot open selected Lua module: %s", source.module.c_str());
@@ -8109,7 +8202,7 @@ private:
         return true;
     }
 
-    size_t bytesUsed = 0;
+    LuaHeap heap;
     std::unique_ptr<lua_State, decltype(&lua_close)> state;
     std::shared_ptr<ItemEdits> itemOwner;
     ItemEdits& items;
@@ -8267,6 +8360,7 @@ void reloadLuaForWorld(bool playerReady, bool playing, UiScene scene, void* cont
             !session->needsWorldReload(playerReady, playing, scene))
         return;
     runFjlWorldFrame(false, false);
+    profileWorldEntry();
     session->retireWorldUi();
     session.reset();
     clearForkClick();
@@ -8363,6 +8457,7 @@ void runLua(const Config& config, std::shared_ptr<ItemEdits> items, std::shared_
         (sandbox && !sandbox->defaults.empty())) {
         const std::lock_guard guard(sessionLock);
         LuaSessionInputs inputs{config, std::move(items), std::move(loot), wardrobe, std::move(sandbox)};
+        const ModLuaBoot boot;
         auto ready = inputs.create();
         ready->boot();
         if (startingLua) {
@@ -8412,6 +8507,9 @@ void addLuaWardrobeRules(std::optional<std::string>& asset)
 void runLuaWorldFrame(std::optional<PlayerState> player, bool playing, const unsigned char* image, void* context,
     bool renderModUi, float seconds, const std::vector<ZombieUpdateBatch>* zombieUpdates, UiScene uiScene)
 {
+    // A first frame can acknowledge thousands of listeners. Keep failures
+    // immediate, but write successes together instead of reopening loaded.tsv.
+    const LuaLoadBatch reportBatch;
     const std::lock_guard guard(sessionLock);
     reloadLuaForWorld(player.has_value(), playing, uiScene, context);
     if (session)

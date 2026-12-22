@@ -399,6 +399,12 @@ jobjectArray JNICALL javaTileProperties(JNIEnv* env, jclass, jstring sprite) noe
 }
 }
 
+void preloadTileProperties() noexcept
+{
+    try { (void)tileDefinitions(); }
+    catch (const std::exception& error) { log("Could not preload tile metadata", error.what()); }
+}
+
 bool bindJavaTileProperties(JNIEnv* env) noexcept
 {
     const auto type = env->FindClass("pzre/bridge/NativeTileProperties");
@@ -1041,6 +1047,19 @@ std::string_view LuaGrid::spriteName(uint32_t id)
     if (cached != spriteNames.end())
         return cached->second;
     const auto* game = image ? image : reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    // Copy names in one native read. A first town survey can otherwise query
+    // the same two heap regions for hundreds of different uncached sprites.
+    if (eightELayout() && spriteNames.empty()) {
+        const ReadableScope memory;
+        const auto count = townSpriteNameCount(game);
+        spriteNames.reserve(count);
+        for (uint32_t i = 0; i < count; ++i) {
+            const auto name = de755SpriteName(game, i);
+            if (!name.empty()) spriteNames.try_emplace(i, name);
+        }
+        if (const auto found = spriteNames.find(id); found != spriteNames.end())
+            return found->second;
+    }
     const auto name = de755SpriteName(game, id);
     if (name.empty())
         return {};
@@ -1680,11 +1699,14 @@ std::optional<uint32_t> LuaGrid::spriteId(std::string_view name)
     const auto* game = image ? image : reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
     const auto count = townSpriteNameCount(game);
     if (count != spriteIdCount) {
+        const ReadableScope memory;
         spriteIds.clear();
         spriteNames.clear();
         spriteIds.reserve(count);
+        spriteNames.reserve(count);
         for (uint32_t id = 0; id < count; ++id) {
             const auto sprite = de755SpriteName(game, id);
+            if (!sprite.empty()) spriteNames.try_emplace(id, sprite);
             if (!sprite.empty() && sprite.rfind("__pzre_reserved_tile_", 0) != 0)
                 spriteIds.try_emplace(std::string(sprite), id);
         }
