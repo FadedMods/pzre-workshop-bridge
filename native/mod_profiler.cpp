@@ -47,6 +47,7 @@ struct Cost {
 
 struct Mod {
     Cost boot, game, frame;
+    LuaApiCounts api{}, frameApi{};
     int64_t worstFrame = 0;
     uint64_t heavyFrames = 0;
 };
@@ -127,6 +128,9 @@ struct Report {
                 cost.slowest = sample.slowest;
             }
             if (!entering) {
+                mod.api.traits += mod.frameApi.traits;
+                mod.api.queries += mod.frameApi.queries;
+                mod.api.queryTicks += mod.frameApi.queryTicks;
                 mod.worstFrame = std::max(mod.worstFrame, sample.total);
                 if (sample.total * 1000 >= frequency * 4) ++mod.heavyFrames;
                 if (!leader || sample.total > leader->second.frame.total) leader = &row;
@@ -150,12 +154,14 @@ struct Report {
     void clearFrame() noexcept
     {
         entering = false;
-        for (auto& row : mods)
+        for (auto& row : mods) {
+            row.second.frameApi = {};
             if (auto& cost = row.second.frame; cost.calls) {
                 cost.calls = 0;
                 cost.total = cost.peak = 0;
                 cost.slowest.clear();
             }
+        }
     }
 
     void publish() const
@@ -205,6 +211,20 @@ struct Report {
                 << std::setw(12) << ms(cost.total) << std::setw(12) << cost.calls
                 << "   " << row->first << "  |  " << cost.slowest << "\r\n";
         }
+        if (frames) {
+            out << "\r\nGAMEPLAY API  |  Native memory checks inside timed Lua callbacks (included above)\r\n"
+                << "Trait checks count hasTrait and CharacterTraits.get. Query time covers VirtualQuery across all APIs.\r\n"
+                << " query ms/frame   queries/frame   total queries   trait checks   Mod\r\n";
+            rank([](const Mod& m) { return m.api.queryTicks; });
+            for (auto row : rows) {
+                const auto& api = row->second.api;
+                if (!api.queries && !api.traits) continue;
+                out << std::setw(15) << ms(api.queryTicks) / frames
+                    << std::setw(16) << static_cast<double>(api.queries) / frames
+                    << std::setw(16) << api.queries << std::setw(15) << api.traits
+                    << "   " << row->first << "\r\n";
+            }
+        }
         out << "\r\nSTARTUP AND WORLD ENTRY  |  Bridge startup stages (ms)\r\n";
         for (const auto& stage : stages)
             out << std::setw(12) << ms(stage.second) << "   " << stage.first << "\r\n";
@@ -233,7 +253,10 @@ std::atomic<bool> ready{false};
 thread_local Report* active = nullptr;
 thread_local bool loading = false;
 thread_local int64_t accounted = 0;
+thread_local LuaApiCounts pending{};
 }
+
+thread_local LuaApiCounts* modApiCounts = nullptr;
 
 ModStartup::ModStartup(const Config& config) noexcept
 {
@@ -292,6 +315,8 @@ void profileFrame(bool playing, int64_t interval, const FramePhases& phases, boo
         report->clearFrame();
     }
     active = playing ? report.get() : nullptr;
+    pending = {};
+    modApiCounts = active ? &pending : nullptr;
 }
 
 void profileWorldEntry() noexcept
@@ -302,13 +327,26 @@ void profileWorldEntry() noexcept
 bool collectingModTimes() noexcept { return active != nullptr; }
 int64_t accountedModTime() noexcept { return accounted; }
 
-void profileCallback(std::string_view event, std::string_view source, int line, int64_t elapsed, int64_t previous) noexcept
+void profileCallback(std::string_view event, std::string_view source, int line, int64_t elapsed,
+    const LuaCallbackTimingStamp& stamp) noexcept
 {
+    const auto previous = stamp.accounted;
     if (!active || previous < 0 || previous > accounted) return;
     const auto exclusive = std::max<int64_t>(0, elapsed - (accounted - previous));
     accounted += exclusive;
     try {
         auto& mod = active->owner(source);
+        // Return to the caller's checkpoint so nested events and widgets
+        // charge their own work only. UI checkpoints travel through Lua.
+        const auto& before = stamp.api;
+        if (modApiCounts && before.traits >= 0 && before.traits <= pending.traits &&
+            before.queries >= 0 && before.queries <= pending.queries &&
+            before.queryTicks >= 0 && before.queryTicks <= pending.queryTicks) {
+            mod.frameApi.traits += pending.traits - before.traits;
+            mod.frameApi.queries += pending.queries - before.queries;
+            mod.frameApi.queryTicks += pending.queryTicks - before.queryTicks;
+            pending = before;
+        }
         (loading ? mod.boot : mod.frame).add(exclusive, event, source, line);
     } catch (...) { ++active->dropped; }
 }

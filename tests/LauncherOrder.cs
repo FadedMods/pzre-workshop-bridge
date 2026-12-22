@@ -127,6 +127,30 @@ namespace PzreWorkshopBridge
             Console.WriteLine("Passed launch diagnostics, stale reports, partial startup, redaction and log limits.");
         }
 
+        static void CheckProfileSummary()
+        {
+            var method = typeof(BridgeWindow).GetMethod("ProfileSummary", BindingFlags.NonPublic | BindingFlags.Static);
+            Func<string, Control> parse = text => (Control)method.Invoke(null, new object[] { text });
+            Check(parse("Gameplay   0 frames   0.000 FPS") == null, "Startup should open as text");
+            const string report = "Gameplay   10 frames   40.000 FPS   6 frames over 16.67 ms   0 missed timings\r\n" +
+                "Mean ms/frame   native play 3.200   bridge 17.125   Lua events 15.250   Lua UI 1.875   Java 0.000\r\n" +
+                "GAMEPLAY  |  Ranked by total Lua time in ms\r\n" +
+                "  9.100  19.200  10  8.000  91.000  20   A Mod  |  OnTick A.lua:1\r\n" +
+                "  2.000  20.000  1  20.000  20.000  1   B  |  EveryOneMinute B.lua:5\r\n";
+            const string api = "GAMEPLAY API  |  Native memory checks\r\n  0.800  3.000  30  1280   A Mod\r\n";
+            foreach (var extra in new[] { "", api })
+            using (var summary = parse(report + extra + "STARTUP AND WORLD ENTRY  |  Bridge startup stages (ms)\r\n"))
+            {
+                var table = summary.Controls.OfType<DataGridView>().Single();
+                Check(table.RowCount == 2 && (string)table.Rows[0].Cells[0].Value == "A Mod", "Average ranking");
+                Check(table.Columns[4].Visible == (extra != ""), "Optional API data");
+                if (extra != "") Check((long)table.Rows[0].Cells[5].Value == 1280 && (double)table.Rows[0].Cells[4].Value == 0.8, "Query data");
+                table.Sort(table.Columns[2], System.ComponentModel.ListSortDirection.Descending);
+                Check((string)table.Rows[0].Cells[0].Value == "B", "Spike ranking");
+            }
+            Console.WriteLine("Passed startup, legacy and API profile summaries and numeric sorting.");
+        }
+
         [STAThread]
         public static void Main(string[] args)
         {
@@ -136,6 +160,7 @@ namespace PzreWorkshopBridge
                 Environment.ExitCode = 1;
                 return;
             }
+            CheckProfileSummary();
             string path = args[0];
             Directory.CreateDirectory(path);
             Add(path, "Library", "");
@@ -171,6 +196,20 @@ namespace PzreWorkshopBridge
                 grid.CurrentCell = rows["Addon"].Cells[0];
                 rows["Addon"].Cells[0].Value = true;
                 Check(order() == "Library,Middle,Addon" && line.Text.Contains("Middle (checked)"), "chain " + order() + line.Text);
+                var search = Field<TextBox>(window, "search");
+                var selected = Field<CheckBox>(window, "selectedOnly");
+                search.Text = "AdDoN";
+                Check(rows["Addon"].Visible && !rows["Library"].Visible, "case insensitive search");
+                search.Text = "no such mod";
+                Check(grid.CurrentRow == null && order() == "Library,Middle,Addon", "empty filter lost selection");
+                selected.Checked = true;
+                search.Clear();
+                Check(!rows["Other"].Visible && rows["Library"].Visible, "filter by selection");
+                grid.CurrentCell = rows["Addon"].Cells[0];
+                rows["Addon"].Cells[0].Value = false;
+                Check(!rows["Addon"].Visible && order() == "Library,Middle", "remove visible selection");
+                selected.Checked = false;
+                rows["Addon"].Cells[0].Value = true;
                 rows["Other"].Cells[0].Value = true;
                 rows["Library"].Cells[0].Value = false;
                 Check((bool)rows["Library"].Cells[0].Value, "required checkbox");

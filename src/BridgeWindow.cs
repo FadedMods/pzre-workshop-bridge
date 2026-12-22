@@ -10,17 +10,25 @@ using System.Windows.Forms;
 
 namespace PzreWorkshopBridge
 {
-    internal sealed class BridgeWindow : Form
+    internal sealed partial class BridgeWindow : Form
     {
-        private static readonly Color Ink = Color.FromArgb(20, 18, 16);
-        private static readonly Color Panel = Color.FromArgb(34, 30, 24);
-        private static readonly Color Field = Color.FromArgb(28, 25, 21);
-        private static readonly Color Line = Color.FromArgb(68, 58, 46);
-        private static readonly Color Paper = Color.FromArgb(230, 220, 200);
-        private static readonly Color Muted = Color.FromArgb(154, 143, 122);
-        private static readonly Color Blood = Color.FromArgb(168, 56, 46);
-        private static readonly Color Chosen = Color.FromArgb(58, 42, 34);
+        private static readonly Color Ink = Color.FromArgb(16, 21, 26);
+        private static readonly Color Panel = Color.FromArgb(27, 35, 43);
+        private static readonly Color Field = Color.FromArgb(21, 28, 35);
+        private static readonly Color Line = Color.FromArgb(58, 72, 82);
+        private static readonly Color ControlEdge = Color.FromArgb(100, 121, 133);
+        private static readonly Color Paper = Color.FromArgb(240, 245, 246);
+        private static readonly Color Muted = Color.FromArgb(174, 190, 201);
+        private static readonly Color Accent = Color.FromArgb(114, 226, 175);
+        private static readonly Color Warning = Color.FromArgb(255, 199, 121);
+        private static readonly Color Chosen = Color.FromArgb(34, 69, 66);
+        private static readonly Color Raised = Color.FromArgb(37, 48, 58);
 
+        private readonly TextBox search = new TextBox { AccessibleName = "Search by mod name, ID or source" };
+        private readonly CheckBox selectedOnly = new CheckBox { Text = "Selected only", AutoSize = true };
+        private readonly Label count = new Label {
+            ForeColor = Accent, AutoSize = true, Anchor = AnchorStyles.Left, Font = new Font("Segoe UI", 10, FontStyle.Bold)
+        };
         private readonly ComboBox language = new ComboBox {
             DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = 145,
             AccessibleName = "Game language", BackColor = Panel, ForeColor = Paper
@@ -28,10 +36,10 @@ namespace PzreWorkshopBridge
         private readonly TextBox fork = new TextBox();
         private readonly TextBox version = new TextBox { Text = ForkInstall.DefaultStockVersion, Width = 88 };
         private readonly CheckBox includeLocal = new CheckBox {
-            Text = "Local mods", AutoSize = true, Checked = true, FlatStyle = FlatStyle.Flat
+            Text = "Local mods", AutoSize = true, Checked = true
         };
         private readonly CheckBox replaceNativeUi = new CheckBox {
-            Text = "Replace fork UI", AutoSize = true, FlatStyle = FlatStyle.Flat
+            Text = "Replace fork UI", AutoSize = true
         };
         private readonly Label status = new Label {
             Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(14, 0, 14, 0)
@@ -78,14 +86,14 @@ namespace PzreWorkshopBridge
             Text = ForkInstall.AppName;
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterScreen;
-            MinimumSize = new Size(880, 580);
-            ClientSize = new Size(980, 660);
+            MinimumSize = new Size(900, 580);
+            ClientSize = new Size(1080, 700);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Ink;
             ForeColor = Paper;
             DoubleBuffered = true;
 
-            var header = new Panel { Dock = DockStyle.Top, Height = 86, BackColor = Color.FromArgb(28, 24, 20) };
+            var header = new Panel { Dock = DockStyle.Top, Height = 86, BackColor = Panel, TabIndex = 0 };
             mark.BackColor = header.BackColor;
             header.Controls.Add(mark);
             header.Controls.Add(new Label {
@@ -93,95 +101,68 @@ namespace PzreWorkshopBridge
                 Font = new Font("Segoe UI", 18f, FontStyle.Bold), ForeColor = Paper, BackColor = header.BackColor
             });
             header.Controls.Add(new Label {
-                Text = "Steam Workshop, ZombieBuddy, and FJL mods for PZ: RE", AutoSize = true, Location = new Point(100, 50),
+                Text = "PZ: RE   /   Steam Workshop and local mods", AutoSize = true, Location = new Point(100, 50),
                 ForeColor = Muted, BackColor = header.BackColor
             });
             language.Items.AddRange(StockTranslations.Names);
             language.SelectedIndex = 0;
             language.Location = new Point(0, 39);
             tips.SetToolTip(language, "Game and mod translations where available. Missing text stays in English. Save with Load mods or Launch.");
-            var support = new Panel { Dock = DockStyle.Right, Width = 434, BackColor = header.BackColor };
+            var support = new Panel { Dock = DockStyle.Right, Width = 446, BackColor = header.BackColor };
             support.Controls.Add(new Label { Text = "Game language", AutoSize = true, Location = new Point(0, 17), ForeColor = Paper });
             support.Controls.Add(language);
-            profileMods.Location = new Point(158, 10);
+            profileMods.Location = new Point(163, 14);
             tips.SetToolTip(profileMods, "Time Lua scripts, events and widgets on launch. Profiling adds overhead. Leave off for normal play.");
             support.Controls.Add(profileMods);
-            viewProfile.Location = new Point(158, 37);
+            viewProfile.Location = new Point(163, 37);
             viewProfile.Click += (sender, args) => ShowProfile();
             tips.SetToolTip(viewProfile, "Review the latest local timings, including the slowest gameplay frames. Updates every five seconds during play.");
             support.Controls.Add(viewProfile);
-            copyLogs.Location = new Point(298, 26);
+            copyLogs.Location = new Point(306, 37);
             copyLogs.Click += async (sender, args) => await CopyLogs();
             tips.SetToolTip(copyLogs, "Copy a compatibility report and review it before sharing. Nothing is uploaded.");
             support.Controls.Add(copyLogs);
             header.Controls.Add(support);
-            var accent = new Panel { Dock = DockStyle.Top, Height = 3, BackColor = Blood };
+            var divider = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Line };
 
-            var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(16, 14, 16, 10), BackColor = Ink };
-            body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var body = new TableLayoutPanel {
+                Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(18, 16, 18, 12), TabIndex = 1
+            };
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            body.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
+            body.RowStyles.Add(new RowStyle(SizeType.Absolute, 112));
+            body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            var path = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 0, 0, 10) };
-            path.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 72));
-            path.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            path.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            path.Controls.Add(Caption("PZ: RE"), 0, 0);
-            path.Controls.Add(Wrap(fork), 1, 0);
-            browse.Margin = new Padding(8, 0, 0, 0);
+            fork.AccessibleName = "PZ: RE game folder";
+            version.AccessibleName = "Stock game build";
+            details.AccessibleName = "Mod details and messages";
+            grid.AccessibleName = "Available mods";
+            var path = Toolbar(1, Caption("Game folder"), Wrap(fork), browse, Caption("Stock build"), Wrap(version));
+            path.ColumnStyles[4] = new ColumnStyle(SizeType.Absolute, 102);
             browse.Click += async (sender, args) => await Browse();
-            path.Controls.Add(browse, 2, 0);
             body.Controls.Add(path, 0, 0);
 
-            var actions = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 9, Margin = new Padding(0, 0, 0, 4) };
-            actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104));
-            launch.Click += async (sender, args) => await PrepareSelection(true);
-            load.Click += async (sender, args) => await PrepareSelection(false);
+            var filters = Toolbar(2, count, Caption("Search (Ctrl+F)"), Wrap(search), selectedOnly, refresh, sort);
+            filters.Margin = new Padding(0, 14, 0, 12);
+            tips.SetToolTip(search, "Find a name, mod ID or source (Ctrl+F). Press Esc to clear.");
+            search.TextChanged += (sender, args) => FilterMods();
+            selectedOnly.CheckedChanged += (sender, args) => FilterMods();
             refresh.Click += async (sender, args) => await RefreshList();
-            restore.Click += async (sender, args) => await Restore();
-            actions.Controls.Add(launch, 0, 0);
-            actions.Controls.Add(load, 1, 0);
-            actions.Controls.Add(refresh, 2, 0);
-            actions.Controls.Add(restore, 3, 0);
-            includeLocal.ForeColor = Paper;
-            includeLocal.BackColor = Ink;
-            includeLocal.Margin = new Padding(8, 8, 0, 0);
-            actions.Controls.Add(includeLocal, 4, 0);
-            replaceNativeUi.ForeColor = Paper;
-            replaceNativeUi.BackColor = Ink;
-            replaceNativeUi.Margin = new Padding(8, 8, 0, 0);
-            actions.Controls.Add(replaceNativeUi, 5, 0);
-            tips.SetToolTip(replaceNativeUi, "Use the selected mods' interface during gameplay and on the title and pause screens on deb8f98f7, 5ac21e1a8, f95f254a1, 8e26fe268, d4f04ee7b, a56fb6516, and 1b6561cfb. The fork interface returns when the mods have nothing to draw.");
-            actions.Controls.Add(Caption("Stock"), 7, 0);
-            version.Margin = new Padding(8, 2, 0, 0);
-            actions.Controls.Add(Wrap(version), 8, 0);
-            body.Controls.Add(actions, 0, 1);
-
-            var orderBar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 6) };
-            orderBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            orderBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            orderBar.Controls.Add(dependencies, 0, 0);
-            orderBar.Controls.Add(sort, 1, 0);
             sort.Click += (sender, args) => SortSelection();
-            tips.SetToolTip(sort, "Order checked mods by requirements and load-before/load-after rules. Load mods or Launch saves the order.");
-            body.Controls.Add(orderBar, 0, 2);
+            tips.SetToolTip(sort, "Order all checked mods by dependency and load rules. Load mods or Launch saves the order.");
+            body.Controls.Add(filters, 0, 1);
 
-            StyleGrid();
-            grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Use", Width = 52, SortMode = DataGridViewColumnSortMode.NotSortable });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Order", Width = 68, ReadOnly = true, ValueType = typeof(int) });
+            StyleGrid(grid);
+            grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Use", Width = 58, SortMode = DataGridViewColumnSortMode.NotSortable });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Order", Width = 74, ReadOnly = true, ValueType = typeof(int) });
+            grid.Columns[1].DefaultCellStyle.ForeColor = Accent;
+            grid.Columns[1].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Mod", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Compatibility", Width = 210, ReadOnly = true });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Source", Width = 120, ReadOnly = true });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Compatibility", Width = 224, ReadOnly = true });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Source", Width = 142, ReadOnly = true });
+            grid.Columns[0].HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            grid.Columns[1].HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleCenter;
             grid.CurrentCellChanged += (sender, args) => ShowDetails();
             grid.CellValueChanged += (sender, args) =>
             {
@@ -193,19 +174,34 @@ namespace PzreWorkshopBridge
                 if (grid.IsCurrentCellDirty)
                     grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
             };
-            body.Controls.Add(grid, 0, 3);
-            var detailWrap = Wrap(details);
-            detailWrap.Margin = new Padding(0, 10, 0, 0);
-            body.Controls.Add(detailWrap, 0, 4);
+            body.Controls.Add(grid, 0, 2);
+            var info = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 8, 0, 0), BackColor = Field, Padding = new Padding(12, 0, 10, 6) };
+            dependencies.Dock = DockStyle.Top;
+            dependencies.Height = 32;
+            dependencies.ForeColor = Accent;
+            details.ForeColor = Muted;
+            details.BackColor = Field;
+            info.Controls.Add(details);
+            info.Controls.Add(dependencies);
+            body.Controls.Add(info, 0, 3);
 
-            var statusBar = new Panel { Dock = DockStyle.Bottom, Height = 32, BackColor = Color.FromArgb(28, 24, 20) };
+            var actions = Toolbar(2, includeLocal, replaceNativeUi, new Panel { Height = 1 }, restore, load, launch);
+            actions.Margin = new Padding(0, 12, 0, 0);
+            launch.Click += async (sender, args) => await PrepareSelection(true);
+            load.Click += async (sender, args) => await PrepareSelection(false);
+            restore.Click += async (sender, args) => await Restore();
+            tips.SetToolTip(restore, "Clear the saved runtime profile. The next launch will start without these mods.");
+            tips.SetToolTip(replaceNativeUi, "Use the selected mods' interface during play and on the title and pause screens on supported builds. The fork UI returns when mods have nothing to draw.");
+            body.Controls.Add(actions, 0, 4);
+
+            var statusBar = new Panel { Dock = DockStyle.Bottom, Height = 34, BackColor = Panel };
             status.ForeColor = Paper;
             status.BackColor = statusBar.BackColor;
             statusBar.Controls.Add(status);
 
             Controls.Add(body);
             Controls.Add(statusBar);
-            Controls.Add(accent);
+            Controls.Add(divider);
             Controls.Add(header);
 
             tips.SetToolTip(includeLocal, "Include Zomboid\\mods and local Workshop projects.");
@@ -239,30 +235,47 @@ namespace PzreWorkshopBridge
             catch (ArgumentException) { }
         }
 
-        private void StyleGrid()
+        private static TableLayoutPanel Toolbar(int fill, params Control[] items)
         {
-            grid.BackgroundColor = Ink;
+            var row = new TableLayoutPanel {
+                ColumnCount = items.Length, RowCount = 1, AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty
+            };
+            for (int i = 0; i < items.Length; i++)
+            {
+                row.ColumnStyles.Add(i == fill ? new ColumnStyle(SizeType.Percent, 100) : new ColumnStyle(SizeType.AutoSize));
+                var item = items[i];
+                if (item.Dock == DockStyle.None) item.Anchor = AnchorStyles.Left;
+                item.Margin = new Padding(i == 0 ? 0 : 12, 0, 0, 0);
+                item.TabIndex = i;
+                row.Controls.Add(item, i, 0);
+            }
+            return row;
+        }
+
+        private static void StyleGrid(DataGridView grid)
+        {
+            grid.BackgroundColor = Field;
+            grid.Margin = Padding.Empty;
             grid.GridColor = Line;
             grid.EnableHeadersVisualStyles = false;
             grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
             grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            grid.ColumnHeadersHeight = 32;
+            grid.ColumnHeadersHeight = 36;
             grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            grid.RowTemplate.Height = 28;
+            grid.RowTemplate.Height = 32;
             grid.DefaultCellStyle.BackColor = Panel;
             grid.DefaultCellStyle.ForeColor = Paper;
             grid.DefaultCellStyle.SelectionBackColor = Chosen;
             grid.DefaultCellStyle.SelectionForeColor = Paper;
-            grid.DefaultCellStyle.Padding = new Padding(4, 0, 0, 0);
+            grid.DefaultCellStyle.Padding = new Padding(8, 0, 0, 0);
             grid.AlternatingRowsDefaultCellStyle.BackColor = Field;
-            grid.AlternatingRowsDefaultCellStyle.ForeColor = Paper;
             grid.AlternatingRowsDefaultCellStyle.SelectionBackColor = Chosen;
             grid.AlternatingRowsDefaultCellStyle.SelectionForeColor = Paper;
-            grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(42, 36, 30);
+            grid.ColumnHeadersDefaultCellStyle.BackColor = Raised;
             grid.ColumnHeadersDefaultCellStyle.ForeColor = Paper;
-            grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = Color.FromArgb(42, 36, 30);
+            grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = Raised;
             grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-            grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(4, 0, 0, 0);
+            grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(8, 0, 0, 0);
             typeof(DataGridView).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)
                 .SetValue(grid, true, null);
         }
@@ -278,12 +291,14 @@ namespace PzreWorkshopBridge
         {
             var wrap = new Panel {
                 Dock = DockStyle.Fill, Height = 32, MinimumSize = new Size(88, 32), Margin = new Padding(0),
-                Padding = new Padding(1), BackColor = Line
+                Padding = new Padding(1), BackColor = ControlEdge
             };
             var inner = new Panel { Dock = DockStyle.Fill, BackColor = Field };
             box.BorderStyle = BorderStyle.None;
             box.BackColor = Field;
             box.ForeColor = Paper;
+            box.Enter += (sender, args) => wrap.BackColor = Accent;
+            box.Leave += (sender, args) => wrap.BackColor = ControlEdge;
             inner.Controls.Add(box);
             inner.Resize += (sender, args) =>
             {
@@ -399,7 +414,50 @@ namespace PzreWorkshopBridge
                 sort.Enabled = !busy && order.Length > 0;
             }
             finally { updating = false; }
+            FilterMods();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (!busy && keyData == (Keys.Control | Keys.F)) {
+                search.Focus();
+                search.SelectAll();
+                return true;
+            }
+            if (keyData == Keys.Escape && search.Focused && search.TextLength > 0) {
+                search.Clear();
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void FilterMods()
+        {
+            if (updating) return;
+            string query = search.Text.Trim();
+            int visible = 0;
+            updating = true;
+            try
+            {
+                foreach (DataGridViewRow row in grid.Rows)
+                {
+                    var mod = (WorkshopMod)row.Tag;
+                    bool show = (!selectedOnly.Checked || Equals(row.Cells[0].Value, true)) &&
+                        (query.Length == 0 || mod.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         mod.Id.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         row.Cells[4].Value.ToString().IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (row.Visible != show) row.Visible = show;
+                    if (show) visible++;
+                }
+                if (visible > 0 && grid.CurrentRow == null)
+                    grid.CurrentCell = grid.Rows[grid.Rows.GetFirstRow(DataGridViewElementStates.Visible)].Cells[2];
+            }
+            finally { updating = false; }
+            count.Text = selectionOrder.Length + " selected  /  " + visible + " shown";
             ShowDetails();
+            if (visible == 0)
+                details.Text = modRows.Count == 0 ? "No mods found. Check the game folder and scan settings." :
+                    "No matching mods. Clear the search or turn off Selected only.";
         }
 
         private void SortSelection()
@@ -544,7 +602,7 @@ namespace PzreWorkshopBridge
         private Form ReportWindow(string report, string root, bool copied, bool profiling = false)
         {
             var dialog = new Form {
-                Text = profiling ? "Lua mod profiler" : "Mod compatibility report", BackColor = Ink, ForeColor = Paper, Font = Font,
+                Text = profiling ? "Lua mod profiler" : "Mod compatibility report", BackColor = Ink, ForeColor = Paper, Font = Font, Icon = Icon,
                 StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, ShowInTaskbar = false,
                 ClientSize = new Size(740, 480), MinimumSize = new Size(560, 360), Padding = new Padding(16)
             };
@@ -566,14 +624,41 @@ namespace PzreWorkshopBridge
             };
             var close = new BridgeButton("Close", false) { DialogResult = DialogResult.Cancel, Margin = Padding.Empty };
             buttons.Controls.Add(close);
+            var content = new Panel { Dock = DockStyle.Fill };
+            var raw = Wrap(preview);
+            content.Controls.Add(raw);
+            Control summary = null;
             if (profiling)
             {
-                dialog.Width = Math.Min(1150, Screen.FromControl(this).WorkingArea.Width);
-                heading.Text = "Latest profiled launch";
-                notice.Text = "Reopen for a fresh snapshot. Profiling adds overhead. Only timed Lua calls are attributed to mods. " +
-                    "Review mod IDs and filenames before sharing. Nothing is uploaded.";
+                var area = Screen.FromControl(this).WorkingArea;
+                dialog.MinimumSize = new Size(760, 460);
+                dialog.Size = new Size(Math.Min(1190, area.Width), Math.Min(720, area.Height));
+                heading.Text = "Lua performance";
+                notice.ForeColor = Muted;
+                notice.Height = 46;
+                notice.Text = "Phase averages can overlap. Profiling adds overhead. Reopen to refresh. " +
+                    "Review IDs and filenames before sharing. Nothing is uploaded.";
                 preview.WordWrap = false;
                 preview.ScrollBars = ScrollBars.Both;
+                summary = ProfileSummary(report);
+                BridgeButton toggle = null;
+                Action<bool> showRaw = show =>
+                {
+                    raw.Visible = show;
+                    if (summary != null) {
+                        summary.Visible = !show;
+                        toggle.Text = show ? "Summary" : "Full report";
+                    }
+                    if (show) preview.Focus();
+                    else summary.SelectNextControl(null, true, true, true, false);
+                };
+                if (summary != null) {
+                    content.Controls.Add(summary);
+                    raw.Visible = false;
+                    toggle = new BridgeButton("Full report", false) { Width = 122 };
+                    toggle.Click += (sender, args) => showRaw(!raw.Visible);
+                    buttons.Controls.Add(toggle);
+                }
                 var copy = new BridgeButton("Copy profile", true) { Width = 142 };
                 copy.Click += (sender, args) =>
                 {
@@ -585,7 +670,7 @@ namespace PzreWorkshopBridge
                     catch (System.Runtime.InteropServices.ExternalException)
                     {
                         heading.Text = "Clipboard busy. Press Ctrl+A, then Ctrl+C to copy.";
-                        preview.Focus();
+                        showRaw(true);
                     }
                 };
                 buttons.Controls.Add(copy);
@@ -604,12 +689,16 @@ namespace PzreWorkshopBridge
                 buttons.Controls.Add(open);
             }
             dialog.CancelButton = close;
-            dialog.Controls.Add(Wrap(preview));
+            dialog.Controls.Add(content);
             dialog.Controls.Add(buttons);
             dialog.Controls.Add(notice);
             dialog.Controls.Add(heading);
             dialog.Shown += (sender, args) =>
             {
+                if (summary != null) {
+                    summary.SelectNextControl(null, true, true, true, false);
+                    return;
+                }
                 preview.Focus();
                 preview.Select(0, copied || profiling ? 0 : preview.TextLength);
             };
@@ -901,6 +990,8 @@ namespace PzreWorkshopBridge
             version.Enabled = !value;
             fork.ReadOnly = value;
             grid.Enabled = !value;
+            search.Enabled = !value;
+            selectedOnly.Enabled = !value;
             UseWaitCursor = value;
         }
 
@@ -928,7 +1019,9 @@ namespace PzreWorkshopBridge
                 Width = 104;
                 FlatStyle = FlatStyle.Flat;
                 FlatAppearance.BorderSize = primary ? 0 : 1;
-                FlatAppearance.BorderColor = Color.FromArgb(92, 74, 58);
+                FlatAppearance.BorderColor = ControlEdge;
+                FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(146, 238, 197) : Line;
+                FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(75, 191, 144) : Chosen;
                 Cursor = Cursors.Hand;
                 Margin = new Padding(0, 0, 8, 0);
                 UseVisualStyleBackColor = false;
@@ -936,17 +1029,12 @@ namespace PzreWorkshopBridge
                 PaintFace(true);
             }
 
-            protected override void OnMouseEnter(EventArgs e)
+            protected override void OnPaint(PaintEventArgs e)
             {
-                base.OnMouseEnter(e);
-                if (Enabled)
-                    BackColor = primary ? Color.FromArgb(196, 74, 60) : Color.FromArgb(54, 48, 40);
-            }
-
-            protected override void OnMouseLeave(EventArgs e)
-            {
-                base.OnMouseLeave(e);
-                PaintFace(Enabled);
+                base.OnPaint(e);
+                if (Focused && ShowFocusCues)
+                    using (var pen = new Pen(primary ? Ink : Accent, 2))
+                        e.Graphics.DrawRectangle(pen, 3, 3, Width - 7, Height - 7);
             }
 
             protected override void OnEnabledChanged(EventArgs e)
@@ -957,8 +1045,8 @@ namespace PzreWorkshopBridge
 
             private void PaintFace(bool enabled)
             {
-                ForeColor = enabled ? Color.FromArgb(244, 239, 228) : Muted;
-                BackColor = !enabled ? Color.FromArgb(36, 32, 28) : primary ? Blood : Color.FromArgb(42, 38, 31);
+                ForeColor = !enabled ? Muted : primary ? Ink : Paper;
+                BackColor = !enabled ? Field : primary ? Accent : Raised;
             }
         }
     }

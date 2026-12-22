@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct lua_State;
@@ -23,6 +24,11 @@ public:
 private:
     const unsigned char* image = nullptr;
     int64_t generation = 0;
+    // Only definition indices are stable during a frame. The active bits
+    // can be changed by another Lua call, including CharacterTraits.add.
+    mutable std::map<std::string, size_t, std::less<>> traitIndices;
+    mutable bool indexed = false;
+    size_t traitIndex(std::string_view id) const;
     std::vector<std::string> professions;
     std::map<std::string, std::string, std::less<>> professionRecipes, traitRecipes;
 

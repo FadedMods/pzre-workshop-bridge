@@ -17,10 +17,15 @@ def check(game, stock):
         # Same filename, similar root names. The child is deliberately expensive once.
         scripts = {"BeanCan": """
             LuaEventManager.AddEvent("CanOpened")
-            Events.OnTick.Add(function() triggerEvent("CanOpened") end)
+            Events.OnTick.Add(function()
+                getPlayer():hasTrait(CharacterTrait.WEAK)
+                triggerEvent("CanOpened")
+                getPlayer():hasTrait(CharacterTrait.WEAK)
+            end)
         """, "BeanCanPlus": """
             local n = 0
             Events.CanOpened.Add(function()
+                getPlayer():getCharacterTraits():get(CharacterTrait.STRONG)
                 n = n + 1
                 if n == 120 then
                     local deadline = getTimestampMs() + 45
@@ -53,6 +58,11 @@ def check(game, stock):
             return next(row.split() for row in game_rows.splitlines() if f"   {name}  |" in row)
         child, parent = fields("BeanCanPlus"), fields("BeanCan")
         assert int(child[5]) == int(parent[5]) >= 120, (child, parent)
+        api = game_rows.split("\nGAMEPLAY API  |")[1]
+        def traits(name):
+            return int(next(row.split()[3] for row in api.splitlines() if row.endswith("   " + name)))
+        assert traits("BeanCanPlus") == int(child[5])
+        assert traits("BeanCan") == 2 * int(parent[5])
         assert float(child[1]) >= 40 and int(child[2]) >= 1, child
         assert float(parent[3]) < float(child[3]) / 2, (parent, child)
         assert "BeanCan  |  OnTick Identical.lua:" in game_rows

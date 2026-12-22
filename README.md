@@ -1,10 +1,10 @@
 # PZ: RE Workshop Bridge
 
-**Source preview 0.35.10.1** adds the [Lua mod profiler](#find-expensive-mods), physical Bandits V2 spawning in solo tests and faster Project A-Life world entry. See [test results and remaining limits](verification/bandits-0.35.10.1.md). These changes are newer than the Windows download below.
+**Windows preview 0.35.10.2** speeds up repeated player trait checks and adds search, a selection filter and a sortable [Lua profiler](#find-expensive-mods). See the [trait benchmark](verification/trait-lookup-iteration2.md) and [earlier Bandits and A-Life results](verification/bandits-0.35.10.1.md).
 
-[Download 0.35.9.3 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.9.3/PZRE-Workshop-Bridge-0.35.9.3.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.9.3) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
+[Download 0.35.10.2 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.10.2/PZRE-Workshop-Bridge-0.35.10.2.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.10.2) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
 
-This **preview** improves frame pacing with large mod lists, fixes missing inventory and player queries, and improves Lua module lookup. Offline translation remains available for Russian, Polish, Simplified Chinese, German and Spanish. English remains the default. The launcher runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. Java support remains experimental.
+The launcher runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. English is the default. The Windows ZIP includes offline translation for Russian, Polish, Simplified Chinese, German and Spanish. Java support remains experimental.
 
 The launcher creates a separate `pz-workshop.exe`, leaves `pz.exe` intact and prepares mod assets in a separate cache. It reads game files from your own installation. This project is unaffiliated with The Indie Stone and the PZ: RE authors.
 
@@ -12,7 +12,7 @@ The launcher creates a separate `pz-workshop.exe`, leaves `pz.exe` intact and pr
 
 1. Use Windows 10 or 11 x64 with .NET Framework 4.8 and a Steam installation of Project Zomboid Build 42. This preview targets PZ: RE `1b6561cfb`. The launcher checks the fork executable before starting.
 2. Close the game and launcher. **Back up your saves**, including the matching `.workshop` files and the `workshop-bridge` folder. Try a fresh solo world first. Keep the same mod selection when reopening it.
-3. Extract [PZRE-Workshop-Bridge-0.35.9.3.zip](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.9.3/PZRE-Workshop-Bridge-0.35.9.3.zip) into a new folder. Keep the entire `offline` folder beside `PZRE-Workshop-Bridge.exe`. Run the launcher and choose **Game language**. Extracting just the EXE skips the offline fallback. The GitHub source archives are for developers.
+3. Extract [PZRE-Workshop-Bridge-0.35.10.2.zip](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.10.2/PZRE-Workshop-Bridge-0.35.10.2.zip) into a new folder. Keep the entire `offline` folder beside `PZRE-Workshop-Bridge.exe`. Run the launcher and choose **Game language**. Extracting just the EXE skips the offline fallback. The GitHub source archives are for developers.
 4. Select the fork folder containing `pz.exe`. Choose Workshop subscriptions and local mods. Review the order and dependencies below. **Load mods** saves and prepares the selection, **Launch** also starts the game, and **Restore** clears the selection. The first bake can take several minutes.
 5. For the Armor Pk 2.0 setup tested in 0.35.8.0, install the mod separately, select **ArmorPk2** alone with **Replace fork UI** and try a fresh solo save.
 
@@ -31,11 +31,13 @@ To uninstall, close the game and keep your backups. Remove the bridge copies of 
 
 1. Check **Profile mods** before clicking **Launch**. Profiling is off by default and adds overhead. The command-line equivalent for a prepared installation is `runtime-launch --fork "PATH" --profiler on`.
 2. Play through the slowdown. After at least five seconds of gameplay, click **View profile** in the launcher. Reopen the preview for a fresh snapshot. The last profiled session stays in `workshop-bridge/runtime/mod-profile.txt` until the next profiled launch writes a report.
-3. Start with **Longest gameplay frames**. Compare the full interval with the largest Lua contributor's time on that frame. A mod taking 0.3 ms in a 90 ms frame explains very little of the pause.
+3. The summary ranks mods by **Avg ms**. The bars compare average time with the highest average in the run. Sort by **Peak ms** to find isolated stalls. Open **Full report** for **Longest gameplay frames** and compare the interval with the largest Lua contributor's time on that frame. A mod taking 0.3 ms in a 90 ms frame explains very little of the pause.
 4. In **Gameplay**, look for high **ms/frame** for sustained costs. Check **peak/frame**, the number of frames at or above 4 ms and the slowest callback for intermittent spikes. **Startup and world entry** lists script loading and entry callbacks separately. The source line, when present, is the function definition.
 5. Confirm a suspect in a disposable world or a copy of the save, keeping the scene and other mods as similar as possible. Disable profiling for the FPS comparison. Use **Copy profile** to share a snapshot with the mod list, location and steps to reproduce. Review filenames and mod IDs before posting. Nothing is uploaded automatically.
 
 The bridge measures time inside instrumented Lua calls, including work they request from the engine. It subtracts nested timed callbacks from the parent. Helpers called directly count toward their caller. Stock scripts and unrecognized sources have separate rows. Engine phases overlap. Native simulation, Java, rendering, collection and waits can also delay frames. The report cannot assign all of that time to individual mods. Gameplay intervals require a supported gameplay hook. A session with no intervals can still show startup work.
+
+**Query ms** is the per-frame time spent in Windows `VirtualQuery` calls from bridge memory checks during a mod's timed callbacks. It is already included in **Avg ms**. **Trait checks** counts all `hasTrait` and `CharacterTraits.get` calls across gameplay. Memory queries can come from inventory, world or other API calls too. The full report gives both the total and per-frame number of queries. Older profiles omit these columns. **Copy profile** always copies the full text.
 
 ## Large mod lists in 0.35.9.3
 
@@ -45,6 +47,8 @@ The bridge measures time inside instrumented Lua calls, including work they requ
 - Graphical tests on `a56fb6516` used Project A-Life NPCs 1.5.6 plus 192 generated scripts and a separate 512-script stress test. These are controlled solo workloads. Heavy NPC updates and uneven frame intervals with VSync can still cause stutter. Please include your mod list, scene and VSync setting when reporting a slowdown.
 
 ## Dependencies and load order
+
+Press **Ctrl+F** to search by name, ID or source. Press **Esc** in the search field to clear it. **Selected only** hides unchecked mods. Filters leave your selection intact. Auto-sort, Load mods and Launch include checked mods hidden by a filter.
 
 - Select a mod to see which requirements are installed, missing, blocked or built in. Checking a mod selects available requirements, including their own dependencies. The launcher leaves your Steam subscriptions unchanged.
 - Uncheck dependent mods before removing a shared requirement. Removing a mod leaves its libraries checked.

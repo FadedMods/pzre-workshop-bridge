@@ -286,7 +286,8 @@ bool gameplayLuaCallbackTimingRequested() noexcept
 LuaCallbackTimingStamp beginLuaCallbackTiming() noexcept
 {
     if (!gameplayLuaCallbackTimingEnabled() && !collectingModTimes()) return {};
-    return {timestamp(), activeFrame() ? timing->serial : 0, accountedModTime()};
+    return {timestamp(), activeFrame() ? timing->serial : 0, accountedModTime(),
+        modApiCounts ? *modApiCounts : LuaApiCounts{}};
 }
 
 int64_t elapsedLuaCallbackTiming(LuaCallbackTimingStamp stamp) noexcept
@@ -316,7 +317,7 @@ LuaCallbackTimingScope::~LuaCallbackTimingScope()
     if (!stamp.start) return;
     const auto elapsed = elapsedLuaCallbackTiming(stamp);
     if (elapsed <= 0) return;
-    profileCallback(event, source, line, elapsed, stamp.accounted);
+    profileCallback(event, source, line, elapsed, stamp);
     recordLuaCallbackTiming(event, source, elapsed);
 }
 

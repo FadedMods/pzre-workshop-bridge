@@ -2,6 +2,7 @@
 #include "actor_status.hpp"
 #include "lua_array_list.hpp"
 #include "lua_registries.hpp"
+#include "mod_profiler.hpp"
 #include "runtime.hpp"
 #include "lua.h"
 #include "lauxlib.h"
@@ -93,11 +94,18 @@ bool hasBit(const TraitMask& mask, size_t index) noexcept
     return (mask[index / 64] & (uint64_t{1} << (index % 64))) != 0;
 }
 
-const TraitDefinition* findDefinition(const Slice<TraitDefinition>& list, std::string_view id) noexcept
+std::string_view nativeId(std::string_view id) noexcept
 {
     // Stock registers these two with spaces. The fork bakes them with underscores.
-    if (id == "base:very underweight") id = "base:very_underweight";
-    if (id == "base:out of shape") id = "base:out_of_shape";
+    if (id == "base:very underweight") return "base:very_underweight";
+    if (id == "base:out of shape") return "base:out_of_shape";
+    return id;
+}
+
+const TraitDefinition* findDefinition(const Slice<TraitDefinition>& list, std::string_view id) noexcept
+{
+    const ReadableScope reads;
+    id = nativeId(id);
     for (int64_t i = 0; i < list.size; ++i) {
         const auto key = nativeString(list.data[i].key);
         if (key == id || (id.substr(0, 5) == "base:" && key == id.substr(5)))
@@ -291,6 +299,34 @@ void LuaTraits::beginFrame(const unsigned char* base, int64_t playerGeneration) 
 {
     image = base;
     generation = playerGeneration;
+    indexed = false;
+}
+
+size_t LuaTraits::traitIndex(std::string_view id) const
+{
+    if (!image) return maxTraits;
+    if (!indexed) {
+        // Copy bounded keys while the game thread is parked. Never retain
+        // a view into the fork heap or grow the index on a mod-defined miss.
+        const ReadableScope reads;
+        const auto list = definitions(image);
+        traitIndices.clear();
+        for (int64_t i = 0; i < list.size; ++i) {
+            const auto key = nativeString(list.data[i].key);
+            if (!key.empty())
+                traitIndices.emplace(key, static_cast<size_t>(i));
+        }
+        indexed = true;
+    }
+    id = nativeId(id);
+    const auto exact = traitIndices.find(id);
+    size_t index = exact == traitIndices.end() ? maxTraits : exact->second;
+    if (id.substr(0, 5) == "base:") {
+        const auto bare = traitIndices.find(id.substr(5));
+        if (bare != traitIndices.end() && bare->second < index)
+            index = bare->second;
+    }
+    return index;
 }
 
 int LuaTraits::pushPlayerTraits(lua_State* l) const
@@ -343,11 +379,9 @@ int LuaTraits::addTrait(lua_State* l)
     if (lua_isnoneornil(l, 2))
         return 0;
     const auto id = checkCharacterTrait(l, 2);
-    const auto list = definitions(api.image);
-    const auto* definition = findDefinition(list, id);
-    if (!definition)
+    const auto index = api.traitIndex(id);
+    if (index == maxTraits)
         return 0;
-    const auto index = static_cast<size_t>(definition - list.data);
     auto mask = activeTraits(api.image);
     mask[index / 64] |= uint64_t{1} << (index % 64);
     auto* native = const_cast<unsigned char*>(api.image) + activeTraitOffset();
@@ -387,10 +421,9 @@ int LuaTraits::hasTrait(lua_State* l)
 int LuaTraits::pushPlayerHasTrait(lua_State* l) const
 {
     const auto id = checkCharacterTrait(l, 2);
-    const auto list = definitions(image);
-    const auto* definition = findDefinition(list, id);
-    lua_pushboolean(l, definition &&
-        hasBit(activeTraits(image), static_cast<size_t>(definition - list.data)));
+    if (modApiCounts) ++modApiCounts->traits;
+    const auto index = traitIndex(id);
+    lua_pushboolean(l, index != maxTraits && hasBit(activeTraits(image), index));
     return 1;
 }
 }

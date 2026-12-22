@@ -27,5 +27,7 @@ void profileFrame(bool active, int64_t interval, const FramePhases& phases, bool
 void profileWorldEntry() noexcept;
 bool collectingModTimes() noexcept;
 int64_t accountedModTime() noexcept;
-void profileCallback(std::string_view event, std::string_view source, int line, int64_t elapsed, int64_t previous) noexcept;
+extern thread_local LuaApiCounts* modApiCounts;
+void profileCallback(std::string_view event, std::string_view source, int line, int64_t elapsed,
+    const LuaCallbackTimingStamp& stamp) noexcept;
 }

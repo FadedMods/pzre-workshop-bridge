@@ -225,7 +225,15 @@ bool readable(const void* memory, size_t size, bool writable) noexcept
 
     MEMORY_BASIC_INFORMATION info{};
     MemoryQueryTimingScope memoryQuery;
+    LARGE_INTEGER start{};
+    if (modApiCounts) QueryPerformanceCounter(&start);
     const bool queried = VirtualQuery(memory, &info, sizeof info) != 0;
+    if (modApiCounts) {
+        LARGE_INTEGER end{};
+        QueryPerformanceCounter(&end);
+        ++modApiCounts->queries;
+        modApiCounts->queryTicks += end.QuadPart - start.QuadPart;
+    }
     memoryQuery.complete(info, queried);
     if (!queried || info.State != MEM_COMMIT ||
         (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0)

@@ -27,10 +27,15 @@ private:
 bool gameplayLuaCallbackTimingEnabled() noexcept;
 bool gameplayLuaCallbackTimingRequested() noexcept;
 
+struct LuaApiCounts {
+    int64_t traits = 0, queries = 0, queryTicks = 0;
+};
+
 struct LuaCallbackTimingStamp {
     int64_t start = 0;
     uint64_t frame = 0;
     int64_t accounted = 0;
+    LuaApiCounts api{};
 };
 
 LuaCallbackTimingStamp beginLuaCallbackTiming() noexcept;

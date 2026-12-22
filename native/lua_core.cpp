@@ -879,12 +879,16 @@ int beginUiCallbackTiming(lua_State* l)
     lua_pushinteger(l, stamp.start);
     lua_pushinteger(l, static_cast<lua_Integer>(stamp.frame));
     lua_pushinteger(l, stamp.accounted);
-    return 3;
+    lua_pushinteger(l, stamp.api.traits);
+    lua_pushinteger(l, stamp.api.queries);
+    lua_pushinteger(l, stamp.api.queryTicks);
+    return 6;
 }
 
 int finishUiCallbackTiming(lua_State* l)
 {
-    const LuaCallbackTimingStamp stamp{lua_tointeger(l, 1), static_cast<uint64_t>(lua_tointeger(l, 2)), lua_tointeger(l, 5)};
+    const LuaCallbackTimingStamp stamp{lua_tointeger(l, 1), static_cast<uint64_t>(lua_tointeger(l, 2)), lua_tointeger(l, 5),
+        {lua_tointeger(l, 6), lua_tointeger(l, 7), lua_tointeger(l, 8)}};
     const auto elapsed = elapsedLuaCallbackTiming(stamp);
     if (!elapsed || !lua_isfunction(l, 4))
         return 0;
@@ -895,14 +899,14 @@ int finishUiCallbackTiming(lua_State* l)
     lua_Debug info{};
     lua_pushvalue(l, 4);
     if (!lua_getinfo(l, ">S", &info) || !info.source || !info.srclen) {
-        profileCallback(event, "unknown", 0, elapsed, stamp.accounted);
+        profileCallback(event, "unknown", 0, elapsed, stamp);
         recordLuaCallbackTiming(event, "unknown", elapsed);
         return 0;
     }
     std::string_view source(info.source, info.srclen);
     if (source.front() == '@')
         source.remove_prefix(1);
-    profileCallback(event, source, info.linedefined, elapsed, stamp.accounted);
+    profileCallback(event, source, info.linedefined, elapsed, stamp);
     if (!gameplayLuaCallbackTimingEnabled()) return 0;
     if (source.size() > 130)
         source.remove_prefix(source.size() - 130);
