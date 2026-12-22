@@ -3256,6 +3256,10 @@ private:
     {
         lua_State* l = state.get();
         const std::string_view name = eventNames[event];
+        // ZombieUpdate always carries its snapshot, so its one argument can be
+        // pushed directly like Tick's scalar instead of routing through invoke.
+        const bool zombieUpdate = event == ZombieUpdate && eventData;
+        const int callArguments = event == Tick || zombieUpdate ? 1 : 3;
         for (const auto& callback : registered) {
             if (revision != callbacksRevision && !hasCallback(name, callback))
                 continue;
@@ -3263,9 +3267,20 @@ private:
             begin();
             // Tick needs only a scalar. Keep the protected call and rollback
             // boundary but avoid a second Lua call per listener per frame.
+            bool pushed = true;
             if (event == Tick) {
                 lua_rawgeti(l, LUA_REGISTRYINDEX, callback->reference);
                 lua_pushinteger(l, worldTicks);
+            } else if (zombieUpdate) {
+                lua_rawgeti(l, LUA_REGISTRYINDEX, callback->reference);
+                // Creating the first handle for a zombie allocates, so keep
+                // that push inside a protected call: a failure must reach
+                // finish() below instead of escaping the transaction.
+                lua_pushcfunction(l, pushZombieValue);
+                lua_pushlightuserdata(l, const_cast<ZombieState*>(static_cast<const ZombieState*>(eventData)));
+                pushed = lua_pcall(l, 1, 1, 0) == LUA_OK;
+                if (!pushed)
+                    lua_remove(l, -2);
             } else {
                 lua_pushcfunction(l, invoke);
                 lua_rawgeti(l, LUA_REGISTRYINDEX, callback->reference);
@@ -3275,12 +3290,18 @@ private:
                 else
                     lua_pushinteger(l, parameter);
             }
-            const bool ok = lua_pcall(l, event == Tick ? 1 : 3, 0, 0) == LUA_OK;
+            const bool ok = pushed && lua_pcall(l, callArguments, 0, 0) == LUA_OK;
             finish(ok, callback->label.c_str(), event <= InitWorld && !nativeWorldReady,
                 event > Load ? &callback->status : nullptr);
             if (!ok)
                 lua_pop(l, 1);
         }
+    }
+
+    static int pushZombieValue(lua_State* l)
+    {
+        host(l).grid.pushZombie(l, *static_cast<const ZombieState*>(lua_touserdata(l, 1)));
+        return 1;
     }
 
     static int invoke(lua_State* l)

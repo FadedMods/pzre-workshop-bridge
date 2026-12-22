@@ -95,6 +95,21 @@ local function shown(element)
   return false
 end
 
+-- shown() and absolute() in one parent walk: paint needs both back-to-back with no
+-- callback in between, and the old pair walked (and re-read) the whole chain twice.
+local function shownAbsolute(element)
+  local x, y = element.x, element.y
+  local current = element
+  while true do
+    if not visibleForPlayer(current) then return false, x, y end
+    local parent = current.parent
+    if not parent then return rootView:contains(current), x, y end
+    x, y = x + parent.x, y + parent.y
+    if current.scrollWithParent then x, y = x + parent.scrollX, y + parent.scrollY end
+    current = parent
+  end
+end
+
 local function intersect(a, b)
   if not a then return b end
   if not b then return a end
@@ -167,8 +182,8 @@ function UIElement.new(widget)
   function element:setWidthOnly(value) self:setWidth(value) end
   function element:setHeightOnly(value) self:setHeight(value) end
   function element:isPointOver(x, y)
-    local left, top = absolute(self)
-    return shown(self) and inside({x = left, y = top, w = self.width, h = self.height}, x, y)
+    local isShown, left, top = shownAbsolute(self)
+    return isShown and inside({x = left, y = top, w = self.width, h = self.height}, x, y)
   end
   function element:isMouseOver()
     return pointerX ~= nil and self:isPointOver(pointerX, pointerY)
@@ -206,19 +221,25 @@ function UIElement.new(widget)
   function element:setMaxDrawHeight(height) self.maxDrawHeight = tonumber(height) end
   function element:getMaxDrawHeight() return rawget(self, "maxDrawHeight") or -1 end
   function element:clearMaxDrawHeight() self.maxDrawHeight = nil end
+)lua" R"lua(
+  local function texBounds(texture)
+    if texture.pzreBounds then return texture:pzreBounds() end
+    return texture:getWidth(), texture:getHeight(), texture:getOffsetX(), texture:getOffsetY()
+  end
   function element:DrawTextureScaledUniform(texture, x, y, scale, r, g, b, a)
     if not texture then return end
-    recordDraw("DrawTextureScaledColor", texture, x, y, texture:getWidth() * scale, texture:getHeight() * scale, r, g, b, a)
+    local w, h = texBounds(texture)
+    recordDraw("DrawTextureScaledColor", texture, x, y, w * scale, h * scale, r, g, b, a)
   end
   function element:DrawTexture(texture, x, y, a)
     if not texture then return end
-    recordDraw("DrawTextureScaled", texture, x + texture:getOffsetX(), y + texture:getOffsetY(),
-      texture:getWidth(), texture:getHeight(), a)
+    local w, h, ox, oy = texBounds(texture)
+    recordDraw("DrawTextureScaled", texture, x + ox, y + oy, w, h, a)
   end
   function element:DrawTextureColor(texture, x, y, r, g, b, a)
     if not texture then return end
-    recordDraw("DrawTextureScaledColor", texture, x + texture:getOffsetX(), y + texture:getOffsetY(),
-      texture:getWidth(), texture:getHeight(), r, g, b, a)
+    local w, h, ox, oy = texBounds(texture)
+    recordDraw("DrawTextureScaledColor", texture, x + ox, y + oy, w, h, r, g, b, a)
   end
   function element:DrawLine(x, y, endX, endY, r, g, b, a)
     recordDraw("DrawLine", x, y, endX, endY, r, g, b, a)
@@ -682,15 +703,15 @@ function pzre.renderMods()
   local function paint(element, inherited)
     if not visibleForPlayer(element) then return end
     callback(element, "update")
-    if not shown(element) then return end
-    local x, y = absolute(element)
+    local isShown, x, y = shownAbsolute(element)
+    if not isShown then return end
     parentClip = inherited
     pzre.drawOriginX, pzre.drawOriginY = x + element.scrollX, y + element.scrollY
     pzre.drawClip = inherited
     -- A visible HUD can use prerender to move back on screen after a resize.
     callback(element, "prerender")
-    if not shown(element) then return end
-    x, y = absolute(element)
+    isShown, x, y = shownAbsolute(element)
+    if not isShown then return end
     local height = math.min(element.height, rawget(element, "maxDrawHeight") or element.height)
     local bounds = intersect(inherited, {x = x, y = y, w = element.width, h = height})
     local hasArea = bounds.w > 0 and bounds.h > 0

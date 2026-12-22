@@ -1,10 +1,10 @@
 # PZ: RE Workshop Bridge
 
-**Windows preview 0.35.10.3** enables Workshop town sprite merging on `1b6561cfb`, `a56fb6516` and `d4f04ee7b`. The Bridge extends the selected installation’s town catalog and preserves existing sprite IDs. See [custom world testing and limits](verification/town-merge-0.35.10.3.md).
+**Windows preview 0.35.10.4** focuses on Lua mod performance: cheaper inventory, zombie and trait getters, faster zombie event dispatch and a larger shared memory-check cache. It still enables Workshop town sprite merging on `1b6561cfb`, `a56fb6516` and `d4f04ee7b`. The Bridge extends the selected installation’s town catalog and preserves existing sprite IDs. See [custom world testing and limits](verification/town-merge-0.35.10.3.md).
 
-This build includes the [Lua profiler](#find-expensive-mods), faster [trait checks](verification/trait-lookup-iteration2.md) and [Bandits and A-Life updates](verification/bandits-0.35.10.1.md).
+This build includes the [Lua profiler](#find-expensive-mods) with per-mod item and zombie call counts, faster [trait checks](verification/trait-lookup-iteration2.md) and [Bandits and A-Life updates](verification/bandits-0.35.10.1.md). See [Iteration 3 performance notes](verification/iteration3-lua-perf.md).
 
-[Download 0.35.10.3 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.10.3/PZRE-Workshop-Bridge-0.35.10.3.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.10.3) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
+[Download 0.35.10.4 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.10.4/PZRE-Workshop-Bridge-0.35.10.4.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.10.4) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
 
 The launcher runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. English is the default. The Windows ZIP includes offline translation for Russian, Polish, Simplified Chinese, German and Spanish. Java support remains experimental.
 

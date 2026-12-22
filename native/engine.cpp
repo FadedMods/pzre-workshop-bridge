@@ -173,7 +173,7 @@ struct ScopedRange {
     bool canWrite = false;
 };
 thread_local int readableScopes = 0;
-thread_local std::array<ScopedRange, 16> scopedRanges{};
+thread_local std::array<ScopedRange, 64> scopedRanges{};
 thread_local size_t nextScopedRange = 0;
 }
 
@@ -216,7 +216,9 @@ bool readable(const void* memory, size_t size, bool writable) noexcept
     // Within one bridge call the game thread is parked in the bridge, so a region it just confirmed is reused
     // instead of paying VirtualQuery (tens of microseconds on the fork's heap) for every field read.
     if (readableScopes > 0) {
-        for (const auto& range : scopedRanges) {
+        // Newest first: a getter usually re-reads the region it just used.
+        for (size_t step = 0; step < scopedRanges.size(); ++step) {
+            const auto& range = scopedRanges[(nextScopedRange + scopedRanges.size() - 1 - step) % scopedRanges.size()];
             if (range.length && address >= range.begin && address - range.begin < range.length &&
                 size <= range.length - (address - range.begin))
                 return !writable || range.canWrite;

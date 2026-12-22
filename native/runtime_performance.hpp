@@ -28,7 +28,7 @@ bool gameplayLuaCallbackTimingEnabled() noexcept;
 bool gameplayLuaCallbackTimingRequested() noexcept;
 
 struct LuaApiCounts {
-    int64_t traits = 0, queries = 0, queryTicks = 0;
+    int64_t traits = 0, queries = 0, queryTicks = 0, items = 0, zombies = 0;
 };
 
 struct LuaCallbackTimingStamp {

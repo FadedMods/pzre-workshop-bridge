@@ -1,6 +1,6 @@
 # Workshop Bridge trait lookup test
 
-The profiler lists the slowest individual callback per mod. Its total includes all timed callbacks for that mod. This test isolates repeated trait queries inside OnPlayerUpdate.
+The supplied 2,065-frame report attributed 75.826 ms per frame to ToadTraits and Ahu'sToolWeapon together. Both listed an OnPlayerUpdate function as the slowest individual call. That column identifies one peak call. The total includes other callbacks. The report has no per-API counts, so it cannot tell us how much time either mod spent checking traits.
 
 ## What changed
 
@@ -18,7 +18,7 @@ The [Lua probe](../tests/TraitLookupProbe.lua) exercises both membership APIs, a
 | a56fb6516 | Indexed with API counters | 2,891 | 0.223 | 0.937 | 0 |
 | 1b6561cfb | Indexed with API counters | 2,978 | 0.214 | 0.805 | 0 |
 
-On 1b6561cfb the probe recorded 381,184 checks and 5,956 native memory queries. Those queries accounted for 0.136 ms of the 0.214 ms average. On both forks the probe recorded exactly 128 checks per profiled gameplay frame. The original builds did not measure query counts per mod. System load varied. The comparison isolates repeated trait checks and cannot predict FPS with a particular mod list, inventory or save.
+On 1b6561cfb the probe recorded 381,184 checks and 5,956 native memory queries. Those queries accounted for 0.136 ms of the 0.214 ms average. On both forks the probe recorded exactly 128 checks per profiled gameplay frame. The original builds did not measure query counts per mod. System load varied. The comparison isolates repeated trait checks and cannot predict FPS with the tester's actual mods, inventory or save.
 
 ## Reproduce
 
@@ -42,4 +42,4 @@ python -B tools/LuaSweep.py --fixture <copy> --profile <profile.tsv> --out <resu
 
 Check for the probe success message, a completed save, zero failed rows in `create.tsv` and zero missed timings. Check the TraitProbe row under Gameplay and Gameplay API. Run `tests/mod_profiler.py` separately for nested attribution. Run `tests/launcher_order.ps1` for selection, filtering and profiler summary checks.
 
-For the next real-world comparison, keep the same save copy, inventory visibility and mod selection. Capture FPS with profiling off, then enable profiling for a separate run. Check the trait counts and query time for the heavy mods.
+For the next real-world comparison, keep the same save copy, inventory visibility and mod selection. Capture FPS with profiling off, then enable profiling for a separate run. Check the trait counts and query time for the heavy mods. The original CleanUI and BalaclavaSlot callbacks still need direct measurement.

@@ -129,6 +129,8 @@ struct Report {
             }
             if (!entering) {
                 mod.api.traits += mod.frameApi.traits;
+                mod.api.items += mod.frameApi.items;
+                mod.api.zombies += mod.frameApi.zombies;
                 mod.api.queries += mod.frameApi.queries;
                 mod.api.queryTicks += mod.frameApi.queryTicks;
                 mod.worstFrame = std::max(mod.worstFrame, sample.total);
@@ -213,15 +215,15 @@ struct Report {
         }
         if (frames) {
             out << "\r\nGAMEPLAY API  |  Native memory checks inside timed Lua callbacks (included above)\r\n"
-                << "Trait checks count hasTrait and CharacterTraits.get. Query time covers VirtualQuery across all APIs.\r\n"
-                << " query ms/frame   queries/frame   total queries   trait checks   Mod\r\n";
+                << "Trait checks count hasTrait and CharacterTraits.get. Item calls count item property reads; zombie calls count zombie property reads. Query time covers VirtualQuery across all APIs.\r\n"
+                << " query ms/frame   queries/frame   total queries   trait checks   item calls   zombie calls   Mod\r\n";
             rank([](const Mod& m) { return m.api.queryTicks; });
             for (auto row : rows) {
                 const auto& api = row->second.api;
-                if (!api.queries && !api.traits) continue;
+                if (!api.queries && !api.traits && !api.items && !api.zombies) continue;
                 out << std::setw(15) << ms(api.queryTicks) / frames
                     << std::setw(16) << static_cast<double>(api.queries) / frames
-                    << std::setw(16) << api.queries << std::setw(15) << api.traits
+                    << std::setw(16) << api.queries << std::setw(15) << api.traits << std::setw(14) << api.items << std::setw(15) << api.zombies
                     << "   " << row->first << "\r\n";
             }
         }
@@ -341,8 +343,12 @@ void profileCallback(std::string_view event, std::string_view source, int line, 
         const auto& before = stamp.api;
         if (modApiCounts && before.traits >= 0 && before.traits <= pending.traits &&
             before.queries >= 0 && before.queries <= pending.queries &&
-            before.queryTicks >= 0 && before.queryTicks <= pending.queryTicks) {
+            before.queryTicks >= 0 && before.queryTicks <= pending.queryTicks &&
+            before.items >= 0 && before.items <= pending.items &&
+            before.zombies >= 0 && before.zombies <= pending.zombies) {
             mod.frameApi.traits += pending.traits - before.traits;
+            mod.frameApi.items += pending.items - before.items;
+            mod.frameApi.zombies += pending.zombies - before.zombies;
             mod.frameApi.queries += pending.queries - before.queries;
             mod.frameApi.queryTicks += pending.queryTicks - before.queryTicks;
             pending = before;
