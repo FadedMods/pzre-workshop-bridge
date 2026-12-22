@@ -292,7 +292,10 @@ namespace PzreWorkshopBridge
                 rows.AddRange(SoundBake.Prepare(root, runtimeFolder, resolved, out sound));
                 rows.AddRange(VehicleBake.Prepare(root, runtimeFolder, catalog, resolved, out vehicles));
             }
-            if (layout == "ef4deb575" || layout == "deb8f98f7")
+            // These builds load the TWNC 6 / TWPG 1 / TWND 2 trio through the asset redirects.
+            // Always extend the selected fork's own bake, including any pre-baked map sprites.
+            if (layout == "ef4deb575" || layout == "deb8f98f7" ||
+                layout == "d4f04ee7b" || layout == "a56fb6516" || layout == "1b6561cfb")
                 rows.AddRange(TownTileBake.Prepare(root, runtimeFolder, resolved, out tiles));
             // Both December builds have a pzrbak with the same zombie and grooming domains and data/zombie outputs.
             if (layout == "ef4deb575" || layout == "deb8f98f7" || decemberBuild)

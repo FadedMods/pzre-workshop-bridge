@@ -1,8 +1,10 @@
 # PZ: RE Workshop Bridge
 
-**Windows preview 0.35.10.2** speeds up repeated player trait checks and adds search, a selection filter and a sortable [Lua profiler](#find-expensive-mods). See the [trait benchmark](verification/trait-lookup-iteration2.md) and [earlier Bandits and A-Life results](verification/bandits-0.35.10.1.md).
+**Windows preview 0.35.10.3** enables Workshop town sprite merging on `1b6561cfb`, `a56fb6516` and `d4f04ee7b`. The Bridge extends the selected installation’s town catalog and preserves existing sprite IDs. See [custom world testing and limits](verification/town-merge-0.35.10.3.md).
 
-[Download 0.35.10.2 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.10.2/PZRE-Workshop-Bridge-0.35.10.2.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.10.2) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
+This build includes the [Lua profiler](#find-expensive-mods), faster [trait checks](verification/trait-lookup-iteration2.md) and [Bandits and A-Life updates](verification/bandits-0.35.10.1.md).
+
+[Download 0.35.10.3 for Windows x64](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.10.3/PZRE-Workshop-Bridge-0.35.10.3.zip) · [Release notes](https://github.com/FadedMods/pzre-workshop-bridge/releases/tag/v0.35.10.3) · [Report a problem](https://github.com/FadedMods/pzre-workshop-bridge/issues)
 
 The launcher runs local and Steam Workshop Build 42 mods on supported PZ: RE builds. English is the default. The Windows ZIP includes offline translation for Russian, Polish, Simplified Chinese, German and Spanish. Java support remains experimental.
 
@@ -12,7 +14,7 @@ The launcher creates a separate `pz-workshop.exe`, leaves `pz.exe` intact and pr
 
 1. Use Windows 10 or 11 x64 with .NET Framework 4.8 and a Steam installation of Project Zomboid Build 42. This preview targets PZ: RE `1b6561cfb`. The launcher checks the fork executable before starting.
 2. Close the game and launcher. **Back up your saves**, including the matching `.workshop` files and the `workshop-bridge` folder. Try a fresh solo world first. Keep the same mod selection when reopening it.
-3. Extract [PZRE-Workshop-Bridge-0.35.10.2.zip](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.10.2/PZRE-Workshop-Bridge-0.35.10.2.zip) into a new folder. Keep the entire `offline` folder beside `PZRE-Workshop-Bridge.exe`. Run the launcher and choose **Game language**. Extracting just the EXE skips the offline fallback. The GitHub source archives are for developers.
+3. Extract [PZRE-Workshop-Bridge-0.35.10.3.zip](https://github.com/FadedMods/pzre-workshop-bridge/releases/download/v0.35.10.3/PZRE-Workshop-Bridge-0.35.10.3.zip) into a new folder. Keep the entire `offline` folder beside `PZRE-Workshop-Bridge.exe`. Run the launcher and choose **Game language**. Extracting just the EXE skips the offline fallback. The GitHub source archives are for developers.
 4. Select the fork folder containing `pz.exe`. Choose Workshop subscriptions and local mods. Review the order and dependencies below. **Load mods** saves and prepares the selection, **Launch** also starts the game, and **Restore** clears the selection. The first bake can take several minutes.
 5. For the Armor Pk 2.0 setup tested in 0.35.8.0, install the mod separately, select **ArmorPk2** alone with **Replace fork UI** and try a fresh solo save.
 

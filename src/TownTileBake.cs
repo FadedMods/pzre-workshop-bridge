@@ -240,7 +240,7 @@ namespace PzreWorkshopBridge
             using (var hashing = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write))
             using (var output = new BinaryWriter(hashing, Utf8, true))
             {
-                output.Write("PZRE-town-sprites-3");
+                output.Write("PZRE-town-sprites-4");
                 foreach (string path in originals.Concat(sources.Definitions).Concat(sources.Packs).Distinct(Paths))
                 {
                     output.Write(path);
