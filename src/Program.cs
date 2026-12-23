@@ -9,8 +9,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PZ: RE Workshop Bridge")]
 [assembly: AssemblyProduct("PZ: RE Workshop Bridge")]
-[assembly: AssemblyVersion("0.35.10.5")]
-[assembly: AssemblyFileVersion("0.35.10.5")]
+[assembly: AssemblyVersion("0.35.10.6")]
+[assembly: AssemblyFileVersion("0.35.10.6")]
 
 namespace PzreWorkshopBridge
 {

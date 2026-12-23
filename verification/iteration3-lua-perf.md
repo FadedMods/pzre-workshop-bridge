@@ -34,3 +34,9 @@ Build: `dist/PZRE-Workshop-Bridge-Iteration3.exe` (native runtime SHA in probe J
 Tester horde capture (833 frames, 3.578 FPS): Bandits2 48.286 query ms/frame at 2,133.632 queries/frame and 40,595 zombie reads/frame; A-Life 29.797 at 1,223.178. Per-call scopes could not help because each getter is its own bridge call. The dispatch now holds one ReadableScope for the whole frame (lua_host.cpp worldFrame) and the cache holds 128 regions, newest first (engine.cpp).
 
 Stress A/B on the fixture (8 items x 5 getters x 400 reps = 16,000 item calls/frame, profiler on): new build 450 frames at 37.394 FPS with 2.996 queries/frame and 0.054 query ms/frame; previous build's frame windows ran at p50 1,764 ms (~0.56 FPS, 52 frames in the same harness). The stress is getter-dense by design, so real-world gains will be smaller; the horde scene retest is the deciding measurement.
+
+## Iteration 5/6 tester results + UI base-call skip
+
+Tester (Konich) on the horde scene: 3.578 -> 14.603 FPS with Bandits2 + A-Life (bridge 263.506 -> 56.777 ms/frame; VirtualQuery 119.943 -> 1.970 ms/frame; 6,414 -> 19 queries/frame). Without NPC mods: 13.874 -> 36.112 FPS (VirtualQuery 31.150 -> 1.023 ms/frame). Bandits2 recorded 22M+ zombie reads at 0.005 queries/frame. Trait mods stay at 0.358/0.418 ms/frame (from 59.853/15.973 in Iteration 1).
+
+Remaining bridge time is Lua UI (17.370 with NPCs, 10.415 without) and mod Lua itself (UltimateGeneratorOverhaul 15.505, A-Life 12.492). Stock ISUIElement update/prerender/render are empty functions (verified in stock ISUIElement.lua:1610-1620; ISPanel:prerender is real and untouched), so paint now skips invoking the base versions per element per frame (lua_ui_widgets.hpp callbackOn). Profiler and launcher tests pass.

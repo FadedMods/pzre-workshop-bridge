@@ -584,6 +584,9 @@ local beginUiProfile, finishUiProfile = pzreProfileUiStart, pzreProfileUiFinish
 local function callbackOn(element, widget, name, ...)
   local fn = widget and widget[name]
   if type(fn) ~= "function" then return false end
+  -- The stock base update/prerender/render are empty functions. Invoking
+  -- them per element per frame only buys pcall and profiling overhead.
+  if (name == "update" or name == "prerender" or name == "render") and ISUIElement and fn == ISUIElement[name] then return false end
   local started, frame, accounted, traits, queries, ticks
   if beginUiProfile then started, frame, accounted, traits, queries, ticks = beginUiProfile() end
   local ok, result = pcall(fn, widget, ...)
