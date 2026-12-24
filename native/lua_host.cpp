@@ -873,6 +873,10 @@ end
                 lua_pushnumber(state, 0.0);
                 return 1;
             });
+            method(l, "nullifyAiming", [](lua_State* state) {
+                checkedPlayer(state);
+                return 0;
+            });
             method(l, "getTimeSurvived", [](lua_State* state) {
                 checkedPlayer(state);
                 lua_pushliteral(state, "0 hours");
@@ -2329,8 +2333,11 @@ end
                     if (lua_isfunction(l, -1)) {
                         lua_pushinteger(l, input.x);
                         lua_pushinteger(l, input.y);
-                        if (lua_pcall(l, 2, 1, 0) != LUA_OK)
+                        if (lua_pcall(l, 2, 1, 0) != LUA_OK) {
+                            const char* err = lua_tostring(l, -1);
+                            noteLoad("menu", "world-rclick", false, err ? err : "error");
                             lua_pop(l, 1);
+                        }
                     }
                 }
                 lua_settop(l, top);
@@ -2344,9 +2351,11 @@ end
                 lua_pushinteger(l, input.y);
                 lua_pushstring(l, phases[static_cast<size_t>(input.kind)]);
                 lua_pushinteger(l, input.wheel);
-                if (lua_pcall(l, 4, 1, 0) != LUA_OK)
+                if (lua_pcall(l, 4, 1, 0) != LUA_OK) {
+                    const char* err = lua_tostring(l, -1);
+                    noteLoad("menu", "ui-click", false, err ? err : "error");
                     lua_pop(l, 1);
-                else if (input.kind == ModPointer::Up) {
+                } else if (input.kind == ModPointer::Up) {
                     lua_getglobal(l, "pzre");
                     lua_getfield(l, -1, "lastClick");
                     const char* detail = lua_tostring(l, -1);

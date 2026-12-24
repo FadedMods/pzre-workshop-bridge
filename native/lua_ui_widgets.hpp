@@ -157,7 +157,9 @@ function UIElement.new(widget)
   function element:getScrollWithParent() return self.scrollWithParent end
   function element:setScrollWithParent(value) self.scrollWithParent = not not value end
   function element:setConsumeMouseEvents(value) self.consumeMouse = not not value end
-  function element:isConsumeMouseEvents() return not not rawget(self, "consumeMouse") end
+  function element:isConsumeMouseEvents() return rawget(self, "consumeMouse") ~= false end
+  function element:setWantMouseEvents(value) self.consumeMouse = not not value end
+  function element:isWantMouseEvents() return rawget(self, "consumeMouse") ~= false end
   function element:setCapture(value)
     if value then captureElement = self elseif captureElement == self then captureElement = nil end
   end
@@ -646,6 +648,7 @@ end
 
 function pzre.beginStockUiFrame(seconds)
   if activeTextBox and not shown(activeTextBox) then focusTextBox(nil) end
+  if captureElement and not shown(captureElement) then captureElement = nil end
   pzre.drawList, pzre.hitUi = {}, {}
   pzre.drawOriginX, pzre.drawOriginY, pzre.drawClip = 0, 0, nil
   moodleReplacements = {}
@@ -728,10 +731,13 @@ local pointerHandlers = {
 
 local function acceptsPointer(element, bounds, viewport)
   if element.consumeMouse == false then return false end
+  local widget = element.table
+  if widget and (widget.consumeMouseEvents == false or widget.wantMouseEvents == false) then return false end
   if liveUi == uiScenes.world and bounds and viewport and
       bounds.w >= viewport.w - 8 and bounds.h >= viewport.h - 8 then
-    local widget = element.table
-    if not widget or widget.background == false then return false end
+    local hasBg = widget and widget.background == true
+      and (not widget.backgroundColor or (tonumber(widget.backgroundColor.a) or 0) > 0.05)
+    if not hasBg then return false end
   end
   return true
 end
@@ -874,6 +880,7 @@ local function targetAt(x, y)
 end
 
 function pzre.clickUi(x, y, phase, wheel)
+  if captureElement and not shown(captureElement) then captureElement = nil end
   local dx, dy = x - (pointerX or x), y - (pointerY or y)
   pointerX, pointerY = x, y
   local over, outside
@@ -958,8 +965,11 @@ function pzre.clickUi(x, y, phase, wheel)
   if recipient and shown(recipient) then
     local left, top = absolute(recipient)
     callback(recipient, method, x - left, y - top)
-    pzre.lastClick = tostring(recipient.table.Type or "UIElement")
+    pzre.lastClick = tostring((recipient.table and recipient.table.Type) or "UIElement")
     if phase ~= "cancel" then return true end
+  elseif phase == "up" then
+    pzre.lastClick = string.format("miss %d,%d hits=%d over=%s", x, y, #pzre.hitUi,
+      over and tostring((over.table and over.table.Type) or "UIElement") or "nil")
   end
   if phase == "cancel" then
     pointerX, pointerY, hover = nil, nil, nil
