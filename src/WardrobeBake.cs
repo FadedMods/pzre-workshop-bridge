@@ -194,16 +194,15 @@ namespace PzreWorkshopBridge
                 Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) }, file =>
                 {
                     string dst = Path.Combine(media, file.Key);
-                    bool mutated = overrides.Contains(file.Key) || sharedSkins.Contains(file.Key) ||
-                        IsWardrobeMask(file.Key) || referencedModels.Contains(file.Key) ||
-                        file.Key.StartsWith(ModelRoot, StringComparison.OrdinalIgnoreCase);
-                    if (mutated)
-                        CraftingBake.Copy(file.Value, dst);
-                    else
+                    bool safeReadOnlyPng = file.Key.EndsWith(".png", StringComparison.OrdinalIgnoreCase) &&
+                        !IsWardrobeMask(file.Key);
+                    if (safeReadOnlyPng)
                         CraftingBake.LinkOrCopy(file.Value, dst);
+                    else
+                        CraftingBake.Copy(file.Value, dst);
                 });
                 foreach (var source in native)
-                    CraftingBake.LinkOrCopy(source.Value, Path.Combine(output, source.Key));
+                    CraftingBake.Copy(source.Value, Path.Combine(output, source.Key));
                 int resized = StageWardrobeMasks(files, stock, media);
                 int shared = StageSharedSkins(media, sharedSkins);
                 int convertedMeshes, unreadableMeshes;

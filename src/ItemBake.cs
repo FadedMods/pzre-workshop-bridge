@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace PzreWorkshopBridge
 {
@@ -168,13 +169,22 @@ namespace PzreWorkshopBridge
                     throw new IOException("The generated item staging directory is already in use.");
                 Directory.CreateDirectory(stage);
                 stageCreated = true;
+                var stageDirs = new HashSet<string>(Paths);
                 foreach (var file in input)
-                    CraftingBake.Copy(file.Value, Path.Combine(media, file.Key));
+                    stageDirs.Add(Path.GetDirectoryName(Path.Combine(media, file.Key)));
+                foreach (string dir in stageDirs)
+                    Directory.CreateDirectory(ForkInstall.FileSystemPath(dir));
+                Parallel.ForEach(input, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) }, file =>
+                {
+                    string dst = Path.Combine(media, file.Key);
+                    if (file.Key.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                        CraftingBake.LinkOrCopy(file.Value, dst);
+                    else
+                        CraftingBake.Copy(file.Value, dst);
+                });
                 string stagedTown = Path.Combine(output, @"town\catalog.twnc.cbor");
                 CraftingBake.Copy(town, stagedTown);
                 var stagedInput = input.ToDictionary(file => file.Key, file => Path.Combine(media, file.Key), Paths);
-                if (key != Fingerprint(stagedInput, baker, stagedTown, nativeAliases, mergeOrder))
-                    throw new IOException("An item input changed during staging. Apply the selection again.");
                 var workshopFiles = new HashSet<string>(selected.Where(file => IsScript(file.Key))
                     .Select(file => file.Value), Paths);
                 var aliasesIn = input.Where(file => workshopFiles.Contains(file.Value)).Select(file => file.Key).ToArray();
