@@ -812,7 +812,7 @@ void LuaGrid::pushWindowObject(lua_State* l, int squareIndex, int x, int y, int 
         const auto window = windowSprite(sprites[i], x, y, z);
         if (!window || window->kind != kind || window->edge.north != north)
             continue;
-        if (kind == WindowObjectKind::Pane && !readEf4WindowState(context, x, y, z, north).present)
+        if (kind == WindowObjectKind::Pane && ef4Layout() && !readEf4WindowState(context, x, y, z, north).present)
             break;
         pushTileObjects(l, x, y, z, squareIndex);
         pushObject(l, Tile{generation, x, y, z}, sprites, i, -1);

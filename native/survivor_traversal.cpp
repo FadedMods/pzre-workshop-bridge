@@ -91,6 +91,8 @@ Function native(uintptr_t rva) noexcept
 
 unsigned char* character(jlong world, jlong id, bool writable = false) noexcept
 {
+    if (!ef4Layout())
+        return nullptr;
     if (id != 0)
         return nativeSurvivorBody(static_cast<uint64_t>(world), id, writable);
     auto* context = nativeSurvivorContext(static_cast<uint64_t>(world), writable);
@@ -124,6 +126,8 @@ std::optional<uint8_t> direction(int dx, int dy) noexcept
 
 bool isWindow(const WindowRef& window, void* context) noexcept
 {
+    if (!ef4Layout())
+        return false;
     Collision tile{};
     using Find = uint8_t (*)(int64_t, int64_t, int64_t, Collision*, void*);
     return native<Find>(findCollisionRva)(window.x, window.y, window.z, &tile, context) != 0 &&
@@ -183,6 +187,8 @@ bool canClimbPane(const unsigned char* actor, const WindowRef& window, void* con
 
 jint doorFlags(const WindowRef& edge, void* context) noexcept
 {
+    if (!ef4Layout())
+        return 0;
     const uint8_t kind = edge.north ? 1 : 2;
     alignas(8) Collision tile{};
     using GetContext = void* (*)(void*);
@@ -391,6 +397,8 @@ void JNICALL setMovementFlag(JNIEnv*, jclass, jlong world, jlong id, jint kind, 
 
 Ef4WindowState readEf4WindowState(void* context, int x, int y, int z, bool north) noexcept
 {
+    if (!ef4Layout())
+        return {};
     const auto value = context && inMap(x, y, z) ? flags({x, y, z, static_cast<uint8_t>(north), 1}, context) : 0;
     return {(value & Present) != 0, (value & Open) != 0, (value & Smashed) != 0, (value & Barricaded) != 0};
 }
@@ -398,7 +406,7 @@ Ef4WindowState readEf4WindowState(void* context, int x, int y, int z, bool north
 bool ef4LocalPlayerCanClimbWindow(const unsigned char* image, void* context, int x, int y, int z, bool north,
     bool frame) noexcept
 {
-    if (!image || !context || !inMap(x, y, z))
+    if (!ef4Layout() || !image || !context || !inMap(x, y, z))
         return false;
     const auto* player = image + ef4PlayerRva;
     const WindowRef edge{x, y, z, static_cast<uint8_t>(north), 1};
@@ -407,6 +415,8 @@ bool ef4LocalPlayerCanClimbWindow(const unsigned char* image, void* context, int
 
 bool ef4HoppableBetween(void* context, int x, int y, int z, int dx, int dy) noexcept
 {
+    if (!ef4Layout())
+        return false;
     const auto dir = direction(dx, dy);
     if (!context || !dir || !inMap(x, y, z) || !inMap(x + dx, y + dy, z))
         return false;
@@ -416,6 +426,8 @@ bool ef4HoppableBetween(void* context, int x, int y, int z, int dx, int dy) noex
 
 bool ef4HasDoor(void* context, int x, int y, int z, bool north) noexcept
 {
+    if (!ef4Layout())
+        return false;
     return context && inMap(x, y, z) && (doorFlags({x, y, z, static_cast<uint8_t>(north), 1}, context) & Present) != 0;
 }
 
@@ -469,7 +481,7 @@ bool ef4PlayerClimbingRope(uint64_t world) noexcept
 
 bool ef4ActorClimbingRope(const unsigned char* actor, void* context) noexcept
 {
-    if (!actor || !context || (actor[playerState] != 17 && actor[playerState] != 18))
+    if (!ef4Layout() || !actor || !context || (actor[playerState] != 17 && actor[playerState] != 18))
         return false;
     // The vertical step uses Anim_Var.Climb_Rope to decide whether the rope still supports the player.
     using Read = bool (*)(const unsigned char*, uint8_t, void*);
