@@ -9,4 +9,8 @@ public final class IsoBuilding {
     }
 
     public int getID() { return id; }
+
+    public zombie.iso.BuildingDef def = new zombie.iso.BuildingDef();
+    public java.util.Vector rooms = new java.util.Vector();
+    public zombie.iso.BuildingDef getDef() { return def; }
 }

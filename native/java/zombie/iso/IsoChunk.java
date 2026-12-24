@@ -71,4 +71,10 @@ public final class IsoChunk {
     public boolean isVisibleToPlayer(int player) {
         return NativeFishing.chunkVisible(world, chunkX, chunkY, player);
     }
+
+    public int adjacentChunkLoadedCounter = 1;
+    public zombie.core.utils.BoundedQueue floorBloodSplats = new zombie.core.utils.BoundedQueue();
+    public static zombie.util.CappedConcurrentQueue loadGridSquare;
+    public boolean loaded = true;
+    public static byte[][] renderByIndex;
 }

@@ -154,4 +154,33 @@ public final class BaseVehicle extends IsoMovingObject {
             throw new IllegalStateException("Native vehicle ID exceeds the stock vehicle ID range");
         return (short) id;
     }
+
+    public static class WheelInfo {
+        public float steering;
+        public float rotation;
+        public float skidInfo;
+        public float suspensionLength;
+        public WheelInfo() { }
+    }
+
+    public static float centerOfMassMagic;
+    public org.joml.Vector3f jniLinearVelocity;
+    public short vehicleId;
+    public boolean canAccessContainer(int p0, zombie.characters.IsoGameCharacter p1) { return false; }
+    public float getAngleY() { return 0; }
+    public float getBatteryCharge() { return 1.0f; }
+    public zombie.vehicles.VehiclePart getClosestWindow(zombie.characters.IsoGameCharacter p0) { return null; }
+    public org.joml.Vector3f getForwardVector(org.joml.Vector3f p0) { return null; }
+    public zombie.vehicles.VehiclePart getHeater() { return null; }
+    public org.joml.Vector3f getIntersectPoint(org.joml.Vector3f p0, org.joml.Vector3f p1, org.joml.Vector3f p2) { return null; }
+    public zombie.vehicles.VehiclePart getLightByIndex(int p0) { return null; }
+    public int getLightCount() { return 0; }
+    public zombie.vehicles.VehiclePart getPartByIndex(int p0) { return null; }
+    public int getPartCount() { return 0; }
+    public zombie.pathfind.VehiclePoly getPoly() { return null; }
+    public boolean getStoplightsOn() { return false; }
+    public org.joml.Vector3f getUpVector(org.joml.Vector3f p0) { return null; }
+    public zombie.vehicles.VehiclePart getUseablePart(zombie.characters.IsoGameCharacter p0) { return null; }
+    public org.joml.Vector3f getWorldPos(float p0, float p1, float p2, org.joml.Vector3f p3) { return null; }
+    public void updateLights() {  }
 }

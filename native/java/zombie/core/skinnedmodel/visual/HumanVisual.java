@@ -136,4 +136,8 @@ public class HumanVisual extends BaseVisual {
         skinTextureName = visual.skinTextureName;
         outfit = visual.outfit;
     }
+
+    public float getBlood(zombie.characterTextures.BloodBodyPartType p0) { return 0; }
+    public zombie.core.skinnedmodel.visual.ItemVisuals getBodyVisuals() { return null; }
+    public float getDirt(zombie.characterTextures.BloodBodyPartType p0) { return 0; }
 }

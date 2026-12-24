@@ -1190,10 +1190,16 @@ void luaV_finishOp (lua_State *L) {
            luai_threadyield(L); }
 
 
-/* fetch an instruction and prepare its execution */
+/* Workshop callbacks use a count hook for the instruction budget. Inline
+** the count-only, non-expiring path of luaG_traceexec. Keep the same next
+** PC, count, and stack refresh. All actual hook calls stay in ldebug.c. */
 #define vmfetch()	{ \
   if (l_unlikely(trap)) {  /* stack reallocation or hooks? */ \
-    trap = luaG_traceexec(L, pc);  /* handle hooks */ \
+    if (L->hookmask == LUA_MASKCOUNT && L->hookcount > 1) { \
+      ci->u.l.savedpc = pc + 1; \
+      L->hookcount--; \
+    } \
+    else trap = luaG_traceexec(L, pc);  /* handle hooks */ \
     updatebase(ci);  /* correct stack */ \
   } \
   i = *(pc++); \

@@ -2,6 +2,7 @@
 #include "actor_status.hpp"
 #include "lua_array_list.hpp"
 #include "lua_registries.hpp"
+#include "mod_profiler.hpp"
 #include "runtime.hpp"
 #include "lua.h"
 #include "lauxlib.h"
@@ -10,6 +11,8 @@
 #include <cstddef>
 #include <cstring>
 #include <fstream>
+#include <string>
+#include <vector>
 
 namespace pzre {
 namespace {
@@ -93,11 +96,18 @@ bool hasBit(const TraitMask& mask, size_t index) noexcept
     return (mask[index / 64] & (uint64_t{1} << (index % 64))) != 0;
 }
 
-const TraitDefinition* findDefinition(const Slice<TraitDefinition>& list, std::string_view id) noexcept
+std::string_view nativeId(std::string_view id) noexcept
 {
     // Stock registers these two with spaces. The fork bakes them with underscores.
-    if (id == "base:very underweight") id = "base:very_underweight";
-    if (id == "base:out of shape") id = "base:out_of_shape";
+    if (id == "base:very underweight") return "base:very_underweight";
+    if (id == "base:out of shape") return "base:out_of_shape";
+    return id;
+}
+
+const TraitDefinition* findDefinition(const Slice<TraitDefinition>& list, std::string_view id) noexcept
+{
+    const ReadableScope reads;
+    id = nativeId(id);
     for (int64_t i = 0; i < list.size; ++i) {
         const auto key = nativeString(list.data[i].key);
         if (key == id || (id.substr(0, 5) == "base:" && key == id.substr(5)))
@@ -117,28 +127,48 @@ int definitionField(lua_State* l)
         return 1;
 
     const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
-    const auto* row = findDefinition(definitions(image), checkCharacterTrait(l, -1));
-    if (!row) {
+    const auto id = checkCharacterTrait(l, -1);
+    // Copy every native value under one scope so definitions(), the
+    // findDefinition scan and the final field string share VirtualQuery
+    // results. The scope closes before any Lua push/call below, so a Lua
+    // longjmp can never skip its destructor.
+    bool found = false;
+    lua_Integer cost = 0;
+    bool professionOnly = false;
+    std::string text;
+    {
+        const ReadableScope reads;
+        const auto* row = findDefinition(definitions(image), id);
+        if (row) {
+            found = true;
+            cost = row->cost;
+            professionOnly = row->professionOnly != 0;
+            if (field == DefinitionField::Title)
+                text.assign(nativeString(row->title));
+            else if (field == DefinitionField::Description)
+                text.assign(nativeString(row->description));
+            else if (field == DefinitionField::Texture)
+                text.assign(nativeString(row->icon));
+        }
+    }
+    if (!found) {
         lua_pushnil(l);
         return 1;
     }
     switch (field) {
     case DefinitionField::Trait: break;
-    case DefinitionField::Cost: lua_pushinteger(l, row->cost); break;
-    case DefinitionField::Profession: lua_pushboolean(l, row->professionOnly != 0); break;
+    case DefinitionField::Cost: lua_pushinteger(l, cost); break;
+    case DefinitionField::Profession: lua_pushboolean(l, professionOnly); break;
     case DefinitionField::Title:
-    case DefinitionField::Description: {
-        const auto value = nativeString(field == DefinitionField::Title ? row->title : row->description);
-        lua_pushlstring(l, value.data(), value.size());
+    case DefinitionField::Description:
+        lua_pushlstring(l, text.data(), text.size());
         break;
-    }
     case DefinitionField::Texture: {
-        const auto icon = nativeString(row->icon);
-        if (icon.empty()) {
+        if (text.empty()) {
             lua_pushnil(l);
             break;
         }
-        const auto asset = std::string("media/ui/Traits/").append(icon).append(".png");
+        const auto asset = std::string("media/ui/Traits/").append(text).append(".png");
         lua_getglobal(l, "getTexture");
         lua_pushlstring(l, asset.data(), asset.size());
         lua_call(l, 1, 1);
@@ -209,23 +239,34 @@ void LuaTraits::loadProfessions(const std::filesystem::path& file)
 
 int LuaTraits::pushSkillRecipes(lua_State* l) const
 {
+    // Collect the recipe strings under one scope first: definitions(),
+    // activeTraits() and every per-trait nativeString() then share
+    // VirtualQuery results instead of querying per trait. No Lua call
+    // happens while the scope is alive.
+    std::vector<std::string> recipes;
+    if (image && eightELayout()) {
+        // Braced so the scope always closes before the Lua table is built:
+        // a Lua allocation error must not longjmp past ~ReadableScope.
+        const ReadableScope reads;
+        const auto append = [&](const auto& lookup, std::string_view name) {
+            if (const auto it = lookup.find(name); it != lookup.end())
+                recipes.push_back(it->second);
+        };
+        const auto* slot = image + activeTraitOffset() + sizeof(TraitMask);
+        if (readable(slot, 1) && *slot < professions.size())
+            append(professionRecipes, professions[*slot]);
+        const auto list = definitions(image);
+        const auto mask = activeTraits(image);
+        for (int64_t i = 0; i < list.size; ++i)
+            if (hasBit(mask, static_cast<size_t>(i)))
+                append(traitRecipes, nativeString(list.data[i].key));
+    }
     lua_newtable(l);
-    if (!image || !eightELayout()) return 1;
     int index = 0;
-    const auto append = [&](const auto& lookup, std::string_view name) {
-        if (const auto it = lookup.find(name); it != lookup.end()) {
-            lua_pushstring(l, it->second.c_str());
-            lua_rawseti(l, -2, ++index);
-        }
-    };
-    const auto* slot = image + activeTraitOffset() + sizeof(TraitMask);
-    if (readable(slot, 1) && *slot < professions.size())
-        append(professionRecipes, professions[*slot]);
-    const auto list = definitions(image);
-    const auto mask = activeTraits(image);
-    for (int64_t i = 0; i < list.size; ++i)
-        if (hasBit(mask, static_cast<size_t>(i)))
-            append(traitRecipes, nativeString(list.data[i].key));
+    for (const auto& recipe : recipes) {
+        lua_pushstring(l, recipe.c_str());
+        lua_rawseti(l, -2, ++index);
+    }
     return 1;
 }
 
@@ -291,6 +332,34 @@ void LuaTraits::beginFrame(const unsigned char* base, int64_t playerGeneration) 
 {
     image = base;
     generation = playerGeneration;
+    indexed = false;
+}
+
+size_t LuaTraits::traitIndex(std::string_view id) const
+{
+    if (!image) return maxTraits;
+    if (!indexed) {
+        // Copy bounded keys while the game thread is parked. Never retain
+        // a view into the fork heap or grow the index on a mod-defined miss.
+        const ReadableScope reads;
+        const auto list = definitions(image);
+        traitIndices.clear();
+        for (int64_t i = 0; i < list.size; ++i) {
+            const auto key = nativeString(list.data[i].key);
+            if (!key.empty())
+                traitIndices.emplace(key, static_cast<size_t>(i));
+        }
+        indexed = true;
+    }
+    id = nativeId(id);
+    const auto exact = traitIndices.find(id);
+    size_t index = exact == traitIndices.end() ? maxTraits : exact->second;
+    if (id.substr(0, 5) == "base:") {
+        const auto bare = traitIndices.find(id.substr(5));
+        if (bare != traitIndices.end() && bare->second < index)
+            index = bare->second;
+    }
+    return index;
 }
 
 int LuaTraits::pushPlayerTraits(lua_State* l) const
@@ -318,19 +387,31 @@ const LuaTraits& LuaTraits::checkActive(lua_State* l)
 int LuaTraits::knownTraits(lua_State* l)
 {
     const auto& api = checkActive(l);
-    const auto list = definitions(api.image);
-    const auto mask = activeTraits(api.image);
+    // Copy the active trait ids under one scope first: definitions(),
+    // activeTraits() and every per-trait nativeString() then share
+    // VirtualQuery results instead of querying per trait. The scope
+    // closes before pushArrayList/pushCharacterTrait touch Lua, so a
+    // Lua longjmp can never skip its destructor.
+    std::vector<std::string> known;
+    {
+        const ReadableScope reads;
+        const auto list = definitions(api.image);
+        const auto mask = activeTraits(api.image);
+        for (int64_t i = 0; i < list.size; ++i) {
+            if (!hasBit(mask, static_cast<size_t>(i)))
+                continue;
+            const auto key = nativeString(list.data[i].key);
+            if (key.empty())
+                continue;
+            if (key.find(':') == std::string_view::npos)
+                known.emplace_back("base:").append(key);
+            else
+                known.emplace_back(key);
+        }
+    }
     pushArrayList(l);
-    for (int64_t i = 0; i < list.size; ++i) {
-        if (!hasBit(mask, static_cast<size_t>(i)))
-            continue;
-        const auto key = nativeString(list.data[i].key);
-        if (key.empty())
-            continue;
-        if (key.find(':') == std::string_view::npos)
-            pushCharacterTrait(l, std::string("base:").append(key));
-        else
-            pushCharacterTrait(l, key);
+    for (const auto& key : known) {
+        pushCharacterTrait(l, key);
         appendArrayList(l, -2, -1);
         lua_pop(l, 1);
     }
@@ -343,11 +424,9 @@ int LuaTraits::addTrait(lua_State* l)
     if (lua_isnoneornil(l, 2))
         return 0;
     const auto id = checkCharacterTrait(l, 2);
-    const auto list = definitions(api.image);
-    const auto* definition = findDefinition(list, id);
-    if (!definition)
+    const auto index = api.traitIndex(id);
+    if (index == maxTraits)
         return 0;
-    const auto index = static_cast<size_t>(definition - list.data);
     auto mask = activeTraits(api.image);
     mask[index / 64] |= uint64_t{1} << (index % 64);
     auto* native = const_cast<unsigned char*>(api.image) + activeTraitOffset();
@@ -387,10 +466,9 @@ int LuaTraits::hasTrait(lua_State* l)
 int LuaTraits::pushPlayerHasTrait(lua_State* l) const
 {
     const auto id = checkCharacterTrait(l, 2);
-    const auto list = definitions(image);
-    const auto* definition = findDefinition(list, id);
-    lua_pushboolean(l, definition &&
-        hasBit(activeTraits(image), static_cast<size_t>(definition - list.data)));
+    if (modApiCounts) ++modApiCounts->traits;
+    const auto index = traitIndex(id);
+    lua_pushboolean(l, index != maxTraits && hasBit(activeTraits(image), index));
     return 1;
 }
 }

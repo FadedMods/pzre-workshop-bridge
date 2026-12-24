@@ -240,7 +240,8 @@ public final class IsoCell {
     public void render() {
         if (current != this)
             throw new IllegalStateException("IsoCell belongs to a closed native world");
-        drawNative(world);
+        if (Thread.currentThread() == renderThread)
+            drawNative(world);
     }
 
     public static void enterWorld(long world) {
@@ -300,4 +301,20 @@ public final class IsoCell {
     }
 
     private static native void drawNative(long world);
+
+    public void ProcessRemoveItems(java.util.Iterator p0) {  }
+    public void update() {  }
+
+    public zombie.iso.IsoChunkMap[] chunkMap = new IsoChunkMap[] {
+        new IsoChunkMap(), new IsoChunkMap(), new IsoChunkMap(), new IsoChunkMap()
+    };
+    public java.util.ArrayList roomLights = new java.util.ArrayList();
+    public zombie.iso.IsoChunkMap getChunkMap(int p0) {
+        return chunkMap[Math.max(0, Math.min(chunkMap.length - 1, p0))];
+    }
+    public se.krka.kahlua.vm.KahluaTable getDrag(int p0) { return null; }
+    public java.util.Stack getLamppostPositions() { return new java.util.Stack(); }
+    public int getSnowTarget() { return 0; }
+    public java.util.ArrayList getStaticUpdaterObjectList() { return new java.util.ArrayList(); }
+    public boolean gridSquareIsSnow(int p0, int p1, int p2) { return false; }
 }

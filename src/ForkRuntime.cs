@@ -125,12 +125,17 @@ namespace PzreWorkshopBridge
             }
             byte[] java = Resource("Pzre.JavaBridge");
             byte[] fjl = Resource("Pzre.FjlRuntime");
+            byte[] brand = Resource("Pzre.Brand");
             byte[] notice = Resource("Pzre.LuaNotice");
             byte[] stockApi = Resource("Pzre.StockLuaApi");
             Directory.CreateDirectory(runtimeFolder);
             WriteIfChanged(runtimePath, native);
             WriteIfChanged(Path.Combine(runtimeFolder, "bridge.jar"), java);
             WriteIfChanged(Path.Combine(runtimeFolder, "fjl.jar"), fjl);
+            StageGameLibraries(runtimeFolder, Path.GetDirectoryName(runtimePath));
+            string brandFolder = Path.Combine(runtimeFolder, "media", "ui");
+            Directory.CreateDirectory(brandFolder);
+            WriteIfChanged(Path.Combine(brandFolder, "pzre-re.png"), brand);
             WriteIfChanged(Path.Combine(runtimeFolder, "Lua-LICENSE.txt"), notice);
             // The Build 42 Lua API, typed, for the runtime's fallback for stock methods it does not implement.
             WriteIfChanged(Path.Combine(runtimeFolder, "stock-lua-api.tsv"), stockApi);
@@ -151,7 +156,7 @@ namespace PzreWorkshopBridge
         }
 
         internal string Configure(Catalog catalog, string[] ids, IEnumerable<string> scripts, IEnumerable<string> archives,
-            string javaHome, out byte[] contents, bool replaceNativeUi = false, string language = "EN")
+            string javaHome, out byte[] contents, bool replaceNativeUi = false, string language = "EN", Func<WorkshopMod, bool> compatible = null)
         {
             EnsureInstalled();
             Install();
@@ -160,7 +165,7 @@ namespace PzreWorkshopBridge
             var legacy = new List<string>();
             var javaSkips = new List<string>();
             var preview = new List<LuaAsset>();
-            var resolved = catalog.Resolve(ids, WorkshopMod.CanTryRuntime, true).ToArray();
+            var resolved = catalog.Resolve(ids, compatible ?? WorkshopMod.CanTryRuntime, true).ToArray();
             foreach (var mod in resolved)
             {
                 foreach (var asset in mod.LuaSources)
@@ -220,6 +225,7 @@ namespace PzreWorkshopBridge
             string layout = File.ReadAllText(Path.Combine(runtimeFolder, "layout.txt")).Trim();
             bool decemberBuild = layout == "8e26fe268" || layout == "d4f04ee7b" || layout == "a56fb6516" || layout == "1b6561cfb";
             bool mappedUi = layout == "deb8f98f7" || layout == "5ac21e1a8" || layout == "f95f254a1" || decemberBuild;
+            if (decemberBuild) rows.AddRange(WardrobeBake.ScriptOutfits(resolved));
             if (replaceNativeUi && !mappedUi)
                 throw new InvalidOperationException("Replacing the native interface requires a mapped UI build (deb8f98f7, 5ac21e1a8, f95f254a1, 8e26fe268, d4f04ee7b, a56fb6516, or 1b6561cfb).");
             if (mappedUi)
@@ -265,6 +271,51 @@ namespace PzreWorkshopBridge
                         rows.Add("stock-jar\t" + ProfileValue(stockJar));
                 }
             }
+            string zombieBuddyApi = null;
+            if (resolved.Any(mod => mod.ZombieBuddyCandidate))
+            {
+                var provider = catalog.Mods.FirstOrDefault(mod =>
+                    mod.Id.Equals("ZombieBuddy", StringComparison.OrdinalIgnoreCase) && Directory.Exists(mod.Folder));
+                if (provider != null)
+                    zombieBuddyApi = Directory.GetFiles(provider.Folder, "*.jar", SearchOption.AllDirectories)
+                        .Where(path => Path.GetFileName(path).IndexOf("ZombieBuddy", StringComparison.OrdinalIgnoreCase) >= 0)
+                        .OrderBy(path => path.Length).FirstOrDefault();
+            }
+            if (zombieBuddyApi != null)
+            {
+                // The provider API classes share a package with FJL's unsigned
+                // subset, so the signed Workshop JAR cannot join the classpath
+                // as-is. Stage an unsigned copy (signatures stripped) instead.
+                string unsignedApi = Path.Combine(runtimeFolder, "zb-api.jar");
+                string unsignedStamp = unsignedApi + ".sha256";
+                string sourceHash = ForkInstall.HashFile(zombieBuddyApi);
+                if (!File.Exists(unsignedApi) || !File.Exists(unsignedStamp) ||
+                    File.ReadAllText(unsignedStamp) != sourceHash)
+                {
+                    using (var source = System.IO.Compression.ZipFile.OpenRead(zombieBuddyApi))
+                    using (var target = System.IO.Compression.ZipFile.Open(unsignedApi + ".tmp",
+                        System.IO.Compression.ZipArchiveMode.Create))
+                    {
+                        foreach (var entry in source.Entries)
+                        {
+                            string name = entry.FullName;
+                            if (name.EndsWith(".SF", StringComparison.OrdinalIgnoreCase) ||
+                                name.EndsWith(".RSA", StringComparison.OrdinalIgnoreCase) ||
+                                name.EndsWith(".DSA", StringComparison.OrdinalIgnoreCase) ||
+                                name.Equals("META-INF/MANIFEST.MF", StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            var copy = target.CreateEntry(name);
+                            using (var input = entry.Open())
+                            using (var output = copy.Open())
+                                input.CopyTo(output);
+                        }
+                    }
+                    if (File.Exists(unsignedApi)) File.Delete(unsignedApi);
+                    File.Move(unsignedApi + ".tmp", unsignedApi);
+                    File.WriteAllText(unsignedStamp, sourceHash);
+                }
+                rows.Add("zb-api\t" + ProfileValue(unsignedApi));
+            }
             if (legacy.Count > 0 || jars.Count > 0)
             {
                 string math = StockJavaMath.Prepare(runtimeFolder, catalog);
@@ -291,7 +342,10 @@ namespace PzreWorkshopBridge
                 rows.AddRange(SoundBake.Prepare(root, runtimeFolder, resolved, out sound));
                 rows.AddRange(VehicleBake.Prepare(root, runtimeFolder, catalog, resolved, out vehicles));
             }
-            if (layout == "ef4deb575" || layout == "deb8f98f7")
+            // These builds load the TWNC 6 / TWPG 1 / TWND 2 trio through the asset redirects.
+            // Always extend the selected fork's own bake, including any pre-baked map sprites.
+            if (layout == "ef4deb575" || layout == "deb8f98f7" ||
+                layout == "d4f04ee7b" || layout == "a56fb6516" || layout == "1b6561cfb")
                 rows.AddRange(TownTileBake.Prepare(root, runtimeFolder, resolved, out tiles));
             // Both December builds have a pzrbak with the same zombie and grooming domains and data/zombie outputs.
             if (layout == "ef4deb575" || layout == "deb8f98f7" || decemberBuild)
@@ -348,7 +402,7 @@ namespace PzreWorkshopBridge
             ForkInstall.WriteAtomic(profileFile, Encoding.ASCII.GetBytes(ProfileHeader + "\r\n"));
         }
 
-        internal Process Launch(byte[] profile = null, bool captureErrors = false)
+        internal Process Launch(byte[] profile = null, bool captureErrors = false, bool profileMods = false)
         {
             EnsureInstalled();
             Install();
@@ -364,6 +418,7 @@ namespace PzreWorkshopBridge
                     WorkingDirectory = root, UseShellExecute = false, RedirectStandardError = captureErrors
                 };
                 info.EnvironmentVariables[LaunchProfileVariable] = fileName;
+                info.EnvironmentVariables["PZRE_WORKSHOP_MOD_PROFILER"] = profileMods ? "1" : "0";
                 string row = Encoding.UTF8.GetString(profile).Split('\n')
                     .FirstOrDefault(line => line.StartsWith("language\t", StringComparison.Ordinal));
                 string code = row == null ? "EN" : row.Substring(9).Trim();
@@ -608,6 +663,69 @@ namespace PzreWorkshopBridge
             if (value.IndexOfAny(new[] { '\t', '\r', '\n' }) >= 0)
                 throw new ArgumentException("Runtime profile entries cannot contain a tab or newline.");
             return value;
+        }
+
+
+        // Java mods expect the game's own LWJGL/JOML/trove libraries on the
+        // classpath. Stage them from the user's installed stock JAR (named by
+        // the runtime profile) instead of shipping stock game code.
+        private static void StageGameLibraries(string runtimeFolder, string forkRoot)
+        {
+            try
+            {
+                string profile = Path.Combine(runtimeFolder, "profile.tsv");
+                if (!File.Exists(profile)) return;
+                string stockJar = null;
+                foreach (string line in File.ReadAllLines(profile))
+                {
+                    string[] fields = line.Split('\t');
+                    if (fields.Length >= 2 && fields[0] == "stock-jar") { stockJar = fields[1]; break; }
+                }
+                if (string.IsNullOrEmpty(stockJar) || !File.Exists(stockJar)) return;
+                // Java audio mods load the game's FMOD natives from the game
+                // folder; the fork does not ship them, so stage the user's own.
+                string stockRoot = Path.GetDirectoryName(stockJar);
+                if (forkRoot != null && stockRoot != null)
+                {
+                    foreach (string native in new[] { "fmod.dll", "fmodstudio.dll", "fmodintegration64.dll", "imgui-java64.dll" })
+                    {
+                        string from = Path.Combine(stockRoot, native);
+                        string to = Path.Combine(forkRoot, native);
+                        if (File.Exists(from) && !File.Exists(to)) File.Copy(from, to);
+                    }
+                }
+                string target = Path.Combine(runtimeFolder, "game-libs.jar");
+                string stamp = target + ".stamp";
+                string sourceStamp = "v2:" + new FileInfo(stockJar).Length + ":" +
+                    File.GetLastWriteTimeUtc(stockJar).Ticks;
+                if (File.Exists(target) && File.Exists(stamp) &&
+                    File.ReadAllText(stamp) == sourceStamp) return;
+                using (var input = System.IO.Compression.ZipFile.OpenRead(stockJar))
+                using (var memory = new MemoryStream())
+                {
+                    using (var output = new System.IO.Compression.ZipArchive(memory,
+                        System.IO.Compression.ZipArchiveMode.Create, true))
+                    {
+                        foreach (var entry in input.Entries)
+                        {
+                            string name = entry.FullName;
+                            if (!name.StartsWith("org/lwjgl/") && !name.StartsWith("org/joml/") &&
+                                !name.StartsWith("gnu/trove/") && !name.StartsWith("windows/") &&
+                                !name.StartsWith("fmod/") && !name.StartsWith("imgui/") &&
+                                !name.StartsWith("com/fasterxml/jackson/") &&
+                                !name.StartsWith("org/lwjglx/")) continue;
+                            var copy = output.CreateEntry(name);
+                            using (Stream from = entry.Open(), to = copy.Open()) from.CopyTo(to);
+                        }
+                    }
+                    WriteIfChanged(target, memory.ToArray());
+                }
+                File.WriteAllText(stamp, sourceStamp);
+            }
+            catch (Exception)
+            {
+                // Library staging is best-effort; Java mods that need it report the gap.
+            }
         }
 
         internal static byte[] Resource(string name)

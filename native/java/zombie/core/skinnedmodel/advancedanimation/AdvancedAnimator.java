@@ -35,4 +35,6 @@ public final class AdvancedAnimator {
     public boolean containsState(String name) {
         return name != null && states.contains(name.toLowerCase(Locale.ROOT));
     }
+
+    public zombie.core.skinnedmodel.advancedanimation.AnimLayer getRootLayer() { return null; }
 }

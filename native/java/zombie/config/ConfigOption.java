@@ -13,4 +13,8 @@ public abstract class ConfigOption {
     public abstract String getType();
     public abstract Object getValueAsObject();
     public String getValueAsString() { return String.valueOf(getValueAsObject()); }
+
+    public interface ConfigOptionOnChangeCallback {
+        void onChanged(zombie.config.ConfigOption p0);
+    }
 }

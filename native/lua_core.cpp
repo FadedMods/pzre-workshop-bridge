@@ -1,5 +1,6 @@
 #include "lua_core.hpp"
 #include "runtime_performance.hpp"
+#include "mod_profiler.hpp"
 #include "ui_sound.hpp"
 #include "runtime.hpp"
 #include "lua.h"
@@ -180,6 +181,34 @@ std::string stockSyntax(std::string_view source)
     if (unchanged)
         result.append(source.substr(unchanged));
     return result;
+}
+
+int unsignedLongString(lua_State* l)
+{
+    const auto value = static_cast<uint64_t>(luaL_checkinteger(l, 1));
+    const auto radix = luaL_optinteger(l, 2, 10);
+    char buffer[64];
+    const auto result = std::to_chars(buffer, buffer + sizeof buffer, value,
+        radix >= 2 && radix <= 36 ? static_cast<int>(radix) : 10);
+    lua_pushlstring(l, buffer, result.ptr - buffer);
+    return 1;
+}
+
+int parseUnsignedLong(lua_State* l)
+{
+    size_t count = 0;
+    const char* first = luaL_checklstring(l, 1, &count);
+    const auto radix = luaL_optinteger(l, 2, 10);
+    if (radix < 2 || radix > 36) return luaL_argerror(l, 2, "radix must be 2 to 36");
+    const char* end = first + count;
+    if (first != end && *first == '+') ++first;
+    uint64_t value = 0;
+    const auto result = std::from_chars(first, end, value, static_cast<int>(radix));
+    if (result.ec != std::errc{} || result.ptr != end)
+        return luaL_argerror(l, 1, "invalid unsigned long");
+    // Lua integers hold the same 64 bits as a signed Java long.
+    lua_pushinteger(l, static_cast<lua_Integer>(value));
+    return 1;
 }
 
 int splitString(lua_State* l)
@@ -849,12 +878,17 @@ int beginUiCallbackTiming(lua_State* l)
         return 0;
     lua_pushinteger(l, stamp.start);
     lua_pushinteger(l, static_cast<lua_Integer>(stamp.frame));
-    return 2;
+    lua_pushinteger(l, stamp.accounted);
+    lua_pushinteger(l, stamp.api.traits);
+    lua_pushinteger(l, stamp.api.queries);
+    lua_pushinteger(l, stamp.api.queryTicks);
+    return 6;
 }
 
 int finishUiCallbackTiming(lua_State* l)
 {
-    const LuaCallbackTimingStamp stamp{lua_tointeger(l, 1), static_cast<uint64_t>(lua_tointeger(l, 2))};
+    const LuaCallbackTimingStamp stamp{lua_tointeger(l, 1), static_cast<uint64_t>(lua_tointeger(l, 2)), lua_tointeger(l, 5),
+        {lua_tointeger(l, 6), lua_tointeger(l, 7), lua_tointeger(l, 8)}};
     const auto elapsed = elapsedLuaCallbackTiming(stamp);
     if (!elapsed || !lua_isfunction(l, 4))
         return 0;
@@ -865,12 +899,15 @@ int finishUiCallbackTiming(lua_State* l)
     lua_Debug info{};
     lua_pushvalue(l, 4);
     if (!lua_getinfo(l, ">S", &info) || !info.source || !info.srclen) {
+        profileCallback(event, "unknown", 0, elapsed, stamp);
         recordLuaCallbackTiming(event, "unknown", elapsed);
         return 0;
     }
     std::string_view source(info.source, info.srclen);
     if (source.front() == '@')
         source.remove_prefix(1);
+    profileCallback(event, source, info.linedefined, elapsed, stamp);
+    if (!gameplayLuaCallbackTimingEnabled()) return 0;
     if (source.size() > 130)
         source.remove_prefix(source.size() - 130);
     char location[144]{};
@@ -979,6 +1016,12 @@ void exposeCore(lua_State* l, const std::string& stockVersion)
         lua_setglobal(l, "pzreProfileUiFinish");
     }
     exposeDebugTypes(l);
+    lua_newtable(l);
+    lua_pushcfunction(l, unsignedLongString);
+    lua_setfield(l, -2, "toUnsignedString");
+    lua_pushcfunction(l, parseUnsignedLong);
+    lua_setfield(l, -2, "parseUnsignedLong");
+    lua_setglobal(l, "Long");
     lua_getglobal(l, "table");
     lua_pushcfunction(l, wipeTable);
     lua_setfield(l, -2, "wipe");

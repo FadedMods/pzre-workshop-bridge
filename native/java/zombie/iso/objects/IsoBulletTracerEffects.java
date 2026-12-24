@@ -6,7 +6,10 @@ import zombie.scripting.objects.AmmoType;
 
 /** Tracer effects spawned by ballistics mods. */
 public final class IsoBulletTracerEffects {
+    private final java.util.ArrayList<Effect> effects = new java.util.ArrayList<>();
     public static final class Effect {
+        public long start;
+        public long end;
         public void render() {}
     }
 
@@ -21,4 +24,7 @@ public final class IsoBulletTracerEffects {
     }
 
     public void render() {}
+
+    private static final IsoBulletTracerEffects INSTANCE = new IsoBulletTracerEffects();
+    public static zombie.iso.objects.IsoBulletTracerEffects getInstance() { return INSTANCE; }
 }

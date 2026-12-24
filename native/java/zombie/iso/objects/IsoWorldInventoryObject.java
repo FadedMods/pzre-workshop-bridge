@@ -70,4 +70,9 @@ public class IsoWorldInventoryObject extends IsoObject implements IItemProvider 
         if (data == null) throw new IllegalStateException("Item is no longer at this location");
         return data;
     }
+
+    public float xoff;
+    public float yoff;
+    public float zoff;
+    public zombie.iso.IsoGridSquare getRenderSquare() { return null; }
 }

@@ -14,6 +14,8 @@ public class IsoCamera {
     public static int getScreenTop(int player) { return NativeViewport.top(player); }
     public static int getScreenWidth(int player) { return Core.getInstance().getScreenWidth(); }
     public static int getScreenHeight(int player) { return Core.getInstance().getScreenHeight(); }
+    public static IsoGameCharacter getCameraCharacter() { return frameState.camCharacter; }
+    public static float getCameraCharacterZ() { return frameState.camCharacterZ; }
 
     public static final class FrameState {
         public int playerIndex;
@@ -37,5 +39,12 @@ public class IsoCamera {
             offscreenWidth = getScreenWidth(player);
             offscreenHeight = getScreenHeight(player);
         }
-    }
+    
+        public float offX;
+        public float offY;
+}
+
+    public static float getOffX(int p0) { return 0; }
+    public static float getOffY(int p0) { return 0; }
+    public static boolean setCameraCharacter(zombie.characters.IsoGameCharacter p0) { return false; }
 }

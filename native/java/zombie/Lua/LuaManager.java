@@ -236,6 +236,7 @@ public final class LuaManager {
     }
 
     private static Object RunLuaInternal(String path, boolean rewriteEvents) {
+        String resolved = zombie.ZomboidFileSystem.instance.getString(path);
         java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.StringReader(""));
         try {
             if (rewriteEvents)
@@ -244,7 +245,7 @@ public final class LuaManager {
         } catch (java.io.IOException closed) {
             throw new IllegalStateException(closed);
         }
-        return NativeLua.evaluate(path);
+        return NativeLua.evaluate(resolved);
     }
 
     public static final class GlobalObject {
@@ -282,5 +283,10 @@ public final class LuaManager {
         public static long getTimestampMs() {
             return System.currentTimeMillis();
         }
-    }
+    
+        public java.lang.Double getAverageFSP() { return null; }
+}
+
+    public static java.lang.Object getFunctionObject(java.lang.String p0) { return null; }
+    public static java.lang.String getLuaCacheDir() { return ""; }
 }

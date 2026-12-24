@@ -24,12 +24,12 @@ add_library(PzreWorkshopRuntime SHARED engine.cpp lua_host.cpp lua_inventory.cpp
 target_sources(PzreWorkshopRuntime PRIVATE fpe_simulation.cpp java_actors.cpp java_transactions.cpp actor_pose.cpp ragdoll_bridge.cpp
     native_survivors.cpp survivor_draw.cpp survivor_state.cpp survivor_traversal.cpp survivor_equipment.cpp animation_variables.cpp
     lua_array_list.cpp directx_mesh.cpp fish_school.cpp item_model_render.cpp java_item_factory.cpp
-    java_game_time.cpp lua_body_damage.cpp lua_vitals.cpp world_lifecycle.cpp ui_sound.cpp fork_perspective.cpp fpe_vulkan.cpp
+    java_game_time.cpp java_input.cpp lua_body_damage.cpp lua_vitals.cpp world_lifecycle.cpp ui_sound.cpp fork_perspective.cpp fpe_vulkan.cpp viewpoint_vulkan.cpp
     fpe_actor_channel.cpp fpe_actor_gpu.cpp weapon_bridge.cpp weapon_accessories.cpp climate.cpp zombie_melee.cpp lua_zombies.cpp zombie_updates.cpp
     zombie_motion.cpp zombie_visuals.cpp survivor_locomotion.cpp player_motion.cpp model_preview.cpp lua_sandbox.cpp java_sandbox.cpp
     craft_recipes.cpp craft_recipe_rules.cpp craft_recipe_script.cpp craft_outcomes.cpp lua_craft_recipes.cpp java_craft_recipes.cpp
     lua_script_item.cpp lua_game_entities.cpp lua_item_visuals.cpp lua_map_objects.cpp fork_corpses.cpp lua_gamepad.cpp lua_traits.cpp
-    lua_text_files.cpp java_population.cpp runtime_performance.cpp runtime_memory_query.cpp lua_api_profile.cpp lua_stock_fallback.cpp)
+    lua_text_files.cpp java_population.cpp runtime_performance.cpp mod_profiler.cpp runtime_memory_query.cpp lua_api_profile.cpp lua_stock_fallback.cpp)
 target_compile_features(PzreWorkshopRuntime PRIVATE cxx_std_17)
 target_compile_definitions(PzreWorkshopRuntime PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00)
 target_compile_options(PzreWorkshopRuntime PRIVATE /W4 /WX /utf-8 /MP4 /Zi)

@@ -63,4 +63,43 @@ public class IsoPlayer extends IsoGameCharacter {
     public static ArrayList<IsoPlayer> getPlayers() {
         return new ArrayList<>(Arrays.asList(players));
     }
+
+    public static final class MoveVars {
+        public float moveX;
+        public float moveY;
+        public float strafeX;
+        public float strafeY;
+        public zombie.iso.IsoDirections newFacing;
+        public MoveVars() { }
+    }
+
+    public zombie.iso.Vector2 getDeferredMovement(zombie.iso.Vector2 p0, boolean p1) { return null; }
+    public void updateMovementFromInput(zombie.characters.IsoPlayer.MoveVars p0) {  }
+    public zombie.iso.Vector2 getInputMoveVector(zombie.iso.Vector2 p0) { return null; }
+    public void setAngleFromAim() {  }
+    public void updateLOS() {  }
+    public zombie.characters.CharacterInputMode getInputMode() { return zombie.characters.CharacterInputMode.KEYBOARD; }
+    public boolean isJoypadButtonsActive() { return false; }
+
+    public short onlineId;
+    public java.util.Stack getLastSpotted() { return null; }
+    public boolean CanSee(zombie.iso.IsoMovingObject p0) { return true; }
+    public int getJoypadBind() { return -1; }
+    public boolean isAttackButtonDown() { return false; }
+    public boolean isBuildCheat() { return false; }
+    public boolean isDraggingCorpse() { return false; }
+    public boolean isJoypadIgnoreAimUntilCentered() { return false; }
+    public boolean isKnownPoison(zombie.inventory.InventoryItem p0) { return false; }
+    public boolean isLookingWhileInVehicle() { return false; }
+    public boolean isPlayerMoving() { return false; }
+    public boolean isRecipeActuallyKnown(java.lang.String p0) { return false; }
+    public boolean isSitOnGround() { return false; }
+    public boolean isSittingOnFurniture() { return false; }
+    public boolean isTurningAround() { return false; }
+    public boolean isWearingNightVisionGoggles() { return false; }
+    public void setForwardDirection(float p0, float p1) {  }
+    public static void setInstance(zombie.characters.IsoPlayer p0) {  }
+    public void setLastSpotted(java.util.Stack p0) {  }
+    public void setTargetAndCurrentDirection(float p0, float p1) {  }
+    public void setTargetVerticalAimAngle(float p0) {  }
 }

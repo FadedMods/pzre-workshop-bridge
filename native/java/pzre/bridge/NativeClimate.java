@@ -9,14 +9,18 @@ public final class NativeClimate {
 
     public static float get(Field field) {
         long world = world();
-        float value = world == 0 ? Float.NaN : read(world, field.ordinal());
+        float value = Float.NaN;
+        if (world != 0) {
+            try { value = read(world, field.ordinal()); } catch (UnsatisfiedLinkError ignored) {}
+        }
         if (Float.isFinite(value)) return value;
         return field == Field.DAYLIGHT || field == Field.AMBIENT ? 1f : 0f;
     }
 
     public static int getPrecipitation() {
         long world = world();
-        return world == 0 ? 0 : precipitation(world);
+        if (world == 0) return 0;
+        try { return precipitation(world); } catch (UnsatisfiedLinkError ignored) { return 0; }
     }
 
     private static long world() {

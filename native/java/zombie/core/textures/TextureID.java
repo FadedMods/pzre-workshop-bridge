@@ -69,4 +69,61 @@ public final class TextureID {
         pixels.flip();
         return result;
     }
+
+    public static float totalMemUsed;
+    public static boolean useCompression;
+    private int glId;
+    private boolean glUploadAttempted;
+
+    public boolean bind() {
+        int id = getID();
+        if (id <= 0) return false;
+        org.lwjgl.opengl.GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, id);
+        return true;
+    }
+
+    public void destroy() {
+        if (glId > 0) {
+            try {
+                if (org.lwjgl.opengl.GL.getCapabilities() != null) {
+                    org.lwjgl.opengl.GL11.glDeleteTextures(glId);
+                }
+            } catch (Throwable ignored) {}
+            glId = 0;
+        }
+    }
+
+    private static int uploadedCount;
+
+    public int getID() {
+        if (glId > 0) return glId;
+        if (glUploadAttempted || width <= 0 || height <= 0) return 0;
+        try {
+            if (org.lwjgl.opengl.GL.getCapabilities() == null) return 0;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+        glUploadAttempted = true;
+        WrappedBuffer wrapped = getData();
+        if (wrapped == null || wrapped.getBuffer() == null) return 0;
+        int prev = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
+        int id = org.lwjgl.opengl.GL11.glGenTextures();
+        org.lwjgl.opengl.GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, id);
+        org.lwjgl.opengl.GL11.glPixelStorei(org.lwjgl.opengl.GL11.GL_UNPACK_ALIGNMENT, 1);
+        org.lwjgl.opengl.GL11.glTexImage2D(
+                org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 0, org.lwjgl.opengl.GL11.GL_RGBA8,
+                width, height, 0, org.lwjgl.opengl.GL11.GL_RGBA,
+                org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE, wrapped.getBuffer());
+        org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, org.lwjgl.opengl.GL11.GL_LINEAR_MIPMAP_LINEAR);
+        org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER, org.lwjgl.opengl.GL11.GL_LINEAR);
+        org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL12.GL_TEXTURE_WRAP_S, org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE);
+        org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL12.GL_TEXTURE_WRAP_T, org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE);
+        org.lwjgl.opengl.GL30.glGenerateMipmap(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        org.lwjgl.opengl.GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, prev);
+        glId = id;
+        if (++uploadedCount <= 3) {
+            System.out.println("[PZ:RE] TextureID uploaded GL tex=" + id + " page=" + page + " (" + width + "x" + height + ")");
+        }
+        return glId;
+    }
 }

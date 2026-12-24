@@ -334,6 +334,7 @@ void LootEdits::expose(lua_State* l)
 {
     lua_pushglobaltable(l);
     const int globals = lua_absindex(l, -1);
+    lua_pzre_watchtable(l, globals);
     for (auto& group : groups) {
         if (group.parent >= 0)
             lua_rawgeti(l, LUA_REGISTRYINDEX, groups[group.parent].table.reference);
@@ -601,8 +602,12 @@ void LootEdits::linkStockClutter(lua_State* l)
 
 bool LootEdits::changed(lua_State* l) const
 {
-    if (lua_pzre_tablechanged(l))
+    const int writes = lua_pzre_tablechanged(l);
+    if (writes & 1)
         return true;
+    // Replacing a distribution root requires a write to the global table.
+    if (!(writes & 2))
+        return false;
     lua_pushglobaltable(l);
     for (const auto root : roots) {
         const auto& group = groups[root];

@@ -32,4 +32,7 @@ public class Moodles {
     public int getGoodBadNeutral(MoodleType moodle) {
         return moodle == MoodleType.FOOD_EATEN ? GoodMoodleType : BadMoodleType;
     }
+
+    public java.lang.String getMoodleDescriptionString(zombie.scripting.objects.MoodleType p0) { return null; }
+    public java.lang.String getMoodleDisplayString(zombie.scripting.objects.MoodleType p0) { return null; }
 }

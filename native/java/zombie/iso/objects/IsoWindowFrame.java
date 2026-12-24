@@ -24,4 +24,6 @@ public class IsoWindowFrame extends IsoObject {
                 NativeTraversal.frameClimbable(body.world(), body.id(), square.getX(), square.getY(),
                         square.getZ(), north);
     }
+
+    public boolean hasWindow() { return false; }
 }

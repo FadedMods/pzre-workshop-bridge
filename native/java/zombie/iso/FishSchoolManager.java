@@ -2,8 +2,18 @@ package zombie.iso;
 
 /** The native school simulation supplies abundance, timing and ripple coordinates. */
 public final class FishSchoolManager {
+    public int getCurrentGameTimeInMinutes() { return 0; }
+    private static final gnu.trove.map.hash.TLongObjectHashMap chumPoints =
+        new gnu.trove.map.hash.TLongObjectHashMap();
+    private static final gnu.trove.map.hash.TLongIntHashMap noiseFishPointDisabler =
+        new gnu.trove.map.hash.TLongIntHashMap();
+    private final java.util.ArrayList<int[]> noFishZones = new java.util.ArrayList<>();
     private static final FishSchoolManager INSTANCE = new FishSchoolManager();
     private final ThreadLocal<Ripple> activeRipple = new ThreadLocal<>();
+
+        private int seed;
+
+    public boolean isFishPoint(int x, int y) { return false; }
 
     public FishSchoolManager() {}
 
@@ -50,4 +60,6 @@ public final class FishSchoolManager {
     }
 
     private record Ripple(long world, int x, int y, boolean bigSplash) {}
+
+    public void addSoundNoise(int p0, int p1, int p2) {  }
 }

@@ -152,6 +152,14 @@ struct TownRoomIndex {
     std::vector<int32_t> intersect(const unsigned char* image, int x, int y, int w, int h, bool buildings) const;
 };
 
+// Room membership is stable within a frame. Keep IDs only, and always
+// query the live tile first so unloaded or changed squares stay visible.
+struct TileBuildingCache {
+    struct Entry { int32_t room = -1, building = -1; };
+    std::array<Entry, 128> entries{};
+    int32_t lookup(const unsigned char* image, int x, int y, int z, void* context) noexcept;
+};
+
 struct TownRoomIds {
     const int32_t* data;
     size_t size;

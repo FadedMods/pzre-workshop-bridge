@@ -10,4 +10,6 @@ public class Prototype {
     public int numUpvalues;
     public int[] lines = new int[0];
     public String filename = "";
+
+    public java.lang.String name;
 }

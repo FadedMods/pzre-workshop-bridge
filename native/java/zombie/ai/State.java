@@ -26,4 +26,10 @@ public abstract class State {
     public static final class Param<T> {
         public T get(IsoGameCharacter actor) { return actor.get(this); }
     }
+
+    public enum Stage {
+        Enter, Execute, Exit;
+    }
+
+    public zombie.UpdateSchedulerSimulationLevel getMinimumSimulationLevel() { return null; }
 }

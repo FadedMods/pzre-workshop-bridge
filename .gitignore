@@ -1,4 +1,11 @@
 .work/
+fork-analysis/
+original-game/
 dist/
+.vscode/
 __pycache__/
 *.pyc
+fjl/.gradle/
+fjl/build/
+fjl/*/build/
+fjl/*/bin/

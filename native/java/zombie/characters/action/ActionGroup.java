@@ -27,4 +27,6 @@ public final class ActionGroup {
     public ActionState getOrCreate(String name) {
         return states.computeIfAbsent(name.toLowerCase(Locale.ROOT), ActionState::new);
     }
+
+    public static zombie.characters.action.ActionGroup getActionGroup(java.lang.String p0) { return null; }
 }

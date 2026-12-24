@@ -64,6 +64,10 @@ import zombie.scripting.objects.ItemBodyLocation;
 import zombie.vehicles.BaseVehicle;
 
 public abstract class IsoGameCharacter extends IsoMovingObject implements IAnimationVariableSource, Mover {
+    private boolean updateModelTextures;
+    private float haloDispTime;
+    private zombie.ui.TextDrawObject haloNote;
+
     private BodyDamage bodyDamage;
     private final CharacterInputComponent input = new CharacterInputComponent();
     public CharacterInputComponent getCharacterInputComponent() { return input; }
@@ -528,7 +532,12 @@ public abstract class IsoGameCharacter extends IsoMovingObject implements IAnima
         int status = NativeActors.actorStatus(this);
         if (status >= 0) return (status & flag) != 0;
         var body = NativeSurvivorEquipment.owner(this);
-        return body != null && (NativeTraversal.actorStatus(body.world(), body.id()) & flag) != 0;
+        if (body == null) return false;
+        try {
+            return (NativeTraversal.actorStatus(body.world(), body.id()) & flag) != 0;
+        } catch (UnsatisfiedLinkError ignored) {
+            return false;
+        }
     }
 
     public void climbOverFence(IsoDirections direction) {
@@ -594,12 +603,19 @@ public abstract class IsoGameCharacter extends IsoMovingObject implements IAnima
             return (status & bit) != 0;
         }
         var body = NativeSurvivorEquipment.owner(this);
-        return body != null && NativeTraversal.movementFlag(body.world(), body.id(), flag);
+        if (body == null) return false;
+        try {
+            return NativeTraversal.movementFlag(body.world(), body.id(), flag);
+        } catch (UnsatisfiedLinkError ignored) {
+            return false;
+        }
     }
 
     private void movementFlag(int flag, boolean value) {
         var body = NativeSurvivorEquipment.owner(this);
-        if (body != null) NativeTraversal.setMovementFlag(body.world(), body.id(), flag, value);
+        if (body != null) {
+            try { NativeTraversal.setMovementFlag(body.world(), body.id(), flag, value); } catch (UnsatisfiedLinkError ignored) {}
+        }
     }
 
     public Stats getStats() {
@@ -710,4 +726,84 @@ public abstract class IsoGameCharacter extends IsoMovingObject implements IAnima
                 throw new IllegalStateException("Skill experience requires a native actor and supported perk");
         }
     }
+
+    public static class Location {
+        public Location() { }
+    }
+
+    public static class TorchInfo {
+        public TorchInfo() { }
+    
+        public float angleX;
+        public float angleY;
+        public float b;
+        public boolean cone;
+        public float dist;
+        public float dot;
+        public int focusing;
+        public float g;
+        public int id;
+        public float r;
+        public float strength;
+        public float x;
+        public float y;
+        public float z;
+}
+
+    public boolean isStrafing() { return false; }
+    public float getLookAngleRadians() { return (float) Math.atan2(getForwardDirectionY(), getForwardDirectionX()); }
+    public float getAnimationTimeDelta() { return 0; }
+    public void updateAnimPlayer(zombie.core.skinnedmodel.animation.AnimationPlayer p0) {  }
+
+    public zombie.iso.sprite.IsoSprite legsSprite;
+    public zombie.iso.IsoLightSource onFireLightSource;
+    public zombie.core.skinnedmodel.model.ModelInstance primaryHandModel;
+    public void checkUpdateModelTextures() {  }
+    public void clearHitInfo() {  }
+    public java.util.ArrayList getActiveLightItems(java.util.ArrayList p0) { return null; }
+    public float getAimOriginPosX() { return 0; }
+    public float getAimOriginPosY() { return 0; }
+    public float getAimOriginPosZ() { return 0; }
+    public float getAimingDelay() { return 0; }
+    public zombie.core.skinnedmodel.animation.AnimationPlayer getAnimationPlayer() { return null; }
+    public zombie.network.fields.hit.AttackVars getAttackVars() { return null; }
+    public zombie.core.physics.BallisticsController getBallisticsController() { return null; }
+    private final zombie.chat.ChatElement chatElement = new zombie.chat.ChatElement();
+    private final zombie.ai.StateMachine aiStateMachine = new zombie.ai.StateMachine();
+    private final java.util.ArrayList hitInfoList = new java.util.ArrayList();
+
+    public float getBeenMovingFor() { return 0; }
+    public zombie.chat.ChatElement getChatElement() { return chatElement; }
+    public java.lang.String getCurrentActionContextStateName() { return ""; }
+    public float getDirectionAngleRadians() {
+        PlayerState current = state();
+        return (float) Math.atan2(current.forwardY(), current.forwardX());
+    }
+    public float getDotWithForwardDirection(float p0, float p1) { return 0; }
+    public zombie.inventory.types.Radio getEquipedRadio() { return null; }
+    public float getFallTime() { return 0; }
+    public zombie.iso.Vector2 getForwardDirection() {
+        PlayerState current = state();
+        return new zombie.iso.Vector2(current.forwardX(), current.forwardY());
+    }
+    public float getHaloTimerCount() { return 0; }
+    public java.util.ArrayList getHitInfoList() { return hitInfoList; }
+    public zombie.core.skinnedmodel.model.ModelInstance getModelInstance() { return null; }
+    public zombie.ai.StateMachine getStateMachine() { return aiStateMachine; }
+    public zombie.core.skinnedmodel.model.ModelInstanceTextureCreator getTextureCreator() { return null; }
+    public boolean hasActiveModel() { return false; }
+    public boolean hasAnimationPlayer() { return false; }
+    public boolean hasTrait(zombie.scripting.objects.CharacterTrait p0) { return false; }
+    public boolean isCurrentState(zombie.ai.State p0) { return false; }
+    public boolean isDoStomp() { return false; }
+    public boolean isInARoom() { return false; }
+    public boolean isInvisible() { return false; }
+    public boolean isLocal() { return true; }
+    public boolean isOnFire() { return false; }
+    public boolean isPerformingAttackAnimation() { return false; }
+    public boolean isProne() { return false; }
+    public boolean isSeatedInVehicle() { return false; }
+    public boolean isZombie() { return false; }
+    public void teleportTo(int p0, int p1, int p2) {  }
+    public void updateHasTargetFlag() {  }
 }

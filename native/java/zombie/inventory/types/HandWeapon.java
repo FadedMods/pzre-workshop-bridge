@@ -341,4 +341,12 @@ public class HandWeapon extends InventoryItem {
             throw new IllegalStateException("Could not change the native firearm state");
         }
     }
+
+    public java.lang.String getFireMode() { return null; }
+    public float getMaxSightRange(zombie.characters.IsoGameCharacter p0) { return 0; }
+    public float getMinSightRange(zombie.characters.IsoGameCharacter p0) { return 0; }
+    public float getProjectileSpread() { return 0; }
+    public float getProjectileWeightCenter() { return 0; }
+    public boolean isPiercingBullets() { return false; }
+    public boolean isRangeFalloff() { return false; }
 }

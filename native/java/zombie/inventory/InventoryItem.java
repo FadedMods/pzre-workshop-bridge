@@ -456,4 +456,28 @@ public class InventoryItem extends GameEntity {
     public void save(ByteBuffer output, boolean net) {}
 
     public void load(ByteBuffer input, int worldVersion) {}
+
+    public float worldXRotation;
+    public float worldYRotation;
+    public float worldZRotation;
+    public java.lang.String getCategory() { return null; }
+    public float getJobDelta() { return 0; }
+    public int getKeyId() { return 0; }
+    public float getLightStrength() { return 0; }
+    public java.lang.String getName() { return null; }
+    public java.lang.String getName(zombie.characters.IsoPlayer p0) { return null; }
+    public zombie.inventory.ItemContainer getOutermostContainer() { return null; }
+    public zombie.core.textures.Texture getTex() { return null; }
+    public float getTorchDot() { return 0; }
+    public float getUnequippedWeight() { return 0; }
+    public java.lang.String getWorldStaticItem() { return null; }
+    public boolean hasTag(zombie.scripting.objects.ItemTag p0) { return false; }
+    public boolean isCanBandage() { return false; }
+    public boolean isForceDropHeavyItem() { return false; }
+    public boolean isHidden() { return false; }
+    public boolean isRequiresEquippedBothHands() { return false; }
+    public boolean isTorchCone() { return false; }
+    public boolean isTwoHandWeapon() { return false; }
+    public boolean isWaterSource() { return false; }
+    public void updateAge() {  }
 }

@@ -22,4 +22,6 @@ public final class Fluid {
     static Fluid named(String name) { return name == null ? null : types.computeIfAbsent(name, Fluid::new); }
 
     public String getFluidTypeString() { return name; }
+
+    public boolean isCategory(zombie.entity.components.fluids.FluidCategory p0) { return false; }
 }

@@ -86,4 +86,6 @@ public class FluidContainer extends Component {
         if (!NativeTransactions.updateItemFluid(world, item, change.ordinal(), id, amount))
             throw new IllegalStateException("Could not change the native inventory fluid");
     }
+
+    public boolean isTaintedStatusKnown() { return false; }
 }

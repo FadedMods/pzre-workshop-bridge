@@ -361,7 +361,12 @@ public final class NativeZombies {
     private boolean refresh() {
         if (IsoCell.getInstance() != cell)
             return false;
-        final long next = NativeZombieSnapshot.stamp(world);
+        final long next;
+        try {
+            next = NativeZombieSnapshot.stamp(world);
+        } catch (UnsatisfiedLinkError ignored) {
+            return false;
+        }
         if (next == 0)
             return false;
         if (next == stamp)

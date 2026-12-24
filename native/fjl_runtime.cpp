@@ -18,12 +18,14 @@ std::unordered_map<std::string, std::string> missingTargets;
 struct FjlMethods {
     JavaVM* vm = nullptr;
     jclass api = nullptr;
+    jclass zbDriver = nullptr;
     jclass object = nullptr;
     jclass string = nullptr;
     jclass boolean = nullptr;
     jclass number = nullptr;
     jclass boxedDouble = nullptr;
     jmethodID frame = nullptr;
+    jmethodID zbFrame = nullptr;
     jmethodID callJava = nullptr;
     jmethodID status = nullptr;
     jmethodID manifest = nullptr;
@@ -229,9 +231,37 @@ bool bindFjlRuntime(JavaVM* vm, JNIEnv* env)
         !(fjl.doubleValue = env->GetMethodID(fjl.number, "doubleValue", "()D")))
         return false;
     fjl.vm = vm;
+    if (const jclass zb = env->FindClass("pzre/bridge/StockGameLoopDriver")) {
+        fjl.zbDriver = static_cast<jclass>(env->NewGlobalRef(zb));
+        if (fjl.zbDriver)
+            fjl.zbFrame = env->GetStaticMethodID(fjl.zbDriver, "frame", "(ZZJ)V");
+        env->DeleteLocalRef(zb);
+    }
+    if (env->ExceptionCheck())
+        env->ExceptionClear();
     available.store(true, std::memory_order_release);
     log("FJL runtime service bound to the native simulation");
     return true;
+}
+
+void runZbGameLoopFrame(bool playerReady, bool playing)
+{
+    if (!available.load(std::memory_order_acquire) || !fjl.zbDriver || !fjl.zbFrame)
+        return;
+    JNIEnv* env = javaEnvironment(fjl.vm);
+    if (!env)
+        return;
+    const JavaLocals locals(env);
+    if (!locals.ok) {
+        env->ExceptionClear();
+        return;
+    }
+    const auto world = ef4Layout() || bridgeLayout() || f95Layout() || eightELayout() ?
+        worldSaveState().revision : 0;
+    env->CallStaticVoidMethod(fjl.zbDriver, fjl.zbFrame, playerReady ? JNI_TRUE : JNI_FALSE,
+        playing ? JNI_TRUE : JNI_FALSE, static_cast<jlong>(world));
+    if (env->ExceptionCheck())
+        log("ZombieBuddy game-loop frame failed", exceptionMessage(env).c_str());
 }
 
 void runFjlWorldFrame(bool playerReady, bool playing, bool dispatchTick)

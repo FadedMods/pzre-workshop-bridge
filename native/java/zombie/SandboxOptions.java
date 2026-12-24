@@ -40,8 +40,12 @@ public class SandboxOptions {
         }
 
         public double getValue() {
-            Object value = NativeSandbox.value(getName());
-            return value instanceof Number number ? number.doubleValue() : initialValue;
+            try {
+                Object value = NativeSandbox.value(getName());
+                return value instanceof Number number ? number.doubleValue() : initialValue;
+            } catch (UnsatisfiedLinkError e) {
+                return initialValue;
+            }
         }
 
         @Override public ConfigOption asConfigOption() { return this; }
@@ -58,8 +62,12 @@ public class SandboxOptions {
         }
 
         public int getValue() {
-            Object value = NativeSandbox.value(getName());
-            return value instanceof Integer current ? current : initialValue;
+            try {
+                Object value = NativeSandbox.value(getName());
+                return value instanceof Integer current ? current : initialValue;
+            } catch (UnsatisfiedLinkError e) {
+                return initialValue;
+            }
         }
 
         @Override public ConfigOption asConfigOption() { return this; }
@@ -135,4 +143,7 @@ public class SandboxOptions {
         }
         return () -> option;
     }
+
+    public zombie.SandboxOptions.EnumSandboxOption nightDarkness = new EnumSandboxOption("NightDarkness", 3);
+    public boolean doesPowerGridExist() { return true; }
 }

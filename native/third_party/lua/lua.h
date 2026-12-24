@@ -285,6 +285,7 @@ LUA_API void  (lua_rawsetp) (lua_State *L, int idx, const void *p);
 LUA_API int   (lua_setmetatable) (lua_State *L, int objindex);
 /* PZ: RE bridge. Observe raw and ordinary writes to selected tables. */
 LUA_API void  (lua_pzre_watchtable) (lua_State *L, int index);
+/* Consume write flags. Bit 0 covers watched data, bit 1 covers globals. */
 LUA_API int   (lua_pzre_tablechanged) (lua_State *L);
 LUA_API void  (lua_pzre_rawget) (lua_State *L, int index);
 LUA_API int   (lua_setiuservalue) (lua_State *L, int idx, int n);

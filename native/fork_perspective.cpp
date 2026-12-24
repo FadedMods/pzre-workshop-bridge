@@ -26,11 +26,14 @@ constexpr uintptr_t imageBarrierRva = 0x562330;
 constexpr uintptr_t beginRenderingRva = 0x562570;
 constexpr uintptr_t endRenderingRva = 0x55c910;
 constexpr uintptr_t townInitRva = 0x19bab0;
+constexpr uintptr_t a56TownInitRva = 0x638ea0;
 constexpr uintptr_t instanceRva = 0x2d0ef70;
 constexpr uintptr_t physicalDeviceRva = 0x2d0ef78;
 constexpr uintptr_t deviceRva = 0x2d0f3c8;
 constexpr uintptr_t townSpriteRecordsRva = 0x2c3eb38;
 constexpr uintptr_t townPageRecordsRva = 0x2c3eb48;
+constexpr uintptr_t a56TownSpriteRecordsRva = 0x1248828;
+constexpr uintptr_t a56TownPageRecordsRva = 0x1248838;
 constexpr uintptr_t commandPoolRva = 0x2f5b640;
 constexpr uintptr_t commandPoolCountRva = 0x2f8f640;
 constexpr uintptr_t beginRenderingProcRva = 0x2fa6f98;
@@ -171,8 +174,20 @@ const unsigned char* gameImage() noexcept
     return reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
 }
 
-bool hasEf4Atlas() noexcept
+bool hasTownAtlas() noexcept
 {
+    if (a56Layout()) {
+        static const bool matchesA56 = [] {
+            constexpr unsigned char code[] = {
+                0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53,
+                0x48, 0x81, 0xec, 0xd8, 0x05, 0x00, 0x00
+            };
+            const auto* image = gameImage();
+            return image && readable(image + a56TownInitRva, sizeof code) &&
+                std::memcmp(image + a56TownInitRva, code, sizeof code) == 0;
+        }();
+        return matchesA56;
+    }
     if (!ef4Layout())
         return false;
     static const bool matchesTownInit = [] {
@@ -187,6 +202,16 @@ bool hasEf4Atlas() noexcept
     return matchesTownInit;
 }
 
+uintptr_t activeTownSpriteRecordsRva() noexcept
+{
+    return a56Layout() ? a56TownSpriteRecordsRva : townSpriteRecordsRva;
+}
+
+uintptr_t activeTownPageRecordsRva() noexcept
+{
+    return a56Layout() ? a56TownPageRecordsRva : townPageRecordsRva;
+}
+
 template<typename Record>
 std::optional<Record> atlasRecord(const unsigned char* image, uintptr_t rva, size_t stride, int64_t index) noexcept
 {
@@ -198,7 +223,7 @@ std::optional<Record> atlasRecord(const unsigned char* image, uintptr_t rva, siz
 
 std::optional<PageRegion> atlasPage(const unsigned char* image, jint page) noexcept
 {
-    const auto record = atlasRecord<PageRegion>(image, townPageRecordsRva, pageRecordStride, page);
+    const auto record = atlasRecord<PageRegion>(image, activeTownPageRecordsRva(), pageRecordStride, page);
     if (!record || !record->offset || record->size < pngHeaderSize || !record->width || !record->height)
         return std::nullopt;
     return record;
@@ -206,10 +231,10 @@ std::optional<PageRegion> atlasPage(const unsigned char* image, jint page) noexc
 
 jintArray JNICALL atlasRegion(JNIEnv* env, jclass, jint sprite) noexcept
 {
-    if (!hasEf4Atlas())
+    if (!hasTownAtlas())
         return nullptr;
     const auto* image = gameImage();
-    const auto region = atlasRecord<SpriteRegion>(image, townSpriteRecordsRva, spriteRecordStride, sprite);
+    const auto region = atlasRecord<SpriteRegion>(image, activeTownSpriteRecordsRva(), spriteRecordStride, sprite);
     if (!region || !region->width || !region->height)
         return nullptr;
 
@@ -233,7 +258,7 @@ uint32_t readPngUInt(const unsigned char* data) noexcept
 
 bool readAtlasPagePng(int pageId, std::vector<unsigned char>& result) noexcept
 {
-    if (!hasEf4Atlas())
+    if (!hasTownAtlas())
         return false;
     const auto page = atlasPage(gameImage(), pageId);
     if (!page || page->size > static_cast<uint32_t>(std::numeric_limits<jsize>::max()))

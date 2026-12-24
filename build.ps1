@@ -56,10 +56,15 @@ if (!$StockGameJar) {
 }
 $StockGameJar = (Resolve-Path -LiteralPath $StockGameJar).ProviderPath
 if (!$FjlAgentJar) {
-    $FjlAgentJar = Join-Path (Split-Path -Parent $StockGameJar) 'FadedJavaLoader\FadedJavaLoader-Agent.jar'
-    if (!(Test-Path -LiteralPath $FjlAgentJar -PathType Leaf)) {
-        throw 'Pass -FjlAgentJar with the Faded Java Loader agent JAR to embed in the launcher.'
+    # The bridge builds its own PZ:RE-only FJL/ZombieBuddy loader from the
+    # vendored sources in fjl/; a stock FJL install is never harvested.
+    $fjlTree = Join-Path $PSScriptRoot 'fjl'
+    $builtFjl = Join-Path $fjlTree 'loader-agent\build\libs\loader-agent-0.6.19.jar'
+    & java -classpath (Join-Path $fjlTree 'gradle\wrapper\gradle-wrapper.jar') org.gradle.wrapper.GradleWrapperMain --offline --no-daemon --max-workers=3 ':loader-agent:jar' --project-dir $fjlTree
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $builtFjl -PathType Leaf)) {
+        throw 'Could not build the vendored FJL agent. Pass -FjlAgentJar to embed a prebuilt agent JAR instead.'
     }
+    $FjlAgentJar = $builtFjl
 }
 $FjlAgentJar = (Resolve-Path -LiteralPath $FjlAgentJar).ProviderPath
 $native = Join-Path $PSScriptRoot 'native'
@@ -82,13 +87,19 @@ if ($linkedReceipt -and (Get-FileHash -LiteralPath $nativeRuntime -Algorithm SHA
 }
 
 New-Item -ItemType Directory -Path $classes -Force | Out-Null
-$javaSource = Get-ChildItem -LiteralPath (Join-Path $native 'java') -Filter '*.java' -File -Recurse
+# The LWJGL upcall replacement uses the Java 22+ foreign function API, so it
+# compiles separately at the current release; everything else stays at 17.
+$upcallSource = Join-Path $native 'java\org\lwjgl\system\Upcalls.java'
+$javaSource = Get-ChildItem -LiteralPath (Join-Path $native 'java') -Filter '*.java' -File -Recurse |
+    Where-Object { $_.FullName -ne $upcallSource }
 $javaClasspath = "$FjlAgentJar;$StockGameJar"
 # javac reads the sources from an argument file: 300+ full paths overflow Windows' 32767-character command line.
 $javaSourceList = Join-Path $PSScriptRoot '.work\java-bridge-sources.txt'
 [IO.File]::WriteAllLines($javaSourceList, [string[]]($javaSource.FullName | ForEach-Object { '"' + ($_ -replace '\\', '/') + '"' }))
 & (Join-Path $JavaHome 'bin\javac.exe') --release 17 -proc:none -encoding UTF-8 -classpath $javaClasspath -d $classes "@$javaSourceList"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile the Java bridge.' }
+& (Join-Path $JavaHome 'bin\javac.exe') --release 25 -proc:none -encoding UTF-8 -classpath "$javaClasspath;$classes" -d $classes $upcallSource
+if ($LASTEXITCODE -ne 0) { throw 'Could not compile the LWJGL upcall replacement.' }
 & (Join-Path $JavaHome 'bin\jar.exe') --create --file $bridgeJar --manifest (Join-Path $native 'java-agent.mf') -C $classes .
 if ($LASTEXITCODE -ne 0) { throw 'Could not package the Java bridge.' }
 # The per-build staging directory is only needed until the JAR is complete.
@@ -131,6 +142,7 @@ $resources = @(
     '/resource:' + (Join-Path $PSScriptRoot 'assets\fork-ui.tsv') + ',Pzre.ForkUi'
     '/resource:' + (Join-Path $PSScriptRoot 'assets\display-labels.tsv') + ',Pzre.DisplayLabels'
     '/resource:' + $mark + ',Pzre.Mark'
+    '/resource:' + (Join-Path $PSScriptRoot 'assets\pzre-re.png') + ',Pzre.Brand'
 )
 
 $linkedIdentity = $null

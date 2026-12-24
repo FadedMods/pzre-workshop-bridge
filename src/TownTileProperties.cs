@@ -96,7 +96,8 @@ namespace PzreWorkshopBridge
                 }
                 masks.Flush();
                 glass.Flush();
-                result.Add("names", new List<byte[]> { Utf8.GetBytes(names.ToString()) });
+                // A custom bake may omit the final newline. Keep its last ID separate from our first.
+                AppendTable(result, catalog, "names", names);
                 result.Add("collide", new List<byte[]> { collide.ToArray() });
                 result.Add("smashed", new List<byte[]> { smashed.ToArray() });
             }

@@ -174,7 +174,10 @@ SandboxDeclarations readOptions(const fs::path& path)
             throw std::runtime_error("Unclosed option in sandbox-options.txt");
         const auto split = header.find_first_of(" \t\r\n");
         if (split != header.npos && equalIgnoringAsciiCase(header.substr(0, split), "option")) {
-            const auto name = trim(header.substr(split));
+            // Build 42 mods use both "option Name {" and "option Name = {".
+            auto name = trim(header.substr(split));
+            if (!name.empty() && name.back() == '=')
+                name = trim(name.substr(0, name.size() - 1));
             auto declaration = optionDeclaration(text.substr(delimiter + 1, end - delimiter - 1));
             if (!name.empty() && declaration)
                 options.insert_or_assign(std::string(name), std::move(*declaration));

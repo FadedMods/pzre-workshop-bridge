@@ -56,4 +56,9 @@ public final class PropertyContainer {
         return stored != null && stored.equalsIgnoreCase(value);
     }
     public ArrayList<IsoFlagType> getFlagsList() { return new ArrayList<>(flags); }
+
+    public boolean containsKey(short p0) { return false; }
+    public zombie.iso.IsoDirections getSlopedSurfaceDirection() { return null; }
+    public int getSurface() { return 0; }
+    public boolean isSurfaceOffset() { return false; }
 }

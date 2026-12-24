@@ -185,4 +185,11 @@ public class ItemContainer {
         return destination != this && destination.world == world &&
                 NativeTransactions.commit(world, id, destination.id, item.getID());
     }
+
+    public java.lang.String getCustomName() { return null; }
+    public zombie.inventory.InventoryItem getFirstTagRecurse(zombie.scripting.objects.ItemTag p0) { return null; }
+    public java.lang.String getType() { return null; }
+    public zombie.vehicles.VehiclePart getVehiclePart() { return null; }
+    public zombie.inventory.InventoryItem haveThisKeyId(int p0) { return null; }
+    public boolean isExplored() { return false; }
 }

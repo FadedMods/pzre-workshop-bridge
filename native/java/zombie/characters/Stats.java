@@ -5,6 +5,8 @@ import pzre.bridge.NativeCharacterVitals;
 import pzre.bridge.NativeSurvivorEquipment;
 
 public class Stats {
+    private final java.util.Map<CharacterStat, Float> stats = new java.util.HashMap<>();
+
     private final IsoGameCharacter character;
     private final IdentityHashMap<CharacterStat, Float> staged = new IdentityHashMap<>();
 

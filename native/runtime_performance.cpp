@@ -1,4 +1,5 @@
 #include "runtime_performance.hpp"
+#include "mod_profiler.hpp"
 #include "runtime.hpp"
 
 #include <windows.h>
@@ -29,15 +30,19 @@ bool environmentEnabled(const wchar_t* name) noexcept
 struct TimingConfig {
     int64_t frequency = 0;
     bool luaCallbacks = false;
+    bool modProfiler = false;
+    bool rawFrames = false;
 };
 
 const TimingConfig& config() noexcept
 {
     static const auto value = []() noexcept {
         LARGE_INTEGER frequency{};
-        if (!environmentEnabled(L"PZRE_WORKSHOP_FRAME_TIMING") || !QueryPerformanceFrequency(&frequency))
+        const bool raw = environmentEnabled(L"PZRE_WORKSHOP_FRAME_TIMING");
+        const bool mods = environmentEnabled(L"PZRE_WORKSHOP_MOD_PROFILER");
+        if ((!raw && !mods) || !QueryPerformanceFrequency(&frequency))
             return TimingConfig{};
-        return TimingConfig{frequency.QuadPart, environmentEnabled(L"PZRE_WORKSHOP_LUA_CALLBACK_TIMING")};
+        return TimingConfig{frequency.QuadPart, raw && environmentEnabled(L"PZRE_WORKSHOP_LUA_CALLBACK_TIMING"), mods, raw};
     }();
     return value;
 }
@@ -201,18 +206,21 @@ struct FrameTiming {
     {
         if (last == 0 || now <= last) {
             reset(now, options.luaCallbacks);
+            if (options.modProfiler) profileFrame(true, 0, phaseFrame, false);
             return;
         }
         intervals[count++] = now - last;
+        const auto elapsed = now - start;
+        const bool due = elapsed >= options.frequency * windowSeconds || count == intervals.size();
+        if (options.modProfiler) profileFrame(true, now - last, phaseFrame, due);
         for (size_t i = 0; i < phaseCount; ++i) {
             phases[i] += phaseFrame[i];
             phaseMax[i] = std::max(phaseMax[i], phaseFrame[i]);
             phaseFrame[i] = 0;
         }
         last = now;
-        const auto elapsed = last - start;
-        if (elapsed >= options.frequency * windowSeconds || count == intervals.size()) {
-            publish(elapsed, options);
+        if (due) {
+            if (options.rawFrames) publish(elapsed, options);
             reset(now, options.luaCallbacks);
         }
     }
@@ -233,8 +241,10 @@ void sampleGameplayFrame(bool active) noexcept
     if (options.frequency <= 0)
         return;
     if (!active) {
-        if (activeFrame())
+        if (activeFrame()) {
+            if (options.modProfiler) profileFrame(false, 0, timing->phaseFrame, true);
             timing->reset(0, options.luaCallbacks);
+        }
         return;
     }
     if (!timing)
@@ -270,18 +280,19 @@ bool gameplayLuaCallbackTimingEnabled() noexcept
 
 bool gameplayLuaCallbackTimingRequested() noexcept
 {
-    return config().luaCallbacks;
+    return config().luaCallbacks || config().modProfiler;
 }
 
 LuaCallbackTimingStamp beginLuaCallbackTiming() noexcept
 {
-    return gameplayLuaCallbackTimingEnabled() ? LuaCallbackTimingStamp{timestamp(), timing->serial} :
-        LuaCallbackTimingStamp{};
+    if (!gameplayLuaCallbackTimingEnabled() && !collectingModTimes()) return {};
+    return {timestamp(), activeFrame() ? timing->serial : 0, accountedModTime(),
+        modApiCounts ? *modApiCounts : LuaApiCounts{}};
 }
 
 int64_t elapsedLuaCallbackTiming(LuaCallbackTimingStamp stamp) noexcept
 {
-    if (!stamp.start || !activeFrame() || timing->serial != stamp.frame)
+    if (stamp.start <= 0 || (stamp.frame ? !activeFrame() || timing->serial != stamp.frame : !collectingModTimes()))
         return 0;
     const auto now = timestamp();
     return now > stamp.start ? now - stamp.start : 0;
@@ -298,23 +309,16 @@ void recordLuaCallbackTiming(std::string_view name, std::string_view location, i
     timing->recordCallback(event.data(), source.data(), elapsed);
 }
 
-LuaCallbackTimingScope::LuaCallbackTimingScope(std::string_view eventName, std::string_view sourceName) noexcept
-{
-    if (!gameplayLuaCallbackTimingEnabled())
-        return;
-    frame = timing->serial;
-    copyLabel(event, eventName);
-    copyLabel(source, sourceName, true);
-    start = timestamp();
-}
+LuaCallbackTimingScope::LuaCallbackTimingScope(std::string_view eventName, std::string_view sourceName, int lineNumber) noexcept
+    : stamp(beginLuaCallbackTiming()), event(eventName), source(sourceName), line(lineNumber) {}
 
 LuaCallbackTimingScope::~LuaCallbackTimingScope()
 {
-    if (!start || !activeFrame() || timing->serial != frame)
-        return;
-    const auto now = timestamp();
-    if (now > start)
-        timing->recordCallback(event.data(), source.data(), now - start);
+    if (!stamp.start) return;
+    const auto elapsed = elapsedLuaCallbackTiming(stamp);
+    if (elapsed <= 0) return;
+    profileCallback(event, source, line, elapsed, stamp);
+    recordLuaCallbackTiming(event, source, elapsed);
 }
 
 }

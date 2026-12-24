@@ -83,6 +83,7 @@ def capture(fork, profile, dest, name, actors=False, timing_only=False, armor=Fa
             raise RuntimeError(f"Expected a saved world in {world}")
         snapshot = runtime/("launch-"+uuid.uuid4().hex+".tsv")
         env = dict(os.environ, PZRE_WORKSHOP_PROFILE=snapshot.name,
+                   PZRE_WORKSHOP_NAMED_HARNESS="1",
                    PZRE_WORKSHOP_FRAME_TIMING="1", PZRE_WORKSHOP_FRAME_TIMING_HARNESS="1",
                    PZRE_WORKSHOP_LUA_CALLBACK_TIMING="1",
                    PZRE_WORKSHOP_LUA_TRACE=str(dest/(phase+".trace")))

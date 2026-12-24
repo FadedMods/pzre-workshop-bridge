@@ -17,4 +17,8 @@ public final class LotHeader {
             return -1;
         return lot.density.sampleInCell(lot.cell, x, y);
     }
+
+    public int maxLevel;
+    public int minLevel;
+    public java.util.ArrayList tilesUsed;
 }

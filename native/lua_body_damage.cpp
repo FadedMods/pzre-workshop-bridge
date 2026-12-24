@@ -4,6 +4,7 @@
 #include "java_values.hpp"
 #include "native_survivors.hpp"
 #include "runtime.hpp"
+#include "save_hooks.hpp"
 #include "survivor_state.hpp"
 #include "lua.h"
 #include "lauxlib.h"
@@ -737,21 +738,18 @@ void* bodyContext(jlong world, bool writable = true) noexcept
     return ef4Layout() ? nativeSurvivorContext(revision, writable) : nativePlayerVitalsContext(revision, writable);
 }
 
-jboolean JNICALL javaAdjustHealth(JNIEnv*, jclass, jlong revision, jlong actor, jfloat points) noexcept
+bool adjustHealth(const unsigned char* image, unsigned char* live, void* context, float points) noexcept
 {
-    const std::lock_guard lock(javaMutex);
     const auto& layout = bodyLayout();
-    auto* live = javaWriteBody(revision, actor);
-    void* context = bodyContext(revision);
     if (!live || !context || !std::isfinite(points))
-        return JNI_FALSE;
+        return false;
     if (points != 0.f) {
         const float maximum = readFloat(live + partMaxOffset);
         if (live[ef4PlayerDeadOffset - nativeBodyDamageOffset] != 0 || !std::isfinite(maximum) || maximum <= 0.f)
-            return JNI_FALSE;
+            return false;
         if (points < 0.f) {
             using Reduce = void (*)(unsigned char*, float, void*);
-            reinterpret_cast<Reduce>(javaImage + layout.reduceHealth)(live, -points, context);
+            reinterpret_cast<Reduce>(image + layout.reduceHealth)(live, -points, context);
         } else {
             int injured = 0;
             for (int index = 0; index < partCount; ++index)
@@ -766,7 +764,16 @@ jboolean JNICALL javaAdjustHealth(JNIEnv*, jclass, jlong revision, jlong actor, 
         }
     }
     using Recompute = void (*)(unsigned char*, void*);
-    reinterpret_cast<Recompute>(javaImage + layout.recomputeHealth)(live, context);
+    reinterpret_cast<Recompute>(image + layout.recomputeHealth)(live, context);
+    return true;
+}
+
+jboolean JNICALL javaAdjustHealth(JNIEnv*, jclass, jlong revision, jlong actor, jfloat points) noexcept
+{
+    const std::lock_guard lock(javaMutex);
+    auto* live = javaWriteBody(revision, actor);
+    if (!adjustHealth(javaImage, live, bodyContext(revision), points))
+        return JNI_FALSE;
     if (actor == 0)
         std::memcpy(javaBody.data(), live, javaBody.size());
     return JNI_TRUE;
@@ -1131,6 +1138,24 @@ void LuaBodyDamage::expose(lua_State* l, const ItemEdits& itemDefinitions)
     constexpr MethodField damageFields[] = {{"getHealth", OverallHealth}, {"getOverallBodyHealth", OverallHealth},
         {"getInfectionLevel", InfectionLevel}, {"getFoodSicknessLevel", FoodSickness}};
     makeMetatable(l, damageClass, damageMethods);
+    if (eightELayout()) {
+        lua_pushcfunction(l, [](lua_State* l) {
+            const auto* body = checkedBody(l, handle(l, damageClass).generation);
+            const float amount = static_cast<float>(luaL_checknumber(l, 2));
+            luaL_argcheck(l, std::isfinite(amount) && amount >= 0.f, 2, "invalid health reduction");
+            const auto* image = body - bodyLayout().playerBody;
+            const auto revision = worldSaveState().revision;
+            auto* context = nativePlayerVitalsContext(revision, true);
+            if (!writablePart(body, 0) || !readable(body, nativeBodyDamageSize, true) ||
+                !adjustHealth(image, const_cast<unsigned char*>(body), context, -std::min(amount, 100.f)))
+                return luaL_error(l, "health changes require an active standalone player");
+            const std::lock_guard lock(javaMutex);
+            if (javaImage == image && javaRevision == revision)
+                std::memcpy(javaBody.data(), body, javaBody.size());
+            return 0;
+        });
+        lua_setfield(l, -2, "ReduceGeneralHealth");
+    }
     bindFields(l, bodyField, damageFields, std::size(damageFields));
     lua_pop(l, 1);
 
@@ -1218,6 +1243,36 @@ void LuaBodyDamage::expose(lua_State* l, const ItemEdits& itemDefinitions)
         {"setInfectedWound", InfectedWound}, {"setHaveGlass", Glass}, {"setNeedBurnWash", NeedBurnWash},
     };
     makeMetatable(l, partClass, partMethods);
+    if (eightELayout()) {
+        // The fork stores cut/scratch flags and timers separately. Its deep
+        // wound timer also represents gunshot wounds, with no retained object.
+        for (const auto& [name, kind] : {std::pair{"setCut", Cut}, {"setScratched", Scratched},
+                {"generateDeepWound", DeepWounded}, {"setHaveBullet", DeepWounded}}) {
+            lua_pushinteger(l, kind);
+            lua_pushcclosure(l, [](lua_State* l) {
+                const auto& value = handle(l, partClass);
+                const auto* body = checkedBody(l, value.generation);
+                const auto kind = static_cast<BodyField>(lua_tointeger(l, lua_upvalueindex(1)));
+                const bool enabled = kind == DeepWounded && lua_gettop(l) == 1 ? true : checkBool(l, 2);
+                if (kind == DeepWounded && !enabled) return 0;
+                auto* row = writablePart(body, value.index);
+                if (!row || !nativePlayerVitalsContext(worldSaveState().revision, true))
+                    return luaL_error(l, "injuries require an active standalone player");
+                const auto timer = kind == Cut ? CutTime : kind == Scratched ? ScratchTime : DeepWoundTime;
+                auto* duration = row + fields[timer].offset;
+                if (kind != DeepWounded) {
+                    auto& flags = row[fields[kind].offset];
+                    if (enabled) flags |= fields[kind].mask;
+                    else flags &= ~fields[kind].mask;
+                }
+                // Use a short initial wound when the caller supplies no timer.
+                write(duration, enabled ? std::max(1.f, readFloat(duration)) : 0.f);
+                copyPartToJava(body, value.index, row);
+                return 0;
+            }, 1);
+            lua_setfield(l, -2, name);
+        }
+    }
     bindFields(l, partField, partFields, std::size(partFields));
     bindFields(l, editPart, edits, std::size(edits));
     lua_pushinteger(l, Stiffness);

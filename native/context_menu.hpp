@@ -110,3 +110,12 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
 void pumpModWindow();
 ModInput takeModInput();
 }
+
+struct JNIEnv_;
+using JNIEnv = JNIEnv_;
+namespace pzre {
+bool bindViewpointOverlay(JNIEnv* env);
+bool copyViewpointFrame(std::vector<uint8_t>& outRgba, int& outWidth, int& outHeight, uint64_t& outGen,
+    bool& outOpaque3d) noexcept;
+void setViewpointVulkanPresented(bool active) noexcept;
+}

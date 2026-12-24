@@ -23,4 +23,6 @@ public final class KahluaThread {
     public Object[] pcall(Object function, Object[] arguments) {
         return NativeLua.protectedCall(environment, function, arguments);
     }
+
+    public boolean step;
 }

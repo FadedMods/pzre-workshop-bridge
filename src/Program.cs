@@ -9,8 +9,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PZ: RE Workshop Bridge")]
 [assembly: AssemblyProduct("PZ: RE Workshop Bridge")]
-[assembly: AssemblyVersion("0.35.9.3")]
-[assembly: AssemblyFileVersion("0.35.9.3")]
+[assembly: AssemblyVersion("0.35.10.6")]
+[assembly: AssemblyFileVersion("0.35.10.6")]
 
 namespace PzreWorkshopBridge
 {
@@ -59,7 +59,8 @@ namespace PzreWorkshopBridge
                 Console.WriteLine("scan [--version " + ForkInstall.DefaultStockVersion + "] [--steam PATH] [--workshop PATH] [--local PATH] [--json PATH]");
                 Console.WriteLine("install | restore | launch [--fork PATH]");
                 Console.WriteLine("apply --mods ID[,ID] [--fork PATH] [--version " + ForkInstall.DefaultStockVersion + "] [--steam PATH] [--workshop PATH] [--local PATH]");
-                Console.WriteLine("runtime-install | runtime-launch [--fork PATH]");
+                Console.WriteLine("runtime-install [--fork PATH]");
+                Console.WriteLine("runtime-launch [--fork PATH] [--profiler on|off]");
                 Console.WriteLine("runtime-config [--fork PATH] [--mods ID[,ID]] [--lua PATH] [--java JAR] [--java-home PATH] [--ui fork|mod] [--language EN|RU|PL|CN|DE|ES]");
                 return;
             }
@@ -71,7 +72,7 @@ namespace PzreWorkshopBridge
                 { "launch", new[] { "--fork" } },
                 { "apply", new[] { "--fork", "--version", "--steam", "--workshop", "--local", "--mods" } },
                 { "runtime-install", new[] { "--fork" } },
-                { "runtime-launch", new[] { "--fork" } },
+                { "runtime-launch", new[] { "--fork", "--profiler" } },
                 { "runtime-config", new[] { "--fork", "--version", "--steam", "--workshop", "--local", "--mods",
                     "--lua", "--java", "--java-home", "--ui", "--language" } }
             };
@@ -150,7 +151,10 @@ namespace PzreWorkshopBridge
                     Console.WriteLine("Installed pz-workshop.exe and its in-process runtime.");
                     break;
                 case "runtime-launch":
-                    using (var process = new ForkRuntime(fork).Launch()) { }
+                    var profiler = values["--profiler"].FirstOrDefault() ?? "off";
+                    if (profiler != "on" && profiler != "off")
+                        throw new ArgumentException("Use --profiler on or --profiler off.");
+                    using (var process = new ForkRuntime(fork).Launch(profileMods: profiler == "on")) { }
                     Console.WriteLine("Started PZ: RE with the Workshop runtime.");
                     break;
             }

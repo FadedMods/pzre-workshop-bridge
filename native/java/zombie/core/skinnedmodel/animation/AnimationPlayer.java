@@ -8,6 +8,11 @@ import zombie.characters.IsoGameCharacter;
 
 /** Parent-first local pose supplied by a Java animation client. Angles are radians. */
 public class AnimationPlayer {
+    public zombie.core.skinnedmodel.animation.sharedskele.SharedSkeleAnimationRepository sharedSkeleAnimationRepo;
+    public java.util.ArrayList reparentedBoneBindings = new java.util.ArrayList();
+    public float boneTransformsTimeDelta;
+    public zombie.core.skinnedmodel.animation.LiveAnimationTrackEntries liveAnimationTrackEntries;
+
     private final Map<String,Integer> indices = new HashMap<>();
     private int[] parents = {}, effectiveParents = {}, twist = {};
     private Matrix4f[] local = {}, posed = {}, modelTransforms = {}, inverseBind = {}, skin = {};
@@ -101,4 +106,28 @@ public class AnimationPlayer {
         updateModelTransforms();
         UpdateSkinTransforms();
     }
+
+    public zombie.core.skinnedmodel.animation.AnimatorsBoneTransform getBoneTransformAt(int p0) { return null; }
+    public zombie.core.skinnedmodel.animation.BoneTransform getBoneTransformAt(int p0, zombie.core.skinnedmodel.animation.BoneTransform p1) { return null; }
+    public org.lwjgl.util.vector.Matrix4f GetPropBoneMatrix(int p0) { return null; }
+    public boolean isBoneReparented(int p0) { return false; }
+    public org.lwjgl.util.vector.Matrix4f getBoneTransform(int p0, org.lwjgl.util.vector.Matrix4f p1) { return null; }
+    public org.lwjgl.util.vector.Matrix4f[] getSkinTransforms(zombie.core.skinnedmodel.model.SkinningData p0) { return null; }
+
+    public zombie.core.skinnedmodel.animation.AnimatorsBoneTransform[] boneTransforms;
+    public boolean doBlending;
+    public boolean updateBones;
+    public zombie.core.skinnedmodel.animation.AnimationBoneBinding getCounterRotationBone() { return null; }
+    public float getDeferredAngleDelta() { return 0; }
+    public float getExcessTwistAngle() { return 0; }
+    public zombie.core.skinnedmodel.animation.AnimationMultiTrack getMultiTrack() { return null; }
+    public float getRenderedAngle() { return 0; }
+    public zombie.core.skinnedmodel.model.SkinningData getSkinningData() { return null; }
+    public boolean isBoneCountMismatched(zombie.core.skinnedmodel.animation.BoneTransform[] p0) { return false; }
+    public boolean isBoneTransformsNeedFirstFrame() { return false; }
+    public boolean isRagdolling() { return false; }
+    public boolean isReady() { return false; }
+    public boolean isRecording() { return false; }
+    public zombie.core.skinnedmodel.animation.AnimationTrack play(java.lang.String p0, boolean p1, boolean p2, float p3) { return null; }
+    public void stopAll() {  }
 }

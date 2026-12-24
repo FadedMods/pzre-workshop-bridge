@@ -50,4 +50,12 @@ public class IsoMovingObject extends IsoObject implements Mover {
         Objects.requireNonNull(other);
         return DistToSquared(other.getX(), other.getY());
     }
+
+    public void separate() {  }
+
+    public float DistTo(zombie.iso.IsoMovingObject p0) { return 0; }
+    public float DistToProper(zombie.iso.IsoObject p0) { return 0; }
+    public boolean isOutlineHighlight(int p0) { return false; }
+    public void setOutlineHighlight(int p0, boolean p1) {  }
+    public zombie.UpdateSchedulerSimulationLevel getMinimumSimulationLevel() { return null; }
 }

@@ -37,4 +37,8 @@ public final class ClothingItem {
         return textures.isEmpty() ? null : textures.get(0);
     }
     @Override public String toString() { return mame; }
+
+    public java.util.ArrayList masks;
+    public java.lang.String masksFolder;
+    public java.lang.String underlayMasksFolder;
 }

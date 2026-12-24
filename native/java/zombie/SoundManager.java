@@ -3,6 +3,11 @@ package zombie;
 public final class SoundManager extends BaseSoundManager {
     public static BaseSoundManager instance = new SoundManager();
 
+    // Stock state the game's sound takeover rewires to its own FMOD buses.
+    private boolean initialized;
+    private long inGameGroupBus;
+    private long musicGroupBus;
+
     @Override
     public long playUISound(String name) { return playNative(name); }
 
@@ -24,4 +29,6 @@ public final class SoundManager extends BaseSoundManager {
     private static native void stopNative(long handle);
     private static native void muteNative(boolean muted);
     private static native boolean mutedNative();
+
+    public void Update() {  }
 }

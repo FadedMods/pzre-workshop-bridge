@@ -10,7 +10,7 @@ import java.util.Map;
 
 /** Stock mod directory lookups for the layers selected by the launcher. */
 public final class ChooseGameInfo {
-    private static volatile Map<String, Mod> selected = Map.of();
+    private static volatile java.util.Map<String, Mod> selected = java.util.Map.of();
 
     private ChooseGameInfo() {}
 
@@ -29,7 +29,14 @@ public final class ChooseGameInfo {
         public String getDir() { return root.toString(); }
         public String getVersionDir() { return version.toString(); }
         public String getCommonDir() { return root.resolve("common").toString(); }
-    }
+    
+        public zombie.ZomboidFileSystem.PZModFolder baseFile;
+        public java.lang.String getModVersion() { return null; }
+        public java.lang.String getName() { return null; }
+        public java.util.ArrayList getRequire() { return null; }
+        public zombie.core.GameVersion getVersionMax() { return null; }
+        public zombie.core.GameVersion getVersionMin() { return null; }
+}
 
     public static void setBridgeLayers(List<String> activeIds, List<Path> mediaRoots) {
         var active = new HashSet<>(activeIds);
@@ -46,7 +53,7 @@ public final class ChooseGameInfo {
                 mods.put(id, new Mod(id, root, layer));
             }
         }
-        selected = Map.copyOf(mods);
+        selected = java.util.Map.copyOf(mods);
     }
 
     private static String idFromManifest(Path layer, Path root) {
@@ -69,4 +76,16 @@ public final class ChooseGameInfo {
     }
 
     public static Mod getModDetails(String id) { return id == null ? null : selected.get(id); }
+
+    public static class Map {
+        public Map() { }
+    }
+
+    public static class PackFile {
+        public PackFile() { }
+    }
+
+    public static class TileDef {
+        public TileDef() { }
+    }
 }

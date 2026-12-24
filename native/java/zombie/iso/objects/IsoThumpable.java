@@ -29,6 +29,7 @@ public class IsoThumpable extends IsoObject {
     public boolean isDoor() { return door != null && door.isPresent(); }
     public boolean isWindow() { return window != null && window.isPresent(); }
     public boolean isNorth() { return door != null ? door.isNorth() : window != null && window.isNorth(); }
+    public boolean getNorth() { return isNorth(); }
     public boolean IsOpen() { return door != null ? door.IsOpen() : window != null && window.IsOpen(); }
     public boolean isBarricaded() { return door != null ? door.isBarricaded() : window != null && window.isBarricaded(); }
     public boolean couldBeOpen(IsoGameCharacter character) { return door != null && door.couldBeOpen(character); }
@@ -52,4 +53,10 @@ public class IsoThumpable extends IsoObject {
     public void climbThrough(IsoGameCharacter character) {
         if (window != null) character.climbThroughWindow(window);
     }
+
+    public boolean north;
+    public int getKeyId() { return 0; }
+    public boolean isDestroyed() { return false; }
+    public boolean isLockedByPadlock() { return false; }
+    public boolean isLockedToCharacter(zombie.characters.IsoGameCharacter p0) { return false; }
 }

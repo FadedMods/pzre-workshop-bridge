@@ -18,4 +18,46 @@ public final class VehicleScript {
     public float getWheelFriction() { return wheelFriction; }
     public float getSuspensionDamping() { return suspensionDamping; }
     public float getSuspensionCompression() { return suspensionCompression; }
+
+    public static class Anim {
+        public Anim() { }
+    }
+
+    public static class Container {
+        public Container() { }
+    }
+
+    public static class Door {
+        public Door() { }
+    }
+
+    public static class Model {
+        public Model() { }
+    
+        public org.joml.Vector3f getOffset() { return null; }
+        public org.joml.Vector3f getRotate() { return null; }
+}
+
+    public static class Part {
+        public Part() { }
+    }
+
+    public static class Window {
+        public Window() { }
+    }
+
+    public static class Wheel {
+        public Wheel() { }
+    
+        public boolean front;
+        public org.joml.Vector3f offset;
+        public float radius;
+        public float width;
+}
+
+    public org.joml.Vector3f getExtents() { return null; }
+    public zombie.scripting.objects.VehicleScript.Model getModel() { return null; }
+    public float getModelScale() { return 0; }
+    public zombie.scripting.objects.VehicleScript.Wheel getWheel(int p0) { return null; }
+    public int getWheelCount() { return 0; }
 }

@@ -57,4 +57,11 @@ public final class Item {
             throw new IllegalArgumentException("Item parameter is outside the implemented API");
         setActualWeight(Math.max(0, Float.parseFloat(value.trim())));
     }
+
+    public java.lang.String getHerbalistType() { return null; }
+    public boolean getObsolete() { return false; }
+    public java.lang.String getWeaponSprite() { return null; }
+    public java.lang.Boolean isCantEat() { return null; }
+    public boolean isHidden() { return false; }
+    public java.lang.Boolean isWorldRender() { return null; }
 }

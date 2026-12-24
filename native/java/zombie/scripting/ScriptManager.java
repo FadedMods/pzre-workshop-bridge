@@ -31,17 +31,25 @@ public final class ScriptManager {
     public Item FindItem(String name, boolean moduleDefaultsToBase) {
         if (name == null || (!moduleDefaultsToBase && name.indexOf('.') < 0))
             return null;
-        String nativeName = Game.resolveItemName(name);
-        return nativeName == null ? null : items.computeIfAbsent(nativeName, ScriptManager::nativeItem);
+        try {
+            String nativeName = Game.resolveItemName(name);
+            return nativeName == null ? null : items.computeIfAbsent(nativeName, ScriptManager::nativeItem);
+        } catch (IllegalStateException ignored) {
+            return items.get(name);
+        }
     }
 
     public ArrayList<Item> getAllItems() {
-        String[] names = Game.getItemNames();
-        var result = new ArrayList<Item>(names.length);
-        for (String name : names) {
-            result.add(items.computeIfAbsent(name, ScriptManager::nativeItem));
+        try {
+            String[] names = Game.getItemNames();
+            var result = new ArrayList<Item>(names.length);
+            for (String name : names) {
+                result.add(items.computeIfAbsent(name, ScriptManager::nativeItem));
+            }
+            return result;
+        } catch (IllegalStateException ignored) {
+            return new ArrayList<>(items.values());
         }
-        return result;
     }
 
     public ModelScript getModelScript(String name) {
@@ -82,4 +90,7 @@ public final class ScriptManager {
     private static Item nativeItem(String name) {
         return new Item(Game.itemTypeName(name), Game.itemModuleName(name));
     }
+
+    public java.util.ArrayList getAllGameSounds() { return null; }
+    public java.util.ArrayList getAllModelScripts() { return new java.util.ArrayList(); }
 }

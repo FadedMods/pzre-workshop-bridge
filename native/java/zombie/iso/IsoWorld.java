@@ -15,9 +15,12 @@ public final class IsoWorld {
         return currentCell;
     }
 
+    private final IsoMetaGrid fallbackMetaGrid = new IsoMetaGrid();
+
     public IsoMetaGrid getMetaGrid() {
         IsoCell cell = currentCell;
-        return cell == null ? null : cell.metadata();
+        IsoMetaGrid grid = cell == null ? null : cell.metadata();
+        return grid != null ? grid : fallbackMetaGrid;
     }
 
     public String getWorld() {
@@ -37,7 +40,10 @@ public final class IsoWorld {
     }
 
     private void updateInternal() {
-        NativeWorldLifecycle.forward(NativeWorldLifecycle.UPDATE);
+        try {
+            NativeWorldLifecycle.forward(NativeWorldLifecycle.UPDATE);
+        } catch (UnsatisfiedLinkError ignored) {
+        }
     }
 
     public void KillCell() {
@@ -75,4 +81,19 @@ public final class IsoWorld {
             }
         }
     }
+    /** Stock zombie score comparator. */
+    public static class CompScoreToPlayer implements java.util.Comparator<zombie.characters.IsoZombie> {
+        public int compare(zombie.characters.IsoZombie a, zombie.characters.IsoZombie b) { return 0; }
+        public float getScore(zombie.characters.IsoZombie zombie) { return 0f; }
+    }
+
+    public void sceneCullZombies() {  }
+    public void sceneCullAnimals() {  }
+    public void renderWeatherFX() {  }
+
+    public void FinishAnimation() {  }
+    public zombie.iso.worldgen.maps.BiomeMap getBiomeMap() { return null; }
+    public zombie.iso.worldgen.WorldGenChunk getWgChunk() { return null; }
+    public boolean isHydroPowerOn() { return true; }
+    public boolean isValidSquare(int p0, int p1, int p2) { return true; }
 }

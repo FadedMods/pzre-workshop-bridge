@@ -9,7 +9,12 @@ import zombie.iso.objects.ShadowParams;
 
 public final class AnimatedModel {
     public static final class AnimatedModelInstanceRenderData {
-    }
+    
+        public java.nio.FloatBuffer matrixPalette;
+        public org.joml.Matrix4f xfrm;
+        public void initModel(zombie.core.skinnedmodel.model.ModelInstance p0, zombie.core.skinnedmodel.advancedanimation.AnimatedModel.AnimatedModelInstanceRenderData p1) {  }
+        public zombie.core.skinnedmodel.advancedanimation.AnimatedModel.AnimatedModelInstanceRenderData transformToParent(zombie.core.skinnedmodel.advancedanimation.AnimatedModel.AnimatedModelInstanceRenderData p0) { return null; }
+}
 
     private static final class PreviewPose {
         double yaw;
@@ -57,4 +62,17 @@ public final class AnimatedModel {
     public void DrawCharSingular(AnimatedModelInstanceRenderData posed) {}
 
     public void update() {}
+
+    public zombie.core.skinnedmodel.animation.AnimationPlayer getAnimationPlayer() { return null; }
+    public zombie.core.skinnedmodel.visual.HumanVisual getHumanVisual() { return null; }
+    public zombie.core.skinnedmodel.model.ModelInstance getModelInstance() { return null; }
+    public float getScale() { return 0; }
+    public zombie.core.skinnedmodel.visual.BaseVisual getVisual() { return null; }
+    public boolean isReadyToRender() { return false; }
+    public void releaseAnimationPlayer() {  }
+    public void setGrappleable(zombie.core.skinnedmodel.IGrappleable p0) {  }
+    public void setModelData(zombie.core.skinnedmodel.visual.BaseVisual p0, zombie.core.skinnedmodel.visual.ItemVisuals p1) {  }
+    public void setPrimaryHandModelName(java.lang.String p0) {  }
+    public void setSecondaryHandModelName(java.lang.String p0) {  }
+    public void setTrackTime(float p0) {  }
 }

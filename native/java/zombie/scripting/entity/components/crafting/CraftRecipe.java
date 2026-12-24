@@ -19,4 +19,20 @@ public final class CraftRecipe {
             throw new IllegalStateException("Craft recipe is unavailable in the current registry: " + name);
         return value;
     }
+
+    public static class RequiredSkill {
+        private final zombie.characters.skills.PerkFactory.Perk perk = null;
+        private final int level = 0;
+        public RequiredSkill(zombie.characters.skills.PerkFactory.Perk p0, int p1) { }
+        public zombie.characters.skills.PerkFactory.Perk getPerk() { return null; }
+        public int getLevel() { return 0; }
+    }
+
+    public static class XpAward {
+        private final zombie.characters.skills.PerkFactory.Perk perk = null;
+        private final int amount = 0;
+        public XpAward(zombie.characters.skills.PerkFactory.Perk p0, int p1) { }
+        public zombie.characters.skills.PerkFactory.Perk getPerk() { return null; }
+        public int getAmount() { return 0; }
+    }
 }

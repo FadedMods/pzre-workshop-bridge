@@ -17,4 +17,8 @@ public class ColorInfo {
         a = alpha;
         return this;
     }
+
+    public float getB() { return 0; }
+    public float getG() { return 0; }
+    public float getR() { return 0; }
 }

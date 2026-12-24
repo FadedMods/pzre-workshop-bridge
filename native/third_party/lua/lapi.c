@@ -923,6 +923,8 @@ LUA_API void lua_pzre_watchtable (lua_State *L, int index) {
   TValue *item = index2value(L, index);
   api_check(L, ttistable(item), "table expected");
   hvalue(item)->flags |= PZRE_WATCHED_TABLE;
+  if (hvalue(item) == hvalue(getGtable(L)))
+    G(L)->pzre_globals = hvalue(item);
 }
 
 

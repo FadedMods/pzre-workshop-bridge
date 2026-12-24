@@ -1423,6 +1423,19 @@ size_t townSpriteNameCount(const unsigned char* image) noexcept
     return names.size <= 65535 && names.valid(names.size) ? static_cast<size_t>(names.size) : 0;
 }
 
+int32_t TileBuildingCache::lookup(const unsigned char* image, int x, int y, int z, void* context) noexcept
+{
+    const auto tile = findTownTile(image, x, y, z, context);
+    if (!tile || tile->room < 0) return -1;
+    auto& entry = entries[static_cast<size_t>(tile->room) % entries.size()];
+    if (entry.room != tile->room) {
+        const auto* room = roomDefinition(image, tile->room);
+        if (!room) return -1;
+        entry = {tile->room, room->building};
+    }
+    return entry.building;
+}
+
 std::optional<int32_t> de755TileRoom(const unsigned char* image, int x, int y, int z, void* context) noexcept
 {
     const auto tile = findTownTile(image, x, y, z, context);

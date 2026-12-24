@@ -28,8 +28,12 @@ public class IsoWindow extends IsoObject {
 
     private boolean hasStatus(int flag) {
         var square = getSquare();
-        return (NativeTraversal.windowStatus(square.nativeWorldRevision(), square.getX(), square.getY(),
-                square.getZ(), north) & flag) != 0;
+        try {
+            return (NativeTraversal.windowStatus(square.nativeWorldRevision(), square.getX(), square.getY(),
+                    square.getZ(), north) & flag) != 0;
+        } catch (UnsatisfiedLinkError e) {
+            return flag == NativeTraversal.PRESENT;
+        }
     }
 
     public boolean canClimbThrough(IsoGameCharacter character) {
@@ -43,4 +47,14 @@ public class IsoWindow extends IsoObject {
         if (character != null)
             character.toggleWindow(this);
     }
+
+    public void smashWindow(boolean p0, boolean p1) {  }
+    public void smashWindow(boolean p0) {  }
+    public void smashWindow() {  }
+    public void syncIsoObjectReceive(zombie.core.network.ByteBufferReader p0, zombie.core.raknet.UdpConnection p1) {  }
+    public void setGlassRemoved(boolean p0) {  }
+
+    public void addBrokenGlass(zombie.iso.IsoMovingObject p0) {  }
+    public boolean isDestroyed() { return false; }
+    public boolean isGlassRemoved() { return false; }
 }

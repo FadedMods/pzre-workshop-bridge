@@ -44,6 +44,7 @@ struct Config {
     fs::path profilePath;
     fs::path javaHome;
     std::string javaMath;
+    std::filesystem::path zombieBuddyApi;
     fs::path stockLuaRoot;
     fs::path translations;
     std::string language = "EN";
@@ -55,6 +56,8 @@ struct Config {
     std::map<std::string, std::string> modVersions;
     std::multimap<std::string, std::string, std::less<>> modStorageAliases;
     std::vector<fs::path> mediaRoots;
+    std::map<std::string, int> outfitTemplates;
+    std::map<std::string, int> bumpEvents;
     std::vector<LuaSource> lua;
     std::vector<LuaSource> characterPreview;
     std::vector<fs::path> jars;
@@ -206,6 +209,7 @@ void runLuaWorldFrame(std::optional<PlayerState> player, bool playing, const uns
 void runLuaJavaWorldCallback(const unsigned char* image, void* context, const PlayerState* position,
     void (*callback)(void*), void* argument);
 void runLuaMainMenuFrame(bool renderModUi = false, float seconds = 0.f);
+void clearLuaBrandMenu();
 void runLuaUnmappedFrame();
 std::string mergedHotbar(std::string forkText);
 void claimForkArea(const std::string& area, const std::string& file);

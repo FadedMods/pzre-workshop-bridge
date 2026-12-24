@@ -17,4 +17,6 @@ public class Color {
     public float getG() { return g; }
     public float getB() { return b; }
     public float getA() { return a; }
+
+    public static zombie.core.Color white;
 }

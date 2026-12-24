@@ -1,0 +1,26 @@
+{
+  "pzBuildMatcher": "42.20.*",
+  "notes": "Build 42.20 compatibility hooks for Faded's Java Loader. Hooks are validated before application.",
+  "hooks": [
+    {
+      "id": "fjl.lua_bridge_bind",
+      "className": "zombie.Lua.LuaManager",
+      "methodName": "RunLuaInternal",
+      "methodDescriptor": "(Ljava/lang/String;Z)Ljava/lang/Object;",
+      "fingerprint": "invoke:se/krka/kahlua/integration/LuaCaller#protectedCall#(Lse/krka/kahlua/vm/KahluaThread;Ljava/lang/Object;[Ljava/lang/Object;)Lse/krka/kahlua/integration/LuaReturn;",
+      "required": true,
+      "insertMode": "RETURN_LUA_BRIDGE_CALLBACK",
+      "note": "Bind the narrow FJL JavaFunctions after the companion bridge shared Lua script executes. Verified read-only against Build 42.20.2 revision ffe7a8a4b1 on 2026-08-08; descriptor and Kahlua protected-call fingerprint unchanged from 42.19.0."
+    },
+    {
+      "id": "fjl.fixture_only_marker",
+      "className": "com.fadedmods.fjl.it.fixture.FixtureStartup",
+      "methodName": "start",
+      "methodDescriptor": "()V",
+      "fingerprint": null,
+      "required": false,
+      "insertMode": "HEAD_LOG",
+      "note": "Integration-test fixture target only; not a Project Zomboid class."
+    }
+  ]
+}

@@ -60,4 +60,7 @@ public final class GameClient {
             default -> throw new IOException("Unsupported stock server command value type " + type);
         };
     }
+
+    public static java.util.HashMap IDToPlayerMap = new java.util.HashMap();
+    public java.util.ArrayList serverMods;
 }

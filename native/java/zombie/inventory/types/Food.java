@@ -50,4 +50,7 @@ public class Food extends InventoryItem {
         if (quality < 0) throw new IllegalStateException("Food quality requires the current native food");
         return (quality & flag) != 0;
     }
+
+    public java.lang.String getHerbalistType() { return null; }
+    public boolean isbDangerousUncooked() { return false; }
 }

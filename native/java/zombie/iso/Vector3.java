@@ -12,4 +12,7 @@ public final class Vector3 {
         this.y = y;
         this.z = z;
     }
+
+    public float distanceTo(float p0, float p1, float p2) { return 0; }
+    public zombie.iso.Vector3 set(float p0, float p1, float p2) { return null; }
 }

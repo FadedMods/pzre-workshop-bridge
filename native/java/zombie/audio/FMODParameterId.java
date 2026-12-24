@@ -1,0 +1,63 @@
+package zombie.audio;
+
+/** Bridge-provided stock surface for the PZ:RE fork (generated from stock signatures). */
+public class FMODParameterId {
+    public static final java.lang.String ACTION_PROGRESS_PERCENT = null;
+    public static final java.lang.String BROADCAST_GENRE = null;
+    public static final java.lang.String BROADCAST_VOICE_TYPE = null;
+    public static final java.lang.String BULLET_HIT_SURFACE = null;
+    public static final java.lang.String CHARACTER_HIT_RESULT = null;
+    public static final java.lang.String CHARACTER_INSIDE = null;
+    public static final java.lang.String CHARACTER_MOVEMENT_SPEED = null;
+    public static final java.lang.String CHARACTER_MOVING = null;
+    public static final java.lang.String CHARACTER_ON_FIRE = null;
+    public static final java.lang.String CHARACTER_VOICE_PITCH = null;
+    public static final java.lang.String CHARACTER_VOICE_TYPE = null;
+    public static final java.lang.String CLOTHING_WASHER_LOADED = null;
+    public static final java.lang.String COOKING_STATE = null;
+    public static final java.lang.String CURRENT_ZONE = null;
+    public static final java.lang.String DEAF = null;
+    public static final java.lang.String DEVICE_VOLUME = null;
+    public static final java.lang.String DOOR_WINDOW_OPEN = null;
+    public static final java.lang.String DRAG_MATERIAL = null;
+    public static final java.lang.String ELEVATION = null;
+    public static final java.lang.String EQUIPPED_BAGGAGE_CONTAINER = null;
+    public static final java.lang.String EXERCISING = null;
+    public static final java.lang.String FENCE_TYPE_HIGH = null;
+    public static final java.lang.String FENCE_TYPE_LOW = null;
+    public static final java.lang.String FIRE_SIZE = null;
+    public static final java.lang.String FIREARM_CANCEL_SHOT = null;
+    public static final java.lang.String FIREARM_DISTANCE = null;
+    public static final java.lang.String FIREARM_INSIDE = null;
+    public static final java.lang.String FIREARM_ROOM_SIZE = null;
+    public static final java.lang.String FOOTSTEP_MATERIAL = null;
+    public static final java.lang.String FOOTSTEP_MATERIAL_2 = null;
+    public static final java.lang.String GENERATOR = null;
+    public static final java.lang.String INSIDE = null;
+    public static final java.lang.String IS_STASH_TILE = null;
+    public static final java.lang.String LIGHT_SWITCH = null;
+    public static final java.lang.String LOCAL_PLAYER = null;
+    public static final java.lang.String MELEE_HIT_SURFACE = null;
+    public static final java.lang.String OBJECT_CONDITION = null;
+    public static final java.lang.String OCCLUSION = null;
+    public static final java.lang.String OVERLAP_FOLIAGE_TYPE = null;
+    public static final java.lang.String PLAYER_DISTANCE = null;
+    public static final java.lang.String PLAYER_HEALTH = null;
+    public static final java.lang.String RAIN_INTENSITY = null;
+    public static final java.lang.String SHOE_TYPE = null;
+    public static final java.lang.String SINK_TYPE = null;
+    public static final java.lang.String TRIP_OBSTACLE_TYPE = null;
+    public static final java.lang.String VEHICLE_BRAKE = null;
+    public static final java.lang.String VEHICLE_ENGINE_CONDITION = null;
+    public static final java.lang.String VEHICLE_GEAR = null;
+    public static final java.lang.String VEHICLE_HIT_LOCATION = null;
+    public static final java.lang.String VEHICLE_LOAD = null;
+    public static final java.lang.String VEHICLE_ROAD_MATERIAL = null;
+    public static final java.lang.String VEHICLE_RPM = null;
+    public static final java.lang.String VEHICLE_SKID = null;
+    public static final java.lang.String VEHICLE_SPEED = null;
+    public static final java.lang.String VEHICLE_STEER = null;
+    public static final java.lang.String VEHICLE_TIRE_MISSING = null;
+    public static final java.lang.String ZOMBIE_STATE = null;
+    public FMODParameterId() { }
+}

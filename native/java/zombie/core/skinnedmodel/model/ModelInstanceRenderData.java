@@ -7,4 +7,6 @@ public class ModelInstanceRenderData {
     public void RenderCharacter(ModelSlotRenderData slot) {}
 
     public void initModel(ModelInstance instance, AnimatedModel.AnimatedModelInstanceRenderData posed) {}
+
+    public float hue;
 }

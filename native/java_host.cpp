@@ -1,6 +1,7 @@
 #include "runtime.hpp"
 #include "animation_variables.hpp"
 #include "climate.hpp"
+#include "context_menu.hpp"
 #include "fjl_runtime.hpp"
 #include "fork_perspective.hpp"
 #include "java_actors.hpp"
@@ -8,6 +9,7 @@
 #include "item_model_render.hpp"
 #include "java_craft_recipes.hpp"
 #include "java_game_time.hpp"
+#include "java_input.hpp"
 #include "java_item_factory.hpp"
 #include "java_transactions.hpp"
 #include "lua_body_damage.hpp"
@@ -292,15 +294,11 @@ std::optional<std::string> legacyWardrobe(JavaVM* vm, JNIEnv* env, const fs::pat
     luaStartup = nullptr;
     if (!checkJava(env, "Legacy Java startup"))
         throw std::runtime_error("Legacy Java startup failed. See the Java log for details.");
-    const jmethodID menuEnabled = env->GetStaticMethodID(legacy, "menuEnabled", "()Z");
-    if (checkJava(env, "GetStaticMethodID(menuEnabled)") && menuEnabled) {
-        const bool enabled = env->CallStaticBooleanMethod(legacy, menuEnabled) == JNI_TRUE;
-        if (checkJava(env, "Read Java menu status") && enabled) {
-            if (!bindJavaMenu(vm, env))
-                log("Java main-menu binding unavailable");
-            checkJava(env, "Bind Java main menu");
-        }
-    }
+    // The :RE menu branding is the bridge's own identity: bind it on every
+    // launch, not only when a Java mod happened to load.
+    if (!bindJavaMenu(vm, env))
+        log("Java main-menu binding unavailable");
+    checkJava(env, "Bind Java main menu");
     if (!bindFjlRuntime(vm, env)) {
         checkJava(env, "Bind the FJL gameplay runtime");
         log("FJL gameplay runtime is unavailable");
@@ -346,16 +344,24 @@ std::optional<std::string> bootJava(const Config& config, ItemEdits& items, cons
     std::string classPath = "-Djava.class.path=workshop-bridge/runtime/bridge.jar";
     if (config.legacyJava) {
         classPath += ";workshop-bridge/runtime/fjl.jar";
+        if (!config.zombieBuddyApi.empty())
+            classPath += ";" + config.zombieBuddyApi.u8string();
         if (!config.javaMath.empty())
             classPath += ";workshop-bridge/runtime/" + config.javaMath;
+        std::error_code libsError;
+        if (fs::is_regular_file("workshop-bridge/runtime/game-libs.jar", libsError))
+            classPath += ";workshop-bridge/runtime/game-libs.jar";
     }
     char reducedSignals[] = "-Xrs";
     char instrumentation[] = "-javaagent:workshop-bridge/runtime/bridge.jar";
+    // Java audio mods drive FMOD through the foreign function API (Java 22+);
+    // unnamed modules need native access granted explicitly.
+    char nativeAccess[] = "--enable-native-access=ALL-UNNAMED";
     JavaVMOption options[] = {{classPath.data(), nullptr},
-        {reducedSignals, nullptr}, {instrumentation, nullptr}};
+        {reducedSignals, nullptr}, {nativeAccess, nullptr}, {instrumentation, nullptr}};
     JavaVMInitArgs args{};
     args.version = JNI_VERSION_1_8;
-    args.nOptions = config.legacyJava ? 3 : 2;
+    args.nOptions = config.legacyJava ? 4 : 3;
     args.options = options;
     JNIEnv* env = nullptr;
     JavaThread attached;
@@ -363,6 +369,9 @@ std::optional<std::string> bootJava(const Config& config, ItemEdits& items, cons
         throw std::runtime_error("JNI_CreateJavaVM failed");
     // HotSpot and its DLL search path are used for the lifetime of this process.
     log("Embedded JVM started");
+
+    // FMOD is loaded from Java (LegacyBoot) so the library lands in the system
+    // class loader's native scope, where the game's FMOD binding classes live.
 
     const jclass game = env->FindClass("pzre/bridge/Game");
     if (!checkJava(env, "FindClass(Game)") || !game)
@@ -410,6 +419,12 @@ std::optional<std::string> bootJava(const Config& config, ItemEdits& items, cons
     const bool viewportBound = bindJavaViewport(env);
     if (!checkJava(env, "Bind the native viewport") || !viewportBound)
         log("Native viewport is unavailable");
+    const bool inputBound = bindNativeInput(env);
+    if (!checkJava(env, "Bind the native SDL input feed") || !inputBound)
+        log("Native SDL input feed is unavailable");
+    const bool viewpointOverlayBound = bindViewpointOverlay(env);
+    if (!checkJava(env, "Bind the Viewpoint overlay surface") || !viewpointOverlayBound)
+        log("Viewpoint overlay surface is unavailable");
     if (ef4Layout()) {
         const bool soundBound = bindJavaUiSound(env);
         if (!checkJava(env, "Bind the native UI sound mixer") || !soundBound)

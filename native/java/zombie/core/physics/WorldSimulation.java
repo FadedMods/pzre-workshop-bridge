@@ -13,4 +13,6 @@ public final class WorldSimulation {
         if (cell != null)
             cell.getVehicles();
     }
+
+    public void update() {  }
 }

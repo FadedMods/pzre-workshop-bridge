@@ -1,4 +1,5 @@
 #include "lua_grid.hpp"
+#include "mod_profiler.hpp"
 #include "lua_grid_route.hpp"
 #include "actor_status.hpp"
 #include "animation_variables.hpp"
@@ -80,6 +81,7 @@ struct ZombieHandle {
     const void* boundCollection = nullptr;
     ZombieSwitchRef attack;
     ZombieSwitchRef bite;
+    mutable size_t snapshotIndex = static_cast<size_t>(-1);
 
     void unbind() noexcept
     {
@@ -193,9 +195,21 @@ bool matchingGarments(const std::vector<ZombieGarment>& a, const std::vector<Zom
     return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(ZombieGarment)) == 0);
 }
 
-bool refresh(lua_State* l, int index, ZombieHandle& handle, const std::vector<ZombieState>& zombies)
+const ZombieState* lookupZombie(const std::vector<ZombieState>& zombies, const ZombieHandle& handle)
 {
+    if (handle.snapshotIndex < zombies.size() && zombies[handle.snapshotIndex].id == handle.last.id)
+        return &zombies[handle.snapshotIndex];
     const auto* found = findZombie(zombies, handle.last.id);
+    handle.snapshotIndex = found ? static_cast<size_t>(found - zombies.data()) : static_cast<size_t>(-1);
+    return found;
+}
+
+bool refresh(lua_State* l, int index, ZombieHandle& handle, const std::vector<ZombieState>& zombies,
+    const ZombieState** foundOut = nullptr)
+{
+    const auto* found = lookupZombie(zombies, handle);
+    if (foundOut)
+        *foundOut = found;
     const bool alive = found && !found->dead;
     if (handle.boundCollection && (!alive || found->collection != handle.boundCollection)) {
         handle.unbind();
@@ -784,7 +798,7 @@ const ZombieState* LuaGrid::zombieArgument(lua_State* l, int index)
     const auto* handle = static_cast<const ZombieHandle*>(luaL_testudata(l, index, zombieClass));
     if (!handle || !zombieImage || handle->generation != generation)
         return nullptr;
-    return findZombie(zombieSnapshot(), handle->last.id);
+    return lookupZombie(zombieSnapshot(), *handle);
 }
 
 int LuaGrid::zombieAttachments(lua_State* l)
@@ -818,7 +832,11 @@ int LuaGrid::zombieAttachmentList(lua_State* l)
     const auto* zombie = world.zombieArgument(l, -1);
     const uint32_t item = zombie ? zombie->jawItem : 0;
     lua_pop(l, 1);
-    const bool occupied = nativeInventoryItem(world.zombieImage, item).has_value();
+    bool occupied;
+    {
+        const ReadableScope memory;
+        occupied = nativeInventoryItem(world.zombieImage, item).has_value();
+    }
     switch (lua_tointeger(l, lua_upvalueindex(2))) {
     case AttachmentCount: lua_pushinteger(l, occupied ? 1 : 0); break;
     case AttachmentEmpty: lua_pushboolean(l, !occupied); break;
@@ -1281,9 +1299,11 @@ int LuaGrid::editZombie(lua_State* l)
 int LuaGrid::zombieValue(lua_State* l)
 {
     auto& world = grid(l);
+    if (modApiCounts) ++modApiCounts->zombies;
     auto& handle = checkedZombie(l, 1, world.zombieImage, world.generation);
     const auto& zombiesNow = world.zombieSnapshot();
-    const bool alive = refresh(l, 1, handle, zombiesNow);
+    const ZombieState* found = nullptr;
+    const bool alive = refresh(l, 1, handle, zombiesNow, &found);
     const auto& at = handle.last;
     switch (lua_tointeger(l, lua_upvalueindex(2))) {
     case X: lua_pushnumber(l, at.x); break;
@@ -1293,7 +1313,7 @@ int LuaGrid::zombieValue(lua_State* l)
     case Dead: lua_pushboolean(l, at.dead); break;
     case OnlineId: lua_pushinteger(l, at.id); break;
     case Useless: lua_pushboolean(l, alive && workshopZombieControlled(at.id)); break;
-    case Exists: lua_pushboolean(l, findZombie(zombiesNow, at.id) != nullptr); break;
+    case Exists: lua_pushboolean(l, found != nullptr); break;
     case IsMoving: lua_pushboolean(l, alive && nativeAnimationFlag(at, "bmoving").value_or(false)); break;
     case ForwardX: lua_pushnumber(l, at.facingX); break;
     case ForwardY: lua_pushnumber(l, at.facingY); break;
@@ -1313,7 +1333,7 @@ int LuaGrid::zombieValue(lua_State* l)
         // and pathfinding still require the actual chunk to be loaded.
         if (alive && eightELayout() && workshopZombieControlled(at.id))
             world.pushKnownSquare(l, at.x, at.y, at.z);
-        else if (eightELayout() && !findZombie(zombiesNow, at.id))
+        else if (eightELayout() && !found)
             lua_pushnil(l);
         else
             world.pushSquare(l, at.x, at.y, at.z);
@@ -1325,12 +1345,16 @@ int LuaGrid::zombieValue(lua_State* l)
         break;
     case TargetKnown: lua_pushboolean(l, alive && at.targetLocationKnown); break;
     case OnFloor: {
+        bool onFloor = false;
         if (nativeZombieAppearanceAvailable()) {
-            lua_pushboolean(l, deb8ZombieOnFloor(world.zombieImage, world.context, at));
-            break;
+            const ReadableScope memory;
+            onFloor = deb8ZombieOnFloor(world.zombieImage, world.context, at);
+        } else {
+            const ReadableScope memory;
+            const auto target = findEf4ZombieCombatTarget(world.image, world.context, at.id, at.x, at.y);
+            onFloor = target && ef4ZombieOnFloor(world.image, world.context, *target);
         }
-        const auto target = findEf4ZombieCombatTarget(world.image, world.context, at.id, at.x, at.y);
-        lua_pushboolean(l, target && ef4ZombieOnFloor(world.image, world.context, *target));
+        lua_pushboolean(l, onFloor);
         break;
     }
     case Crawling: lua_pushboolean(l, at.crawling); break;
@@ -1342,12 +1366,26 @@ int LuaGrid::zombieValue(lua_State* l)
     case Falling: lua_pushboolean(l, at.mode == ZombieMode::Falling); break;
     case FakeDead: lua_pushboolean(l, at.fakeDead || at.mode == ZombieMode::FakeDead); break;
     case Skeleton: lua_pushboolean(l, deb8ZombieIsSkeleton(at)); break;
-    case ReanimatedPlayer: lua_pushboolean(l, deb8ZombieHasPlayerOrigin(world.zombieImage, at.id)); break;
-    case WasFakeDead: lua_pushboolean(l, deb8ZombieWasFakeDead(at)); break;
-    case UsingWornItems:
-        lua_pushboolean(l, at.dead || deb8ZombieWasFakeDead(at) || deb8ZombieHasPlayerOrigin(world.zombieImage, at.id) ||
-            deb8ZombieHasWornItems(world.zombieImage, at.id));
+    case ReanimatedPlayer: {
+        bool result;
+        {
+            const ReadableScope memory;
+            result = deb8ZombieHasPlayerOrigin(world.zombieImage, at.id);
+        }
+        lua_pushboolean(l, result);
         break;
+    }
+    case WasFakeDead: lua_pushboolean(l, deb8ZombieWasFakeDead(at)); break;
+    case UsingWornItems: {
+        bool result;
+        {
+            const ReadableScope memory;
+            result = at.dead || deb8ZombieWasFakeDead(at) || deb8ZombieHasPlayerOrigin(world.zombieImage, at.id) ||
+                deb8ZombieHasWornItems(world.zombieImage, at.id);
+        }
+        lua_pushboolean(l, result);
+        break;
+    }
     case KnockedDown:
         lua_pushboolean(l, at.mode == ZombieMode::Fall || at.mode == ZombieMode::Ground || at.mode == ZombieMode::GetUp);
         break;

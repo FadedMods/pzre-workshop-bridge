@@ -28,4 +28,9 @@ public class Clothing extends InventoryItem {
         }
         return parts;
     }
+
+    public boolean canBe3DRender() { return false; }
+    public float getBloodlevel() { return 0; }
+    public int getHolesNumber() { return 0; }
+    public void updateWetness() {  }
 }

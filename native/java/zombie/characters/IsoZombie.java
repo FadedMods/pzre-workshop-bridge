@@ -174,4 +174,11 @@ public final class IsoZombie extends IsoGameCharacter {
         var cell = getCell();
         if (cell != null) cell.nativeZombies().detach(this);
     }
+
+    public int getScreenProperX(int p0) { return 0; }
+    public int getScreenProperY(int p0) { return 0; }
+    public zombie.iso.IsoGridSquare getHeadSquare(zombie.characters.IsoPlayer p0) { return null; }
+    public boolean couldSeeHeadSquare(zombie.characters.IsoPlayer p0) { return false; }
+
+    public boolean isReanimatedForGrappleOnly() { return false; }
 }

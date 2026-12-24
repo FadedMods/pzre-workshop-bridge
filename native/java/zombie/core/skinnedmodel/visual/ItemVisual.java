@@ -200,4 +200,11 @@ public final class ItemVisual {
     }
 
     @Override public String toString() { return type == null ? "" : type; }
+
+    public float getBasicPatch(zombie.characterTextures.BloodBodyPartType p0) { return 0; }
+    public float getBlood(zombie.characterTextures.BloodBodyPartType p0) { return 0; }
+    public float getDenimPatch(zombie.characterTextures.BloodBodyPartType p0) { return 0; }
+    public float getDirt(zombie.characterTextures.BloodBodyPartType p0) { return 0; }
+    public float getHole(zombie.characterTextures.BloodBodyPartType p0) { return 0; }
+    public float getLeatherPatch(zombie.characterTextures.BloodBodyPartType p0) { return 0; }
 }

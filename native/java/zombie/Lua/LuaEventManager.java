@@ -50,4 +50,8 @@ public final class LuaEventManager {
         System.arraycopy(values, 0, arguments, 1, values.length);
         caller.protectedCall(thread, trigger, arguments);
     }
+
+    public static void RunQueuedEvents() {  }
+
+    public static void triggerEvent(java.lang.String p0, java.lang.Object p1, java.lang.Object p2, java.lang.Object p3, java.lang.Object p4, java.lang.Object p5, java.lang.Object p6) {  }
 }

@@ -32,4 +32,10 @@ public final class CharacterInputComponent {
     private boolean isRackFirearmButtonDownInternal() { return (buttons & 32) != 0; }
     public boolean isReloadWeaponButtonPressed() { return isReloadWeaponButtonDownInternal() && (previous & 16) == 0; }
     public boolean isRackFirearmButtonPressed() { return isRackFirearmButtonDownInternal() && (previous & 32) == 0; }
+
+    public boolean isJoypadAimingAxisApplied() { return false; }
+
+    public zombie.characters.CharacterInputMode getInputMode() { return null; }
+    public boolean isJoypadIgnoreAim() { return false; }
+    public boolean isJoypadIgnoreAimUntilCentered() { return false; }
 }

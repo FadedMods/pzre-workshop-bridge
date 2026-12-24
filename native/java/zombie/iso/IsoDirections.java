@@ -32,4 +32,7 @@ public enum IsoDirections {
     public Vector2 ToVector() {
         return new Vector2(x, y);
     }
+
+    public int dx() { return 0; }
+    public int dy() { return 0; }
 }

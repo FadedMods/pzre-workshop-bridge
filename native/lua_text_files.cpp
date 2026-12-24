@@ -9,11 +9,13 @@
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <fcntl.h>
 #include <fstream>
 #include <io.h>
 #include <map>
 #include <new>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -53,6 +55,19 @@ constexpr GameFileEntry gameFiles[] = {
 
 struct TextFile {
     std::FILE* stream = nullptr;
+    static constexpr size_t block = 8192;
+    size_t pos = 0, end = 0;
+    bool skipLF = false;
+    // Readers own one trailing block, charged to the Lua allocator.
+    char* data() { return reinterpret_cast<char*>(this + 1); }
+    bool available() {
+        if (!stream) return false;
+        if (pos == end) {
+            pos = 0;
+            end = std::fread(data(), 1, block, stream);
+        }
+        return end != 0;
+    }
     fs::path destination;
     fs::path temporary;
     bool failed = false;
@@ -82,7 +97,10 @@ bool cacheDirectory(const fs::path& path, bool create)
     return (attrs & FILE_ATTRIBUTE_DIRECTORY) && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT);
 }
 
-fs::path cachePath(const fs::path& root, std::string_view name, bool create, bool directories = false)
+using AbsentFolders = std::set<fs::path>;
+
+fs::path cachePath(const fs::path& root, std::string_view name, bool create, bool directories = false,
+    AbsentFolders* absent = nullptr)
 {
     if (name.empty() || name.find_first_of("<>:\"|?*") != std::string_view::npos)
         return {};
@@ -98,16 +116,31 @@ fs::path cachePath(const fs::path& root, std::string_view name, bool create, boo
         if (last == L'.' || last == L' ')
             return {};
     }
-    if (!cacheDirectory(root, create))
+    // Compatibility checks often probe the same missing mod directories
+    // for every script and overload. Only bundled, read-only layers use
+    // this cache. Recheck all path components on successful reads.
+    const auto parentKey = absent ? root / relative.parent_path() : fs::path{};
+    if (absent && absent->count(parentKey)) return {};
+    const auto available = [&](const fs::path& dir) {
+        if (!absent) return cacheDirectory(dir, create);
+        const DWORD attrs = GetFileAttributesW(dir.c_str());
+        if (attrs != INVALID_FILE_ATTRIBUTES)
+            return (attrs & FILE_ATTRIBUTE_DIRECTORY) && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT);
+        if (missingPath() && absent->size() < 64 && parentKey.native().size() <= 512)
+            absent->insert(parentKey);
+        return false;
+    };
+    if (!available(root))
         return {};
     auto parent = root;
     for (const auto& part : relative.parent_path()) {
         parent /= part;
-        if (!cacheDirectory(parent, create))
+        if (!available(parent))
             return {};
     }
     const auto path = parent / relative.filename();
     const DWORD attrs = GetFileAttributesW(path.c_str());
+    if (absent && attrs == INVALID_FILE_ATTRIBUTES) return {};
     if (attrs != INVALID_FILE_ATTRIBUTES && ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) ||
         (!directories && (attrs & FILE_ATTRIBUTE_DIRECTORY))))
         return {};
@@ -181,29 +214,42 @@ int closeFile(lua_State* l)
     return 0;
 }
 
-bool pushTextLine(lua_State* l, std::FILE* stream)
+static bool pushTextLine(lua_State* l, TextFile& file)
 {
-    int c = stream ? std::getc(stream) : EOF;
-    if (c == EOF)
-        return false;
+    if (file.skipLF && file.available() && file.data()[file.pos] == '\n')
+        ++file.pos;
+    file.skipLF = false;
+    if (!file.available()) return false;
+    // Push short lines directly. Only assemble lines spanning multiple reads.
     luaL_Buffer line;
-    luaL_buffinit(l, &line);
-    while (c != EOF && c != '\r' && c != '\n') {
-        luaL_addchar(&line, static_cast<char>(c));
-        c = std::getc(stream);
-    }
-    if (c == '\r') {
-        const int next = std::getc(stream);
-        if (next != '\n' && next != EOF)
-            std::ungetc(next, stream);
-    }
+    bool partial = false;
+    do {
+        const char* start = file.data() + file.pos;
+        const size_t size = file.end - file.pos;
+        const auto* lf = static_cast<const char*>(std::memchr(start, '\n', size));
+        const auto* cr = static_cast<const char*>(std::memchr(start, '\r', lf ? lf - start : size));
+        if (const auto* stop = cr ? cr : lf) {
+            file.pos += stop - start + 1;
+            file.skipLF = cr != nullptr;
+            if (!partial) {
+                lua_pushlstring(l, start, stop - start);
+                return true;
+            }
+            luaL_addlstring(&line, start, stop - start);
+            break;
+        }
+        if (!partial) luaL_buffinit(l, &line);
+        partial = true;
+        luaL_addlstring(&line, start, size);
+        file.pos = file.end;
+    } while (file.available());
     luaL_pushresult(&line);
     return true;
 }
 
 int readLine(lua_State* l)
 {
-    if (!pushTextLine(l, checkedFile(l, readerType).stream))
+    if (!pushTextLine(l, checkedFile(l, readerType)))
         lua_pushnil(l);
     return 1;
 }
@@ -232,7 +278,7 @@ template <bool Writing>
 int openTextFileAt(lua_State* l, fs::path path, bool emptyReader = false, bool append = false)
 {
     if (!path.empty()) {
-        auto& file = *new (lua_newuserdatauv(l, sizeof(TextFile), 0)) TextFile;
+        auto& file = *new (lua_newuserdatauv(l, sizeof(TextFile) + (Writing ? 0 : TextFile::block), 0)) TextFile;
         luaL_setmetatable(l, Writing ? writerType : readerType);
         if (!Writing) {
             file.stream = openDiskStream(path, GENERIC_READ, OPEN_EXISTING);
@@ -305,7 +351,7 @@ int gameFileLines(lua_State* l)
     pushArrayList(l);
     if (reader) {
         const int list = lua_gettop(l);
-        while (pushTextLine(l, reader->stream)) {
+        while (pushTextLine(l, *reader)) {
             appendArrayList(l, list, -1);
             lua_pop(l, 1);
         }
@@ -563,6 +609,11 @@ void exposeFileType(lua_State* l, const char* name, const luaL_Reg* methods)
 
 void exposeLuaTextFiles(lua_State* l, const std::filesystem::path& cacheRoot, const std::filesystem::path& userLuaRoot)
 {
+    lua_pushcfunction(l, [](lua_State* state) {
+        lua_pushliteral(state, "\\");
+        return 1;
+    });
+    lua_setglobal(l, "getFileSeparator");
     gameFileFallback = userLuaRoot;
     const luaL_Reg reader[] = {{"readLine", readLine}, {"close", closeFile<false>}, {nullptr, nullptr}};
     const luaL_Reg writer[] = {{"write", writeText<false>}, {"writeln", writeText<true>},
@@ -646,12 +697,13 @@ int modInfoByID(lua_State* l)
 struct ModFiles {
     fs::path root;
     fs::path version;
+    AbsentFolders missing;
 };
 using ModFileIndex = std::map<std::string, ModFiles, std::less<>>;
 
 int getModFileReader(lua_State* l)
 {
-    const auto& files = *static_cast<const ModFileIndex*>(lua_touserdata(l, lua_upvalueindex(1)));
+    auto& files = *static_cast<ModFileIndex*>(lua_touserdata(l, lua_upvalueindex(1)));
     size_t idSize = 0, pathSize = 0;
     const auto* id = lua_tolstring(l, 1, &idSize);
     const auto* path = lua_tolstring(l, 2, &pathSize);
@@ -678,7 +730,7 @@ int getModFileReader(lua_State* l)
     // Both Build 42.23 overloads are read-only, including the legacy three-argument form.
     if (mod != files.end()) {
         try {
-            const auto& entry = mod->second;
+            auto& entry = mod->second;
             const std::string_view name(path, pathSize);
             const auto relative = fs::u8path(name);
             for (const auto& part : relative)
@@ -690,7 +742,7 @@ int getModFileReader(lua_State* l)
                 for (const auto& layer : {entry.version, entry.root / L"common"}) {
                     if (layer.empty())
                         continue;
-                    auto file = cachePath(layer, name, false);
+                    auto file = cachePath(layer, name, false, false, &entry.missing);
                     if (file.empty())
                         continue;
                     openTextFileAt<false>(l, std::move(file));
@@ -730,7 +782,7 @@ void exposeModInfo(lua_State* l, const Config& config)
             }
         }
         if (std::find(config.activeMods.begin(), config.activeMods.end(), id) != config.activeMods.end())
-            files.emplace(id, ModFiles{root, versionDir});
+            files.emplace(id, ModFiles{root, versionDir, {}});
         std::error_code error;
         const auto info = !versionDir.empty() && fs::is_regular_file(versionDir / L"mod.info", error)
             ? versionDir / L"mod.info" : fs::is_regular_file(root / L"common" / L"mod.info", error)

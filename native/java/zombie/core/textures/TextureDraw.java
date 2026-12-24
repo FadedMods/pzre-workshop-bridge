@@ -9,4 +9,11 @@ public final class TextureDraw {
 
         public void postRender() {}
     }
+
+    public enum Type {
+        glDraw, glBuffer, glStencilFunc, glAlphaFunc, glStencilOp, glEnable, glDisable, glColorMask, glStencilMask, glClear, glBindFramebuffer, glBlendFunc, glDoStartFrame, glDoStartFrameText, glDoEndFrame, glTexParameteri, StartShader, glLoadIdentity, glGenerateMipMaps, glBind, glViewport, DrawModel, DrawSkyBox, DrawWater, DrawPuddles, DrawParticles, ShaderUpdate, BindActiveTexture, glBlendEquation, glDoStartFrameFx, glDoEndFrameFx, glIgnoreStyles, glClearColor, glBlendFuncSeparate, glDepthMask, doCoreIntParam, drawTerrain, pushIsoView, popIsoView, FBORenderChunkEnd, FBORenderChunkStart, glDoStartFrameNoZoom, glDoStartFrameFlipY, releaseFBORenderChunkLock, glDepthFunc, glClearDepth, NewFrame, DrawQueued, RenderQueued, DrawImGui, BeginProfile, EndProfile;
+    }
+
+    public zombie.core.textures.TextureDraw.GenericDrawer drawer;
+    public zombie.core.textures.TextureDraw.Type type;
 }

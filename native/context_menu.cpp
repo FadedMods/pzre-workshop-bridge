@@ -9,16 +9,90 @@
 #include <wincodec.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <jni.h>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 
 namespace pzre {
 bool offerModClick(int screenX, int screenY, int phase);
 namespace {
+std::mutex viewpointOverlayMutex;
+std::vector<uint8_t> viewpointOverlayRgba;
+int viewpointOverlayWidth = 0;
+int viewpointOverlayHeight = 0;
+uint64_t viewpointOverlayGeneration = 0;
+bool viewpointOverlayOpaque3d = false;
+std::atomic<bool> viewpointVulkanActive{false};
+
+void JNICALL submitViewpointFrame(JNIEnv* env, jclass, jobject buffer, jint w, jint h, jboolean opaque3d) noexcept
+{
+    if (!buffer || w <= 0 || h <= 0)
+        return;
+    const auto* data = static_cast<const uint8_t*>(env->GetDirectBufferAddress(buffer));
+    const jlong capacity = env->GetDirectBufferCapacity(buffer);
+    const size_t expected = static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+    if (!data || capacity < static_cast<jlong>(expected))
+        return;
+    try {
+        const std::lock_guard<std::mutex> lock(viewpointOverlayMutex);
+        viewpointOverlayRgba.assign(data, data + expected);
+        viewpointOverlayWidth = w;
+        viewpointOverlayHeight = h;
+        viewpointOverlayOpaque3d = opaque3d != JNI_FALSE;
+        ++viewpointOverlayGeneration;
+    } catch (...) {}
+}
+
+void JNICALL clearViewpointFrame(JNIEnv*, jclass) noexcept
+{
+    const std::lock_guard<std::mutex> lock(viewpointOverlayMutex);
+    if (!viewpointOverlayRgba.empty()) {
+        viewpointOverlayRgba.clear();
+        viewpointOverlayWidth = 0;
+        viewpointOverlayHeight = 0;
+        viewpointOverlayOpaque3d = false;
+        ++viewpointOverlayGeneration;
+    }
+    viewpointVulkanActive.store(false, std::memory_order_release);
+}
+
+void blitViewpointOverlay(unsigned char* dstBits, int dstW, int dstH, int dstPitch,
+    const uint8_t* srcRgba, int srcW, int srcH) noexcept
+{
+    if (!srcRgba || srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0)
+        return;
+    for (int dy = 0; dy < dstH; ++dy) {
+        // OpenGL glReadPixels is bottom-up; DIB section is top-down.
+        const int sy = srcH - 1 - (dy * srcH) / dstH;
+        const uint8_t* srcRow = srcRgba + static_cast<size_t>(sy) * static_cast<size_t>(srcW) * 4u;
+        unsigned char* dstRow = dstBits + static_cast<size_t>(dy) * static_cast<size_t>(dstPitch);
+        for (int dx = 0; dx < dstW; ++dx) {
+            const int sx = (dx * srcW) / dstW;
+            const uint8_t* sp = srcRow + static_cast<size_t>(sx) * 4u;
+            const unsigned int a = sp[3];
+            if (a == 0)
+                continue;
+            unsigned char* dp = dstRow + static_cast<size_t>(dx) * 4u;
+            if (a == 255) {
+                dp[0] = sp[2];
+                dp[1] = sp[1];
+                dp[2] = sp[0];
+                dp[3] = 255;
+            } else {
+                dp[0] = static_cast<unsigned char>((sp[2] * a + 127) / 255);
+                dp[1] = static_cast<unsigned char>((sp[1] * a + 127) / 255);
+                dp[2] = static_cast<unsigned char>((sp[0] * a + 127) / 255);
+                dp[3] = static_cast<unsigned char>(a);
+            }
+        }
+    }
+}
 constexpr int rowHeight = 26;
 constexpr int rowPad = 16;
 constexpr COLORREF ink = RGB(20, 18, 16);
@@ -1662,14 +1736,34 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
     HWND& window = modDrawWindow;
     static HFONT font = nullptr;
     static ModSurface surface;
+    static uint64_t lastViewpointGeneration = 0;
     const bool interactive = nativeUiHooksAvailable();
+
+    std::vector<uint8_t> vpCopy;
+    int vpW = 0, vpH = 0;
+    uint64_t vpGen = 0;
+    {
+        const bool vulkanPresenting = viewpointVulkanActive.load(std::memory_order_acquire);
+        const std::lock_guard<std::mutex> lock(viewpointOverlayMutex);
+        vpGen = viewpointOverlayGeneration;
+        if (!viewpointOverlayRgba.empty() && viewpointOverlayWidth > 0 && viewpointOverlayHeight > 0 &&
+            !(vulkanPresenting && viewpointOverlayOpaque3d)) {
+            vpW = viewpointOverlayWidth;
+            vpH = viewpointOverlayHeight;
+            if (vpGen != lastViewpointGeneration || !surface.shown)
+                vpCopy = viewpointOverlayRgba;
+        }
+    }
+    const bool hasViewpoint = vpW > 0 && vpH > 0;
+    const bool hasContent = !commands.empty() || hasViewpoint;
+
     WindowSearch search;
-    if (!commands.empty()) {
+    if (hasContent) {
         search.hwnd = window ? GetWindow(window, GW_OWNER) : nullptr;
         if (!search.hwnd || !IsWindow(search.hwnd))
             EnumWindows(findGameWindow, reinterpret_cast<LPARAM>(&search));
     }
-    if (commands.empty() || (interactive && (!search.hwnd || IsIconic(search.hwnd)))) {
+    if (!hasContent || (interactive && (!search.hwnd || IsIconic(search.hwnd)))) {
         modHits.clear();
         modClicks.clear();
         if (const HWND input = modInputOwner ? modInputOwner : window)
@@ -1728,7 +1822,7 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
             pointerMask.push_back(hit);
     }
     if (surface.shown && surface.width == pixelWidth && surface.height == pixelHeight &&
-        surface.commands == commands && surface.inputMask == pointerMask) {
+        surface.commands == commands && surface.inputMask == pointerMask && vpGen == lastViewpointGeneration) {
         if (surface.origin.x != origin.x || surface.origin.y != origin.y) {
             if (UpdateLayeredWindow(window, nullptr, &origin, nullptr, nullptr, nullptr, 0, nullptr, 0))
                 surface.origin = origin;
@@ -1754,6 +1848,19 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
     const int pitch = pixelWidth * 4;
     std::memset(bits, 0, static_cast<size_t>(pitch) * static_cast<size_t>(pixelHeight));
     bool visible = !interactive;
+    if (hasViewpoint) {
+        if (vpCopy.empty()) {
+            const std::lock_guard<std::mutex> lock(viewpointOverlayMutex);
+            vpCopy = viewpointOverlayRgba;
+            vpW = viewpointOverlayWidth;
+            vpH = viewpointOverlayHeight;
+        }
+        if (!vpCopy.empty()) {
+            blitViewpointOverlay(bits, pixelWidth, pixelHeight, pitch, vpCopy.data(), vpW, vpH);
+            visible = true;
+        }
+    }
+    lastViewpointGeneration = vpGen;
     bool paintedReplacement = false;
     for (const ModDraw& command : commands) {
         bool painted = false;
@@ -1825,5 +1932,48 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
         cancelModPointer(modInputOwner ? modInputOwner : window);
     }
     return shown;
+}
+
+bool copyViewpointFrame(std::vector<uint8_t>& outRgba, int& outWidth, int& outHeight, uint64_t& outGen,
+    bool& outOpaque3d) noexcept
+{
+    try {
+        const std::lock_guard<std::mutex> lock(viewpointOverlayMutex);
+        if (viewpointOverlayRgba.empty() || viewpointOverlayWidth <= 0 || viewpointOverlayHeight <= 0)
+            return false;
+        outRgba = viewpointOverlayRgba;
+        outWidth = viewpointOverlayWidth;
+        outHeight = viewpointOverlayHeight;
+        outGen = viewpointOverlayGeneration;
+        outOpaque3d = viewpointOverlayOpaque3d;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+void setViewpointVulkanPresented(bool active) noexcept
+{
+    viewpointVulkanActive.store(active, std::memory_order_release);
+}
+
+bool bindViewpointOverlay(JNIEnv* env)
+{
+    const jclass cls = env->FindClass("pzre/bridge/ViewpointRenderBridge");
+    if (!cls)
+        return false;
+    const JNINativeMethod methods[] = {
+        {const_cast<char*>("submitFrame"), const_cast<char*>("(Ljava/nio/ByteBuffer;IIZ)V"),
+            reinterpret_cast<void*>(submitViewpointFrame)},
+        {const_cast<char*>("clearFrame"), const_cast<char*>("()V"),
+            reinterpret_cast<void*>(clearViewpointFrame)}
+    };
+    const bool ok = env->RegisterNatives(cls, methods, 2) == JNI_OK;
+    if (ok) {
+        if (const jmethodID mark = env->GetStaticMethodID(cls, "markBound", "()V"))
+            env->CallStaticVoidMethod(cls, mark);
+    }
+    env->DeleteLocalRef(cls);
+    return ok;
 }
 }

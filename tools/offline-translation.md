@@ -14,7 +14,7 @@ python -B tools/stage_offline.py dist/language-preview
 .\dist\language-preview\offline\python.exe -I -B tests/offline_translation.py
 ```
 
-The normal build also accepts -WithOfflineTranslation to stage the companion after compilation. See THIRD_PARTY_NOTICES.md for model and library attribution.
+The normal build also accepts -WithOfflineTranslation to stage the companion after compilation. Verify package licenses and model redistribution terms before distributing. This is a local preview.
 
 ## Coverage
 

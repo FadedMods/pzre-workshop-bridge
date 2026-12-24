@@ -365,4 +365,102 @@ public final class IsoGridSquare {
     public void startWaterSplash(boolean bigSplash) {
         NativeFishing.startWaterSplash(world, x, y, z, bigSplash);
     }
+
+    public static class ResultLight {
+        public ResultLight() { }
+
+        public int x;
+        public int y;
+        public int z;
+        public float b;
+        public int flags;
+        public float g;
+        public int id;
+        public float r;
+        public int radius;
+    }
+
+    public interface GetSquare {
+        IsoGridSquare getGridSquare(int x, int y, int z);
+    }
+
+    public boolean isBlockedTo(zombie.iso.IsoGridSquare p0) { return false; }
+    public boolean isBlockedTo(zombie.iso.IsoGridSquare p0, zombie.iso.IsoGridSquare.GetSquare p1) { return false; }
+
+    public interface ILighting {
+        boolean bCanSee();
+        boolean bCouldSee();
+        boolean bSeen();
+        float darkMulti();
+        ResultLight getResultLight(int index);
+        zombie.core.textures.ColorInfo lightInfo();
+        int lightverts(int index);
+        int resultLightCount();
+        float targetDarkMulti();
+    }
+
+    private static final zombie.core.textures.ColorInfo DEFAULT_LIGHT_INFO = new zombie.core.textures.ColorInfo(1f, 1f, 1f, 1f);
+    private static final ILighting DEFAULT_LIGHTING = new ILighting() {
+        @Override public boolean bCanSee() { return true; }
+        @Override public boolean bCouldSee() { return true; }
+        @Override public boolean bSeen() { return true; }
+        @Override public float darkMulti() { return 1f; }
+        @Override public ResultLight getResultLight(int index) { return null; }
+        @Override public zombie.core.textures.ColorInfo lightInfo() { return DEFAULT_LIGHT_INFO; }
+        @Override public int lightverts(int index) { return 0xFFFFFFFF; }
+        @Override public int resultLightCount() { return 0; }
+        @Override public float targetDarkMulti() { return 1f; }
+    };
+
+    private zombie.core.properties.PropertyContainer cachedProperties;
+    private zombie.erosion.ErosionData.Square erosionData;
+
+    public zombie.iso.IsoChunk chunk;
+    public boolean haveRoof;
+    public int lightLevel;
+    public zombie.iso.IsoGridSquare.ILighting[] lighting = new ILighting[] {
+        DEFAULT_LIGHTING, DEFAULT_LIGHTING, DEFAULT_LIGHTING, DEFAULT_LIGHTING
+    };
+
+    public zombie.core.properties.PropertyContainer getProperties() {
+        if (cachedProperties == null) {
+            cachedProperties = zombie.core.properties.PropertyContainer.forTerrain(false, isSolidFloor());
+        }
+        return cachedProperties;
+    }
+    public boolean has(zombie.iso.SpriteDetails.IsoObjectType p0) { return false; }
+    public zombie.erosion.ErosionData.Square getErosionData() {
+        if (erosionData == null) erosionData = new zombie.erosion.ErosionData.Square();
+        return erosionData;
+    }
+    public boolean HasTree() { return false; }
+    public void cacheLightInfo() {  }
+    public java.util.ArrayList getAnimals(java.util.ArrayList p0) { return p0 != null ? p0 : new java.util.ArrayList(); }
+    public zombie.iso.BuildingDef getBuildingDef() { return null; }
+    public zombie.iso.objects.IsoDeadBody getDeadBody() { return null; }
+    public java.util.List getDeadBodys() { return java.util.Collections.emptyList(); }
+    public zombie.iso.IsoObject getDoor(zombie.iso.objects.GridSquareEdgeFacingDirection p0) { return null; }
+    public zombie.core.textures.ColorInfo getLightInfo(int p0) { return DEFAULT_LIGHT_INFO; }
+    public boolean getOpenAir() { return !haveRoof; }
+    public long getRoomID() { return 0; }
+    public java.util.List getSpecialObjects() { return java.util.Collections.emptyList(); }
+    public java.util.ArrayList getStaticMovingObjects() { return new java.util.ArrayList(); }
+    public zombie.iso.objects.IsoTree getTree() { return null; }
+    public zombie.vehicles.BaseVehicle getVehicleContainer() { return null; }
+    public zombie.iso.IsoWaterGeometry getWater() { return null; }
+    public zombie.iso.objects.IsoWindow getWindow(zombie.iso.objects.GridSquareEdgeFacingDirection p0) { return null; }
+    public zombie.iso.objects.IsoWindowFrame getWindowFrame(zombie.iso.objects.GridSquareEdgeFacingDirection p0) { return null; }
+    public boolean hasRainBlockingTile() { return false; }
+    public boolean haveElectricity() { return false; }
+    public void invalidateRenderChunkLevel(long p0) {  }
+    public boolean isDoorBlockedTo(zombie.iso.IsoGridSquare p0) { return false; }
+    public boolean isDoorTo(zombie.iso.IsoGridSquare p0) { return false; }
+    public boolean isInARoom() { return false; }
+    public boolean isOverlayDone() { return false; }
+    public boolean isSeen(int p0) { return true; }
+    public boolean isSeenByAnyLocalPlayer() { return true; }
+    public boolean isWallTo(zombie.iso.IsoGridSquare p0) { return false; }
+    public boolean isWindowBlockedTo(zombie.iso.IsoGridSquare p0) { return false; }
+    public boolean isWindowTo(zombie.iso.IsoGridSquare p0) { return false; }
+    public zombie.iso.LosUtil.TestResults testVisionAdjacent(int p0, int p1, int p2, boolean p3, boolean p4) { return zombie.iso.LosUtil.TestResults.Clear; }
 }

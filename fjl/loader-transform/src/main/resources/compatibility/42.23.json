@@ -1,0 +1,16 @@
+{
+  "pzBuildMatcher": "42.23.*",
+  "notes": "Build 42.23 compatibility hooks for Faded's Java Loader. Hooks are validated before application.",
+  "hooks": [
+    {
+      "id": "fjl.lua_bridge_bind",
+      "className": "zombie.Lua.LuaManager",
+      "methodName": "RunLuaInternal",
+      "methodDescriptor": "(Ljava/lang/String;Z)Ljava/lang/Object;",
+      "fingerprint": "invoke:se/krka/kahlua/integration/LuaCaller#protectedCall#(Lse/krka/kahlua/vm/KahluaThread;Ljava/lang/Object;[Ljava/lang/Object;)Lse/krka/kahlua/integration/LuaReturn;",
+      "required": true,
+      "insertMode": "RETURN_LUA_BRIDGE_CALLBACK",
+      "note": "Verified against stock Build 42.23.0-RC1 revision 1abdfefce2. The static method and single Kahlua protectedCall match the prior profiles."
+    }
+  ]
+}

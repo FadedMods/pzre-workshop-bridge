@@ -19,4 +19,9 @@ public final class FBORenderLevels {
     public boolean isOnScreen(int level) {
         return level == 0 && chunk.isVisibleToPlayer(player);
     }
+
+    public void invalidateLevel(int p0, long p1) {  }
+    public void invalidateAll(long p0) {  }
+
+    public int getPlayerIndex() { return 0; }
 }

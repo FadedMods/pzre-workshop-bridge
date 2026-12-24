@@ -37,4 +37,9 @@ public class BaseAction {
     public void setOverrideHandModelsString(String primary, String secondary) {
         setOverrideHandModelsString(primary, secondary, true);
     }
+
+    public float currentTime;
+    public int maxTime;
+    public float getJobDelta() { return 0; }
+    public boolean isPathfinding() { return false; }
 }

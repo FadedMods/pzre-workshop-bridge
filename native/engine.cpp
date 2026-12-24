@@ -15,8 +15,11 @@
 #include "lua_sandbox.hpp"
 #include "ragdoll_bridge.hpp"
 #include "runtime_performance.hpp"
+#include "mod_profiler.hpp"
 #include "runtime_memory_query.hpp"
 #include "ui_sound.hpp"
+#include "context_menu.hpp"
+#include "viewpoint_vulkan.hpp"
 #include "world_feed.hpp"
 #include "world_lifecycle.hpp"
 #include "zombie_updates.hpp"
@@ -172,7 +175,7 @@ struct ScopedRange {
     bool canWrite = false;
 };
 thread_local int readableScopes = 0;
-thread_local std::array<ScopedRange, 16> scopedRanges{};
+thread_local std::array<ScopedRange, 128> scopedRanges{};
 thread_local size_t nextScopedRange = 0;
 }
 
@@ -215,7 +218,9 @@ bool readable(const void* memory, size_t size, bool writable) noexcept
     // Within one bridge call the game thread is parked in the bridge, so a region it just confirmed is reused
     // instead of paying VirtualQuery (tens of microseconds on the fork's heap) for every field read.
     if (readableScopes > 0) {
-        for (const auto& range : scopedRanges) {
+        // Newest first: a getter usually re-reads the region it just used.
+        for (size_t step = 0; step < scopedRanges.size(); ++step) {
+            const auto& range = scopedRanges[(nextScopedRange + scopedRanges.size() - 1 - step) % scopedRanges.size()];
             if (range.length && address >= range.begin && address - range.begin < range.length &&
                 size <= range.length - (address - range.begin))
                 return !writable || range.canWrite;
@@ -224,7 +229,15 @@ bool readable(const void* memory, size_t size, bool writable) noexcept
 
     MEMORY_BASIC_INFORMATION info{};
     MemoryQueryTimingScope memoryQuery;
+    LARGE_INTEGER start{};
+    if (modApiCounts) QueryPerformanceCounter(&start);
     const bool queried = VirtualQuery(memory, &info, sizeof info) != 0;
+    if (modApiCounts) {
+        LARGE_INTEGER end{};
+        QueryPerformanceCounter(&end);
+        ++modApiCounts->queries;
+        modApiCounts->queryTicks += end.QuadPart - start.QuadPart;
+    }
     memoryQuery.complete(info, queried);
     if (!queried || info.State != MEM_COMMIT ||
         (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0)
@@ -255,6 +268,7 @@ std::string loadField(const char* text)
 }
 
 thread_local unsigned loadBatchDepth = 0;
+thread_local bool batchHasRows = false;
 void writeLoad(const char* kind, const char* name, bool ok, const char* detail, bool start, bool finish = false)
 {
     static std::mutex gate;
@@ -281,6 +295,8 @@ void writeLoad(const char* kind, const char* name, bool ok, const char* detail, 
     }
     if (kind)
         pending += loadField(kind) + '\t' + loadField(name) + '\t' + (ok ? "ok" : "fail") + '\t' + loadField(detail) + "\r\n";
+    if (loadBatchDepth && kind)
+        batchHasRows = true;
     if (pending.empty() || (loadBatchDepth && ok && !start && !finish && pending.size() < 65536))
         return;
 
@@ -311,7 +327,8 @@ void writeLoad(const char* kind, const char* name, bool ok, const char* detail, 
 LuaLoadBatch::LuaLoadBatch() noexcept { ++loadBatchDepth; }
 LuaLoadBatch::~LuaLoadBatch() noexcept
 {
-    if (--loadBatchDepth == 0) {
+    if (--loadBatchDepth == 0 && batchHasRows) {
+        batchHasRows = false;
         try { writeLoad(nullptr, nullptr, true, nullptr, false, true); }
         catch (...) {}
     }
@@ -560,6 +577,8 @@ Config readConfig(const fs::path& path)
             config.translations = fs::u8path(value);
         else if (kind == "user-lua")
             config.userLuaRoot = fs::u8path(value);
+        else if (kind == "zb-api")
+            config.zombieBuddyApi = fs::u8path(value);
         else if (kind == "java")
             config.jars.push_back(fs::u8path(value));
         else if (kind == "active")
@@ -583,6 +602,22 @@ Config readConfig(const fs::path& path)
         }
         else if (kind == "media-root")
             config.mediaRoots.push_back(fs::u8path(value));
+        else if (kind == "bump-hit") {
+            const auto tab = value.find('\t');
+            int percent = 0;
+            if (tab == std::string::npos || tab == 0 || tab > 3 || value.size() <= tab + 1 ||
+                value.size() > 516 || config.bumpEvents.size() >= 4096 ||
+                std::from_chars(value.data(), value.data() + tab, percent).ptr != value.data() + tab ||
+                percent < 1 || percent > 100)
+                throw std::runtime_error("Malformed bump event");
+            config.bumpEvents.emplace(value.substr(tab + 1), percent);
+        }
+        else if (kind == "outfit-template") {
+            if (value.size() <= 2 || value.size() > 514 || value[1] != '\t' || value[0] < '1' || value[0] > '3' ||
+                config.outfitTemplates.size() >= 8192)
+                throw std::runtime_error("Malformed outfit template");
+            config.outfitTemplates.emplace(value.substr(2), value[0] - '0');
+        }
         else if (kind == "mod")
             selected.push_back(value);
         else if (kind == "item-module") {
@@ -773,6 +808,8 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
         throw;
     }
     const auto& config = *configured;
+    ModStartup startupProfile(config);
+    const LuaLoadBatch startupRows;
     if (config.profilePath.filename() != L"profile.tsv")
         report.snapshot = config.profilePath;
     for (const auto& id : config.activeMods)
@@ -797,6 +834,7 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
     if (config.lua.empty() && config.jars.empty() && !config.legacyJava &&
         (!townWorldLayout() || config.stockLuaRoot.empty()) && (!sandbox || sandbox->defaults.empty()))
         return {};
+    startupProfile.stage("Item, recipe and loot catalogs");
     const auto items = std::make_shared<ItemEdits>(image, config.itemModules, context);
     if (ef4Layout() || fiveAcLayout() || eightELayout()) {
         const auto craftAsset = [&root](std::string_view name) {
@@ -837,6 +875,7 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
             log("Stock loot API unavailable", error.what());
         }
     }
+    startupProfile.stage("Lua and Java startup");
     bool luaStarted = false;
     const auto startLua = [&] {
         if (luaStarted)
@@ -866,6 +905,7 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
         noteLoad("runtime", "Java host", false, error.what());
     }
     startLua();
+    startupProfile.stage("Craft, wardrobe and loot overlays");
     if (ef4Layout() || fiveAcLayout() || eightELayout())
         publishCraftOverlays();
     addLuaWardrobeRules(overlays.wardrobe);
@@ -1274,7 +1314,11 @@ const std::unordered_map<std::wstring, std::wstring>& modMediaFiles()
     static const auto files = [] {
         std::unordered_map<std::wstring, std::wstring> index;
         std::error_code error;
-        for (const auto& root : runtimeConfig().mediaRoots) {
+        std::vector<fs::path> roots = runtimeConfig().mediaRoots;
+        const auto bridgeMedia = runtimeConfig().profilePath.parent_path() / L"media";
+        if (fs::is_directory(bridgeMedia, error))
+            roots.push_back(bridgeMedia);
+        for (const auto& root : roots) {
             if (!fs::is_directory(root, error))
                 continue;
             for (const auto& entry : fs::recursive_directory_iterator(root,
@@ -2415,6 +2459,7 @@ void townFrame(const unsigned char* image, void* context, bool graphical, float 
                 pzre::retireWorldFeed();
             }
             pzre::runFjlWorldFrame(false, false);
+            pzre::runZbGameLoopFrame(false, false);
             pzre::runLuaWorldFrame(std::nullopt, false, nullptr, nullptr, renderModUi, seconds, nullptr, uiScene);
             if (mode == TownGameMode::MainMenu)
                 pzre::runLuaMainMenuFrame(renderModUi && uiScene == pzre::UiScene::MainMenu, seconds);
@@ -2434,6 +2479,10 @@ void townFrame(const unsigned char* image, void* context, bool graphical, float 
         }
         if (!javaWorld || !playing || !player)
             pzre::runFjlWorldFrame(player.has_value(), playing);
+        {
+            const pzre::ReadableScope zbMemory;
+            pzre::runZbGameLoopFrame(player.has_value(), playing);
+        }
         pzre::runLuaWorldFrame(player, playing, image, context, renderModUi && (playing || pzre::nativeUiHooksAvailable()),
             seconds, &zombieUpdates, uiScene);
     }
@@ -2464,6 +2513,7 @@ void saveAndLeaveTown(const void* reason, void* context, bool graphical) noexcep
             pzre::retireWorldFeed();
         }
         pzre::runFjlWorldFrame(false, false);
+        pzre::runZbGameLoopFrame(false, false);
         pzre::runLuaWorldFrame(std::nullopt, false, nullptr, nullptr, graphical && pzre::nativeWorldLifecycle());
         if (pzre::nativeZombieAppearanceAvailable())
             pzre::retireDeb8ZombieVisuals();
@@ -2493,8 +2543,21 @@ extern "C" __declspec(dllexport) void PzreDrawNativeUi(void* command, void* draw
 {
     const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
     const auto scene = uiSceneForMode(static_cast<TownGameMode>(image[playLayout().mode]));
+    {
+        // Front-end sub-screens (new game, spawn, options, ...) run no bridge
+        // frame, so clear the root-menu brand from this per-screen draw hook.
+        const auto mode = static_cast<TownGameMode>(image[playLayout().mode]);
+        if (mode != TownGameMode::Playing && mode != TownGameMode::PauseMenu &&
+            mode != TownGameMode::MainMenu && mode != TownGameMode::Dead)
+            pzre::clearLuaBrandMenu();
+    }
     const auto original = reinterpret_cast<NativeUiDraw>(image + nativeUiLayout().draw);
     bool suppress = suppressNativeUi(scene);
+    if (!suppress && (scene == UiScene::World || scene == UiScene::Pause)) {
+        pzre::compositeViewpointIntoVulkanWorld(image, command, target);
+    } else if (scene != UiScene::World && scene != UiScene::Pause) {
+        pzre::setViewpointVulkanPresented(false);
+    }
     if (!suppress) {
         original(command, draw, viewport, scale, target, setup, context);
         drawModUi(original, command, draw, viewport, scale, target, setup, context, false);
@@ -2595,6 +2658,7 @@ extern "C" __declspec(dllexport) void PzreDe755SaveAndLeave(const void* reason, 
     // Both callers are process exit paths. Tear down Lua on the game thread
     // after the final save instead of relying on DLL detach.
     try {
+        pzre::sampleGameplayFrame(false);
         pzre::closeLua();
     }
     catch (const std::exception& error) {

@@ -24,4 +24,7 @@ public class IsoDeadBody extends IsoObject {
     public IsoGameCharacter getKilledCharacter() { return killed; }
 
     public void setFakeDead(boolean fake) {}
+
+    public float getAngle() { return 0; }
+    public boolean isAnimal() { return false; }
 }

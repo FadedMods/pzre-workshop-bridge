@@ -33,4 +33,8 @@ public final class Moodle {
         if (moodleType.nativeIndex() < 0) return 0;
         return Math.max(0, NativeCharacterVitals.moodle(owner.world(), owner.id(), moodleType.nativeIndex()));
     }
+
+    public enum MoodleLevel {
+        MinMoodleLevel, LowMoodleLevel, ModerateMoodleLevel, HighMoodleLevel, MaxMoodleLevel;
+    }
 }

@@ -18,7 +18,7 @@ public class IsoObject {
     };
 
     private final IsoGridSquare square;
-    private final IsoSprite sprite;
+    public final IsoSprite sprite;
     private final boolean terrain;
 
     public IsoObject() { this(null); }
@@ -97,4 +97,34 @@ public class IsoObject {
             return (square.floorFlags() & NativeFishing.SOLID_FLOOR) != 0;
         return false;
     }
+
+    public enum VisionResult {
+        NoEffect, Blocked, Unblocked;
+    }
+
+    private boolean doRender = true;
+    public void setDoRender(boolean p0) { this.doRender = p0; }
+    public void setRenderEffect(zombie.iso.objects.RenderEffectType p0) {  }
+    public void setRenderEffect(zombie.iso.objects.RenderEffectType p0, boolean p1) {  }
+    public void removeRenderEffect(zombie.iso.objects.ObjectRenderEffects p0) {  }
+
+    public java.util.ArrayList attachedAnimSprite;
+    public float offsetX = 64.0f;
+    public float offsetY = 192.0f;
+    public java.util.ArrayList wallBloodSplats;
+    public java.util.ArrayList getAttachedAnimSprite() { return null; }
+    public zombie.inventory.ItemContainer getContainerByIndex(int p0) { return null; }
+    public int getContainerCount() { return 0; }
+    public zombie.core.textures.ColorInfo getCustomColor() { return null; }
+    public zombie.iso.IsoDirections getDir() { return zombie.iso.IsoDirections.N; }
+    public boolean getDoRender() { return doRender; }
+    public zombie.iso.IsoDirections getForwardIsoDirection() { return zombie.iso.IsoDirections.N; }
+    public zombie.iso.sprite.IsoSprite getOverlaySprite() { return null; }
+    public zombie.core.textures.ColorInfo getOverlaySpriteColor() { return null; }
+    public float getRenderYOffset() { return 0; }
+    public java.util.ArrayList getSpriteGridObjectsIncludingSelf(java.util.ArrayList p0) { return null; }
+    public zombie.iso.SpriteModel getSpriteModel() { return null; }
+    public void invalidateRenderChunkLevel(long p0) {  }
+    public boolean isHoppable() { return false; }
+    public boolean isUseSnowSprite() { return false; }
 }

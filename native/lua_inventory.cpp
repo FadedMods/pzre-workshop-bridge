@@ -1,5 +1,6 @@
 #include "item_definition.hpp"
 #include "lua_inventory.hpp"
+#include "mod_profiler.hpp"
 #include "lua_item_visuals.hpp"
 #include "actor_status.hpp"
 #include "fork_world.hpp"
@@ -441,6 +442,7 @@ std::optional<uint16_t> liveItemDefinition(const unsigned char* image, uint32_t 
 
 std::string_view itemDefinitionType(const unsigned char* image, uint16_t index, const ItemEdits& items) noexcept
 {
+    const ReadableScope reads;
     const auto type = items.nativeName(index);
     if (!type.empty())
         return type;
@@ -515,6 +517,7 @@ std::optional<Array> containerItems(const unsigned char* image, uint32_t id) noe
 {
     if (!image || id == 0)
         return Array{};
+    const ReadableScope reads;
     const auto items = entry<Array>(image, layout().containers, id - 1, containerStride);
     if (!items || items->size < 0 || items->size > itemSlotMask)
         return std::nullopt;
@@ -544,6 +547,7 @@ std::optional<InventoryMap<Key, Value>> inventoryMap(const unsigned char* image,
         uintptr_t taggedData;
         int64_t count;
     };
+    const ReadableScope reads;
     const auto header = read<MapHeader>(image + offset);
     if (!header || header->count <= 0)
         return std::nullopt;
@@ -799,6 +803,7 @@ std::string_view nativeContainerType(const unsigned char* image, uint32_t id) no
     const auto& town = townAddresses();
     if (!image || !id || (!town.registeredTypeNames && !eightELayout()))
         return {};
+    const ReadableScope reads;
     const auto type = entry<uint16_t>(image, town.containerDistributionTypes, id - 1);
     if (!type)
         return {};
@@ -857,6 +862,7 @@ const unsigned char* itemFloorPlacement(const unsigned char* image, uint32_t ite
 
 std::optional<TilePosition> floorTile(const unsigned char* image, uint32_t owner) noexcept
 {
+    const ReadableScope reads;
     if (!owner || entry<uint8_t>(image, townAddresses().containerKinds, owner - 1) != floorKind)
         return std::nullopt;
     const auto tile = entry<TilePosition>(image, townAddresses().containerTiles, owner - 1);
@@ -1414,6 +1420,7 @@ std::optional<float> nativeInventoryDefinitionWeight(const unsigned char* image,
 
 std::optional<NativeInventoryContainer> nativeInventoryContainer(const unsigned char* image, uint32_t id) noexcept
 {
+    const ReadableScope reads;
     if (!image || !id || !inventoryOperationsAvailable())
         return std::nullopt;
     const auto& addresses = townAddresses();
@@ -1514,6 +1521,7 @@ bool nativeInventoryWritableContainer(const unsigned char* image, uint32_t id, u
         return false;
     if (!id)
         return true;
+    const ReadableScope reads;
     for (unsigned depth = 0; depth <= 7; ++depth) {
         const auto container = nativeInventoryContainer(image, id);
         if (!container || id == excluded)
@@ -3017,8 +3025,16 @@ int LuaInventory::containerProperty(lua_State* l)
 {
     const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(l, lua_upvalueindex(1)));
     const auto handle = checked(l, containerClass, api.image, api.generation);
-    const auto id = containerId(api.image, handle.id);
-    const auto container = nativeInventoryContainer(api.image, id);
+    uint32_t id = 0;
+    std::optional<NativeInventoryContainer> container;
+    {
+        // Share region checks across the container reads. The scope ends
+        // before the switch below, which makes Lua calls.
+        const ReadableScope reads;
+        id = containerId(api.image, handle.id);
+        container = nativeInventoryContainer(api.image, id);
+    }
+    // container was resolved with id under the scope above.
     const auto kind = handle.id ? (container ? container->kind : UINT8_MAX) : playerContainerKind;
     const auto property = static_cast<ContainerProperty>(lua_tointeger(l, lua_upvalueindex(2)));
     switch (property) {
@@ -3338,8 +3354,14 @@ int LuaInventory::listQuery(lua_State* l)
                 return luaL_argerror(l, 2, "list index out of bounds");
             uint32_t id = 0;
             // containerItems validated the full native list before this indexed read.
-            std::memcpy(&id, data->data + index * sizeof id, sizeof id);
-            if (!liveItemType(api.image, id, api.items).empty())
+            bool live = false;
+            {
+                const ReadableScope reads;
+                std::memcpy(&id, data->data + index * sizeof id, sizeof id);
+                live = !liveItemType(api.image, id, api.items).empty();
+            }
+            if (live)
+            // live was resolved under the scope above.
                 pushHandle(l, itemClass, api.generation, id);
             else
                 lua_pushnil(l);
@@ -3384,6 +3406,9 @@ int LuaInventory::containerHasItems(lua_State* l)
             visited.push_back(container);
         }
 
+        // Share region checks across this container's item reads. This path
+        // makes no Lua calls, so a Lua error cannot skip the scope destructor.
+        const ReadableScope reads;
         const auto revision = canCache ? entry<uint32_t>(api.image, inventoryOperations().containerRevisions,
             container - 1) : std::nullopt;
         const auto searchBags = [&](const SearchContents& contents) {
@@ -3620,6 +3645,7 @@ int LuaInventory::containerCollect(lua_State* l)
 int LuaInventory::foodProperty(lua_State* l)
 {
     const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(l, lua_upvalueindex(1)));
+    if (modApiCounts) ++modApiCounts->items;
     const auto item = checked(l, itemClass, api.image, api.generation);
     const auto operation = static_cast<int>(lua_tointeger(l, lua_upvalueindex(2)));
     const auto property = static_cast<FoodProperty>(std::abs(operation) - 1);
@@ -3668,6 +3694,7 @@ int LuaInventory::foodProperty(lua_State* l)
 int LuaInventory::itemSetWeight(lua_State* l)
 {
     const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(l, lua_upvalueindex(1)));
+    if (modApiCounts) ++modApiCounts->items;
     const auto item = checked(l, itemClass, api.image, api.generation);
     const auto value = luaL_checknumber(l, 2);
     if (!std::isfinite(value) || value < 0 || value > std::numeric_limits<float>::max())
@@ -3703,6 +3730,7 @@ int LuaInventory::itemSetWeight(lua_State* l)
 int LuaInventory::itemHotbarProperty(lua_State* l)
 {
     const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(l, lua_upvalueindex(1)));
+    if (modApiCounts) ++modApiCounts->items;
     const auto item = checked(l, itemClass, api.image, api.generation);
     const auto info = details(api.image, item.id);
     if (!info)
@@ -3804,6 +3832,7 @@ int LuaInventory::itemHotbarProperty(lua_State* l)
 int LuaInventory::itemJobProperty(lua_State* l)
 {
     const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(l, lua_upvalueindex(1)));
+    if (modApiCounts) ++modApiCounts->items;
     const auto item = checked(l, itemClass, api.image, api.generation);
     const lua_Integer operation = lua_tointeger(l, lua_upvalueindex(2));
     const bool delta = operation == 1 || operation == -1;
@@ -3892,6 +3921,7 @@ int LuaInventory::itemWorldRotation(lua_State* l)
 int LuaInventory::itemHasTag(lua_State* l)
 {
     const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(l, lua_upvalueindex(1)));
+    if (modApiCounts) ++modApiCounts->items;
     const auto item = checked(l, itemClass, api.image, api.generation);
     const auto type = liveItemType(api.image, item.id, api.items);
     if (type.empty())
@@ -3959,11 +3989,21 @@ int LuaInventory::itemUses(lua_State* l)
 int LuaInventory::itemProperty(lua_State* l)
 {
     const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(l, lua_upvalueindex(1)));
+    if (modApiCounts) ++modApiCounts->items;
     const auto item = checked(l, itemClass, api.image, api.generation);
-    const auto definition = liveItemDefinition(api.image, item.id);
+    std::optional<uint16_t> definition;
+    std::string_view type;
+    {
+        // Share region checks across the definition and type reads. The scope
+        // ends before any Lua call below, so a Lua error cannot skip its destructor.
+        const ReadableScope reads;
+        definition = liveItemDefinition(api.image, item.id);
+        if (definition)
+            type = itemDefinitionType(api.image, *definition, api.items);
+    }
     if (!definition)
         return luaL_error(l, "Inventory item no longer exists");
-    const auto type = itemDefinitionType(api.image, *definition, api.items);
+    // type was resolved with definition under the scope above.
     if (type.empty())
         return luaL_error(l, "Inventory item no longer exists");
     const auto slot = (item.id & itemSlotMask) - 1;
@@ -4233,6 +4273,7 @@ int LuaInventory::radioProperty(lua_State* l)
 int LuaInventory::itemSetCondition(lua_State* l)
 {
     const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(l, lua_upvalueindex(1)));
+    if (modApiCounts) ++modApiCounts->items;
     const auto item = checked(l, itemClass, api.image, api.generation);
     const auto condition = luaL_checkinteger(l, 2);
     if (!nativeInventorySetCondition(api.image, api.context, item.id, condition))

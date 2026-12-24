@@ -104,6 +104,14 @@ public final class LegacyBoot {
 
     public static byte[] run(String profile) throws IOException {
         Path root = Path.of("").toAbsolutePath();
+        // Java audio mods bind FMOD through the stock integration library staged
+        // beside the fork executable. Load it from the system class loader so its
+        // JNI exports resolve for the game's FMOD binding classes.
+        try {
+            Path fmod = root.resolve("fmodintegration64.dll");
+            if (Files.isRegularFile(fmod)) System.load(fmod.toString());
+        } catch (Throwable ignored) {
+        }
         Path runtime = root.resolve("workshop-bridge/runtime");
         List<Source> sources = new ArrayList<>();
         List<String> active = new ArrayList<>();
@@ -345,6 +353,15 @@ public final class LegacyBoot {
         if (zombieBuddy != null) {
             var checkpoint = wardrobe.checkpoint();
             try {
+                // Audio mods expect the game's FMOD state to exist before they start,
+                // as in a stock boot. Bring the real FMOD manager up first.
+                try {
+                    var managerType = Class.forName("fmod.fmod.FMODManager");
+                    var instance = managerType.getField("instance").get(null);
+                    if (instance != null) managerType.getMethod("init").invoke(instance);
+                } catch (Throwable fmodFailure) {
+                    log.warn("FMOD startup for Java audio mods failed", fmodFailure);
+                }
                 zombieBuddy.startMods(zb.stream().map(p -> p.getZombieBuddyMetadata().modId()).toList());
                 Game.finishItemEdits(true);
             } catch (Exception | LinkageError failure) {
@@ -360,6 +377,7 @@ public final class LegacyBoot {
                         status != null ? status.reason() : "ZombieBuddy did not report startup");
             }
             menu = statuses.values().stream().anyMatch(ZombieBuddyRuntime.ModStatus::loaded);
+            if (menu) StockGameLoopDriver.enable();
         }
         advanceFjl(containers, wardrobe, PluginState.ENABLED, PluginState.GAME_READY, FJLPlugin::onGameReady);
         prepareWorldLuaBindings();

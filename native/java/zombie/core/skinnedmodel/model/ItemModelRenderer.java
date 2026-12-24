@@ -8,6 +8,20 @@ import zombie.iso.IsoGridSquare;
 
 /** Static item models staged for the native town render pass. */
 public final class ItemModelRenderer {
+    private java.util.ArrayList weaponParts;
+    private int cullFace;
+    private java.lang.String tintMask;
+    private float tintR;
+    private float tintG;
+    private float tintB;
+    private float hue;
+    private float ambientR;
+    private float ambientG;
+    private float ambientB;
+    private zombie.core.skinnedmodel.model.Model model;
+    private java.lang.String modelTextureName;
+    private final zombie.characterTextures.ItemSmartTexture smartTexture =
+        new zombie.characterTextures.ItemSmartTexture("");
     public enum RenderStatus { NoModel, Failed, Loading, Ready }
 
     public float x;
@@ -68,4 +82,15 @@ public final class ItemModelRenderer {
         ticket = 0;
         rendered = false;
     }
+    private boolean checkSmartTexture(java.lang.String name) { return false; }
+    /** Stock weapon-part render parameters. */
+    public static class WeaponPartParams {
+        public zombie.core.skinnedmodel.model.Model model;
+        public java.lang.String attachmentNameSelf;
+        public java.lang.String attachmentNameParent;
+        public org.joml.Matrix4f transform;
+        public WeaponPartParams() { }
+    }
+
+    public static boolean itemHasModel(zombie.inventory.InventoryItem p0) { return false; }
 }

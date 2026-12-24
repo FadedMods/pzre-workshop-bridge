@@ -265,6 +265,12 @@ void LuaUiAssets::expose(lua_State* l, const Config& config, const fs::path& sto
     }
     if (!stock.empty())
         roots.insert(roots.begin(), stock);
+    // Bridge-owned media (menu branding) shipped in the runtime folder.
+    if (!config.profilePath.empty()) {
+        auto brandRoot = config.profilePath.parent_path() / "media";
+        if (std::find(roots.begin(), roots.end(), brandRoot) == roots.end())
+            roots.push_back(std::move(brandRoot));
+    }
     canonicalize(roots);
     loadFonts(config.language);
     if (bridgeLayout() || eightELayout())
@@ -282,7 +288,7 @@ void LuaUiAssets::expose(lua_State* l, const Config& config, const fs::path& sto
     lua_setfield(l, -2, "__index");
     for (const auto& field : {std::pair{"getName", 0}, std::pair{"getWidth", 1}, std::pair{"getHeight", 2},
             std::pair{"getWidthOrig", 1}, std::pair{"getHeightOrig", 2},
-            std::pair{"getOffsetX", 3}, std::pair{"getOffsetY", 4}, std::pair{"getID", 5}}) {
+            std::pair{"getOffsetX", 3}, std::pair{"getOffsetY", 4}, std::pair{"getID", 5}, std::pair{"pzreBounds", 6}}) {
         lua_pushinteger(l, field.second);
         lua_pushcclosure(l, textureProperty, 1);
         lua_setfield(l, -2, field.first);
@@ -553,6 +559,9 @@ int LuaUiAssets::textureProperty(lua_State* l)
     case 3: lua_pushinteger(l, image.source ? image.source->offsetX : 0); break;
     case 4: lua_pushinteger(l, image.source ? image.source->offsetY : 0); break;
     case 5: lua_pushinteger(l, image.id); break;
+    case 6: lua_pushinteger(l, image.width); lua_pushinteger(l, image.height);
+        lua_pushinteger(l, image.source ? image.source->offsetX : 0);
+        lua_pushinteger(l, image.source ? image.source->offsetY : 0); return 4;
     }
     return 1;
 }

@@ -12,7 +12,7 @@ import pzre.bridge.NativePerspectiveAtlas;
 import zombie.core.utils.WrappedBuffer;
 
 /** Coordinates and dimensions for a sprite in a native town atlas page. */
-public final class Texture {
+public class Texture {
     private static final ConcurrentHashMap<String, Optional<Texture>> SHARED = new ConcurrentHashMap<>();
     private static volatile Map<String,Texture> itemTextures = Map.of();
     private static volatile Map<String,String> itemIconNames = Map.of();
@@ -28,6 +28,11 @@ public final class Texture {
     public final float offsetX;
     public final float offsetY;
 
+    /** Stock no-arg constructor used by texture subclasses. */
+    public Texture() {
+        this("bridge", (int[]) null);
+    }
+
     private Texture(String name, int[] region) {
         this.name = name;
         page = TextureID.atlasPage(region[0], region[5], region[6]);
@@ -39,6 +44,8 @@ public final class Texture {
         offsetY = region[8];
         originalWidth = region[9];
         originalHeight = region[10];
+        xStart = page.atlasWidth() > 0 ? (float) x / page.atlasWidth() : 0f;
+        yStart = page.atlasHeight() > 0 ? (float) y / page.atlasHeight() : 0f;
     }
 
     private Texture(String name, TextureID source) {
@@ -151,4 +158,15 @@ public final class Texture {
     public float getYStart() { return (float) y / getHeightHW(); }
     public float getXEnd() { return (float) (x + width) / getWidthHW(); }
     public float getYEnd() { return (float) (y + height) / getHeightHW(); }
+
+    public static int lastTextureID;
+    public static java.util.HashSet nullTextures = new java.util.HashSet();
+    public static int totalTextureID;
+    public float xStart;
+    public float yStart;
+    public void bind() { if (page != null) page.bind(); }
+    public int getID() { return page == null ? 0 : page.getID(); }
+    public zombie.core.textures.Mask getMask() { return null; }
+    public static zombie.core.textures.Texture getSharedTexture(java.lang.String p0, int p1) { return getSharedTexture(p0); }
+    public boolean isMaskSet(int p0, int p1) { return false; }
 }

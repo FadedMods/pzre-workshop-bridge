@@ -95,6 +95,21 @@ local function shown(element)
   return false
 end
 
+-- shown() and absolute() in one parent walk: paint needs both back-to-back with no
+-- callback in between, and the old pair walked (and re-read) the whole chain twice.
+local function shownAbsolute(element)
+  local x, y = element.x, element.y
+  local current = element
+  while true do
+    if not visibleForPlayer(current) then return false, x, y end
+    local parent = current.parent
+    if not parent then return rootView:contains(current), x, y end
+    x, y = x + parent.x, y + parent.y
+    if current.scrollWithParent then x, y = x + parent.scrollX, y + parent.scrollY end
+    current = parent
+  end
+end
+
 local function intersect(a, b)
   if not a then return b end
   if not b then return a end
@@ -167,8 +182,8 @@ function UIElement.new(widget)
   function element:setWidthOnly(value) self:setWidth(value) end
   function element:setHeightOnly(value) self:setHeight(value) end
   function element:isPointOver(x, y)
-    local left, top = absolute(self)
-    return shown(self) and inside({x = left, y = top, w = self.width, h = self.height}, x, y)
+    local isShown, left, top = shownAbsolute(self)
+    return isShown and inside({x = left, y = top, w = self.width, h = self.height}, x, y)
   end
   function element:isMouseOver()
     return pointerX ~= nil and self:isPointOver(pointerX, pointerY)
@@ -206,19 +221,25 @@ function UIElement.new(widget)
   function element:setMaxDrawHeight(height) self.maxDrawHeight = tonumber(height) end
   function element:getMaxDrawHeight() return rawget(self, "maxDrawHeight") or -1 end
   function element:clearMaxDrawHeight() self.maxDrawHeight = nil end
+)lua" R"lua(
+  local function texBounds(texture)
+    if texture.pzreBounds then return texture:pzreBounds() end
+    return texture:getWidth(), texture:getHeight(), texture:getOffsetX(), texture:getOffsetY()
+  end
   function element:DrawTextureScaledUniform(texture, x, y, scale, r, g, b, a)
     if not texture then return end
-    recordDraw("DrawTextureScaledColor", texture, x, y, texture:getWidth() * scale, texture:getHeight() * scale, r, g, b, a)
+    local w, h = texBounds(texture)
+    recordDraw("DrawTextureScaledColor", texture, x, y, w * scale, h * scale, r, g, b, a)
   end
   function element:DrawTexture(texture, x, y, a)
     if not texture then return end
-    recordDraw("DrawTextureScaled", texture, x + texture:getOffsetX(), y + texture:getOffsetY(),
-      texture:getWidth(), texture:getHeight(), a)
+    local w, h, ox, oy = texBounds(texture)
+    recordDraw("DrawTextureScaled", texture, x + ox, y + oy, w, h, a)
   end
   function element:DrawTextureColor(texture, x, y, r, g, b, a)
     if not texture then return end
-    recordDraw("DrawTextureScaledColor", texture, x + texture:getOffsetX(), y + texture:getOffsetY(),
-      texture:getWidth(), texture:getHeight(), r, g, b, a)
+    local w, h, ox, oy = texBounds(texture)
+    recordDraw("DrawTextureScaledColor", texture, x + ox, y + oy, w, h, r, g, b, a)
   end
   function element:DrawLine(x, y, endX, endY, r, g, b, a)
     recordDraw("DrawLine", x, y, endX, endY, r, g, b, a)
@@ -563,10 +584,13 @@ local beginUiProfile, finishUiProfile = pzreProfileUiStart, pzreProfileUiFinish
 local function callbackOn(element, widget, name, ...)
   local fn = widget and widget[name]
   if type(fn) ~= "function" then return false end
-  local started, frame
-  if beginUiProfile then started, frame = beginUiProfile() end
+  -- The stock base update/prerender/render are empty functions. Invoking
+  -- them per element per frame only buys pcall and profiling overhead.
+  if (name == "update" or name == "prerender" or name == "render") and ISUIElement and fn == ISUIElement[name] then return false end
+  local started, frame, accounted, traits, queries, ticks
+  if beginUiProfile then started, frame, accounted, traits, queries, ticks = beginUiProfile() end
   local ok, result = pcall(fn, widget, ...)
-  if started then finishUiProfile(started, frame, name, fn) end
+  if started then finishUiProfile(started, frame, name, fn, accounted, traits, queries, ticks) end
   if ok then return result end
   local prior = errors[element]
   if not prior then prior = {} errors[element] = prior end
@@ -676,21 +700,22 @@ local function acceptsPointer(element)
   return false
 end
 
+local brandTexture = nil
 function pzre.renderMods()
   local viewport = {x = 0, y = 0, w = getCore():getScreenWidth(), h = getCore():getScreenHeight()}
   if liveUi == uiScenes.world then UIManager.getMoodleUI(0) end
   local function paint(element, inherited)
     if not visibleForPlayer(element) then return end
     callback(element, "update")
-    if not shown(element) then return end
-    local x, y = absolute(element)
+    local isShown, x, y = shownAbsolute(element)
+    if not isShown then return end
     parentClip = inherited
     pzre.drawOriginX, pzre.drawOriginY = x + element.scrollX, y + element.scrollY
     pzre.drawClip = inherited
     -- A visible HUD can use prerender to move back on screen after a resize.
     callback(element, "prerender")
-    if not shown(element) then return end
-    x, y = absolute(element)
+    isShown, x, y = shownAbsolute(element)
+    if not isShown then return end
     local height = math.min(element.height, rawget(element, "maxDrawHeight") or element.height)
     local bounds = intersect(inherited, {x = x, y = y, w = element.width, h = height})
     local hasArea = bounds.w > 0 and bounds.h > 0
@@ -780,6 +805,18 @@ function pzre.renderMods()
     recordDraw("DrawTextureScaledColor", nil, x - math.floor(width / 2), y - math.floor(height / 2),
       width, height, 0, 0, 0, 0.75)
     recordDraw("DrawTextCentre", font, text, x, y - math.floor(lineHeight / 2), 1, 1, 1, 1)
+  end
+  -- Bridge menu branding: the fork draws its main menu natively, so the :RE
+  -- suffix is painted by the bridge's own UI pass while the menu is up.
+  if pzre.brandMenu then
+    if not brandTexture then brandTexture = getTexture("media/ui/pzre-re.png") end
+    if brandTexture then
+      local screenW, screenH = viewport.w, viewport.h
+      if screenW and screenW > 0 and screenH and screenH > 0 then
+        recordDraw("DrawTextureScaled", brandTexture,
+          46 * screenW / 1920, 174 * screenH / 1080, 1100 * screenW / 1920, 350 * screenH / 1080, 1)
+      end
+    end
   end
 end
 
