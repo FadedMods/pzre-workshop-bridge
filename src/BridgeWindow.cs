@@ -261,7 +261,7 @@ namespace PzreWorkshopBridge
             deletePreset.Click += (sender, args) => DeleteSelectedPreset();
             exportList.Click += (sender, args) => ExportModList();
             importList.Click += (sender, args) => ImportModList();
-            sandboxBtn.Click += (sender, args) => OpenSandboxOptions();
+            sandboxBtn.Click += async (sender, args) => await OpenSandboxOptions();
             tips.SetToolTip(presetBox, "Switch between saved mod selection presets.");
             tips.SetToolTip(savePreset, "Save the current checked mods and load order as a reusable preset.");
             tips.SetToolTip(deletePreset, "Delete the currently selected preset.");
@@ -537,8 +537,9 @@ namespace PzreWorkshopBridge
                 (missing.Count > 0 ? " (" + missing.Count + " missing)." : "."));
         }
 
-        private void OpenSandboxOptions()
+        private async Task OpenSandboxOptions()
         {
+            if (busy) return;
             if (catalog == null)
             {
                 SetStatus("Wait for mod scan to finish first.");
@@ -560,8 +561,17 @@ namespace PzreWorkshopBridge
             }
             string lang = language.SelectedIndex >= 0 && language.SelectedIndex < StockTranslations.Codes.Length
                 ? StockTranslations.Codes[language.SelectedIndex] : "EN";
-            var options = SandboxOptionsStore.ScanOptions(selectedMods, lang);
-            var overrides = SandboxOptionsStore.LoadOverrides(root);
+            SetStatus("Reading mod sandbox options...");
+            SetBusy(true);
+            List<ModSandboxOption> options;
+            Dictionary<string, string> overrides;
+            try
+            {
+                options = await Task.Run(() => SandboxOptionsStore.ScanOptions(selectedMods, lang));
+                overrides = await Task.Run(() => SandboxOptionsStore.LoadOverrides(root));
+            }
+            finally { SetBusy(false); }
+            SetStatus("Loaded " + options.Count + " mod sandbox option(s).");
             using (var dlg = new SandboxOptionsDialog(options, overrides, windowIcon))
             {
                 if (dlg.ShowDialog(this) == DialogResult.OK)

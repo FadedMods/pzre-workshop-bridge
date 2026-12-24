@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -87,7 +88,6 @@ namespace PzreWorkshopBridge
             var order = new List<string>();
             foreach (var mod in mods)
             {
-                var translations = LoadTranslations(mod, language);
                 string chosenFile = null;
                 foreach (string layer in new[] { "common", mod.ContentVersion }.Distinct(StringComparer.OrdinalIgnoreCase))
                 {
@@ -98,6 +98,8 @@ namespace PzreWorkshopBridge
                 }
                 if (chosenFile == null)
                     continue;
+                // Only load translations for mods that actually declare sandbox-options.txt.
+                var translations = LoadTranslations(mod, language);
                 foreach (var opt in ParseSandboxFile(chosenFile, mod, translations))
                 {
                     if (!byName.ContainsKey(opt.Name))
@@ -107,6 +109,13 @@ namespace PzreWorkshopBridge
             }
             return order.Select(k => byName[k]).ToList();
         }
+
+        private static readonly Regex TranslationLineRegex =
+            new Regex(@"^\s*([A-Za-z0-9_.\-]+)\s*=\s*""((?:\\.|[^""])*)""", RegexOptions.Compiled);
+        private static readonly Regex BlockCommentRegex =
+            new Regex(@"/\*[\s\S]*?\*/", RegexOptions.Compiled);
+        private static readonly Regex OptionBlockRegex =
+            new Regex(@"option\s+([A-Za-z0-9_.\-]+)\s*=?\s*\{([^}]*)\}", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static Dictionary<string, string> LoadTranslations(WorkshopMod mod, string language)
         {
@@ -125,7 +134,7 @@ namespace PzreWorkshopBridge
                     {
                         foreach (string raw in File.ReadAllLines(file, Encoding.UTF8))
                         {
-                            var m = Regex.Match(raw, @"^\s*([A-Za-z0-9_.\-]+)\s*=\s*""((?:\\.|[^""])*)""");
+                            var m = TranslationLineRegex.Match(raw);
                             if (m.Success)
                                 map[m.Groups[1].Value] = m.Groups[2].Value.Replace("\\\"", "\"").Replace("\\n", " ");
                         }
@@ -142,9 +151,8 @@ namespace PzreWorkshopBridge
             string text;
             try { text = File.ReadAllText(path, Encoding.UTF8); }
             catch { return list; }
-            text = Regex.Replace(text, @"/\*[\s\S]*?\*/", "");
-            var matches = Regex.Matches(text, @"option\s+([A-Za-z0-9_.\-]+)\s*=?\s*\{([^}]*)\}", RegexOptions.IgnoreCase);
-            foreach (Match m in matches)
+            text = BlockCommentRegex.Replace(text, "");
+            foreach (Match m in OptionBlockRegex.Matches(text))
             {
                 string name = m.Groups[1].Value.Trim();
                 string body = m.Groups[2].Value;
@@ -249,13 +257,19 @@ namespace PzreWorkshopBridge
 
         private readonly List<ModSandboxOption> allOptions;
         private readonly Dictionary<string, string> workingOverrides;
+        private readonly Dictionary<string, int> pageTotals = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> pageModified = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly Font badgeFont = new Font("Segoe UI", 8.2f, FontStyle.Bold);
         private readonly ListBox pageList = new ListBox();
         private readonly TextBox searchBox = new TextBox();
         private readonly CheckBox modifiedOnly = new CheckBox { Text = "Modified only", AutoSize = true, ForeColor = Paper };
-        private readonly Panel scrollHost = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Ink, Padding = new Padding(12) };
+        private readonly DataGridView grid = new DataGridView();
+        private readonly Label hintLabel = new Label { Dock = DockStyle.Fill, ForeColor = Muted, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
         private readonly Label summaryLabel = new Label { AutoSize = true, ForeColor = Muted, Anchor = AnchorStyles.Left };
-        private readonly ToolTip tips = new ToolTip { AutoPopDelay = 12000 };
+        private readonly Timer searchTimer = new Timer { Interval = 140 };
         private List<string> pages = new List<string>();
+        private List<ModSandboxOption> visibleOptions = new List<ModSandboxOption>();
+        private bool updatingGrid;
 
         internal Dictionary<string, string> ResultOverrides { get { return workingOverrides; } }
 
@@ -263,6 +277,16 @@ namespace PzreWorkshopBridge
         {
             base.OnHandleCreated(e);
             try { int dark = 1; DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int)); } catch { }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                searchTimer.Dispose();
+                badgeFont.Dispose();
+            }
+            base.Dispose(disposing);
         }
 
         internal SandboxOptionsDialog(List<ModSandboxOption> options, Dictionary<string, string> currentOverrides, Icon icon)
@@ -273,12 +297,19 @@ namespace PzreWorkshopBridge
             Icon = icon;
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterParent;
-            MinimumSize = new Size(860, 560);
-            ClientSize = new Size(980, 660);
+            MinimumSize = new Size(880, 560);
+            ClientSize = new Size(1020, 680);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Ink;
             ForeColor = Paper;
             DoubleBuffered = true;
+
+            foreach (var o in allOptions)
+            {
+                int c;
+                pageTotals[o.Page] = pageTotals.TryGetValue(o.Page, out c) ? c + 1 : 1;
+            }
+            RebuildModifiedCounts();
 
             var header = new Panel { Dock = DockStyle.Top, Height = 64, BackColor = PanelBg, Padding = new Padding(18, 12, 18, 10) };
             header.Controls.Add(new Label {
@@ -286,7 +317,7 @@ namespace PzreWorkshopBridge
                 Font = new Font("Segoe UI", 13.5f, FontStyle.Bold), ForeColor = Paper
             });
             header.Controls.Add(new Label {
-                Text = "Pre-configure mod sandbox settings before launching PZ: RE. Overrides apply automatically on world start.",
+                Text = "Pre-configure mod sandbox settings before launching PZ: RE. Click a value cell to edit or toggle.",
                 AutoSize = true, Location = new Point(19, 39), Font = new Font("Segoe UI", 8.5f), ForeColor = Muted
             });
             var divider = new Panel { Dock = DockStyle.Top, Height = 2, BackColor = Accent };
@@ -295,18 +326,19 @@ namespace PzreWorkshopBridge
                 Dock = DockStyle.Top, Height = 44, BackColor = Ink, Padding = new Padding(14, 8, 14, 4), WrapContents = false
             };
             topBar.Controls.Add(new Label { Text = "Search:", AutoSize = true, ForeColor = Muted, Margin = new Padding(0, 6, 8, 0) });
-            searchBox.Width = 260;
+            searchBox.Width = 280;
             searchBox.BackColor = FieldBg;
             searchBox.ForeColor = Paper;
             searchBox.BorderStyle = BorderStyle.FixedSingle;
-            searchBox.TextChanged += (s, e) => RenderCurrentPage();
+            searchBox.TextChanged += (s, e) => { searchTimer.Stop(); searchTimer.Start(); };
+            searchTimer.Tick += (s, e) => { searchTimer.Stop(); PopulateGrid(); };
             topBar.Controls.Add(searchBox);
             modifiedOnly.Margin = new Padding(14, 5, 0, 0);
-            modifiedOnly.CheckedChanged += (s, e) => RenderCurrentPage();
+            modifiedOnly.CheckedChanged += (s, e) => PopulateGrid();
             topBar.Controls.Add(modifiedOnly);
 
             var split = new SplitContainer {
-                Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterDistance = 240,
+                Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterDistance = 248,
                 BackColor = Line, SplitterWidth = 1, Panel1MinSize = 180
             };
             split.Panel1.BackColor = PanelBg;
@@ -319,9 +351,16 @@ namespace PzreWorkshopBridge
             pageList.DrawMode = DrawMode.OwnerDrawFixed;
             pageList.ItemHeight = 32;
             pageList.DrawItem += DrawPageItem;
-            pageList.SelectedIndexChanged += (s, e) => RenderCurrentPage();
+            pageList.SelectedIndexChanged += (s, e) => PopulateGrid();
             split.Panel1.Controls.Add(pageList);
-            split.Panel2.Controls.Add(scrollHost);
+
+            ConfigureGrid();
+            var hintBar = new Panel { Dock = DockStyle.Bottom, Height = 32, BackColor = PanelBg, Padding = new Padding(12, 0, 12, 0) };
+            var hintTop = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Line };
+            hintBar.Controls.Add(hintLabel);
+            hintBar.Controls.Add(hintTop);
+            split.Panel2.Controls.Add(grid);
+            split.Panel2.Controls.Add(hintBar);
 
             var footer = new Panel { Dock = DockStyle.Bottom, Height = 54, BackColor = PanelBg, Padding = new Padding(16, 10, 16, 10) };
             var footerTop = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Line };
@@ -330,12 +369,18 @@ namespace PzreWorkshopBridge
             btnResetAll.Click += (s, e) =>
             {
                 workingOverrides.Clear();
-                RefreshPageList();
-                RenderCurrentPage();
+                RebuildModifiedCounts();
+                pageList.Invalidate();
+                PopulateGrid();
             };
             var btnSave = MakeButton("Save options", true, 134);
             btnSave.Dock = DockStyle.Right;
-            btnSave.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
+            btnSave.Click += (s, e) =>
+            {
+                if (grid.IsCurrentCellInEditMode) grid.EndEdit();
+                DialogResult = DialogResult.OK;
+                Close();
+            };
             var spacer = new Panel { Dock = DockStyle.Right, Width = 10 };
             var btnCancel = MakeButton("Cancel", false, 96);
             btnCancel.Dock = DockStyle.Right;
@@ -357,30 +402,105 @@ namespace PzreWorkshopBridge
             Controls.Add(header);
 
             pages = new List<string> { "All Mods" };
-            pages.AddRange(allOptions.Select(o => o.Page).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(p => p, StringComparer.OrdinalIgnoreCase));
-            RefreshPageList();
-            if (pageList.Items.Count > 0)
+            pages.AddRange(pageTotals.Keys.OrderBy(p => p, StringComparer.OrdinalIgnoreCase));
+            foreach (string p in pages)
+                pageList.Items.Add(p);
+            UpdateSummary();
+            // Default to the first individual mod page when there are many mods so the view is immediately focused.
+            if (pageList.Items.Count > 1)
+                pageList.SelectedIndex = 1;
+            else if (pageList.Items.Count > 0)
                 pageList.SelectedIndex = 0;
         }
 
-        private void RefreshPageList()
+        private void ConfigureGrid()
         {
-            int sel = pageList.SelectedIndex;
-            pageList.BeginUpdate();
-            pageList.Items.Clear();
-            foreach (string p in pages)
-                pageList.Items.Add(p);
-            pageList.EndUpdate();
-            if (sel >= 0 && sel < pageList.Items.Count)
-                pageList.SelectedIndex = sel;
-            UpdateSummary();
+            grid.Dock = DockStyle.Fill;
+            grid.VirtualMode = true;
+            grid.AllowUserToAddRows = false;
+            grid.AllowUserToDeleteRows = false;
+            grid.AllowUserToResizeRows = false;
+            grid.AutoGenerateColumns = false;
+            grid.RowHeadersVisible = false;
+            grid.MultiSelect = false;
+            grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            grid.BorderStyle = BorderStyle.None;
+            grid.BackgroundColor = FieldBg;
+            grid.GridColor = Line;
+            grid.EnableHeadersVisualStyles = false;
+            grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+            grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+            grid.ColumnHeadersHeight = 36;
+            grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            grid.RowTemplate.Height = 32;
+            grid.DefaultCellStyle.BackColor = PanelBg;
+            grid.DefaultCellStyle.ForeColor = Paper;
+            grid.DefaultCellStyle.SelectionBackColor = Chosen;
+            grid.DefaultCellStyle.SelectionForeColor = Paper;
+            grid.DefaultCellStyle.Padding = new Padding(8, 0, 6, 0);
+            grid.AlternatingRowsDefaultCellStyle.BackColor = FieldBg;
+            grid.AlternatingRowsDefaultCellStyle.SelectionBackColor = Chosen;
+            grid.AlternatingRowsDefaultCellStyle.SelectionForeColor = Paper;
+            grid.ColumnHeadersDefaultCellStyle.BackColor = Raised;
+            grid.ColumnHeadersDefaultCellStyle.ForeColor = Paper;
+            grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = Raised;
+            grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(8, 0, 6, 0);
+            typeof(DataGridView).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(grid, true, null);
+
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Mod / Page", Width = 150, ReadOnly = true });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Option", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Value", Width = 210, ReadOnly = false });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Default", Width = 110, ReadOnly = true });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "", Width = 64, ReadOnly = true });
+            grid.Columns[4].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+
+            grid.CellValueNeeded += OnCellValueNeeded;
+            grid.CellValuePushed += OnCellValuePushed;
+            grid.CellFormatting += OnCellFormatting;
+            grid.CellClick += OnCellClick;
+            grid.CellDoubleClick += OnCellDoubleClick;
+            grid.SelectionChanged += (s, e) => UpdateHint();
+            grid.DataError += (s, e) => { e.ThrowException = false; };
+        }
+
+        private void RebuildModifiedCounts()
+        {
+            pageModified.Clear();
+            foreach (var o in allOptions)
+            {
+                if (workingOverrides.ContainsKey(o.Name))
+                {
+                    int c;
+                    pageModified[o.Page] = pageModified.TryGetValue(o.Page, out c) ? c + 1 : 1;
+                }
+            }
         }
 
         private void UpdateSummary()
         {
-            int modCount = allOptions.Count(o => workingOverrides.ContainsKey(o.Name));
-            summaryLabel.Text = allOptions.Count + " options across " + Math.Max(0, pages.Count - 1) + " mod pages   ·   " + modCount + " modified";
+            int modCount = 0;
+            foreach (int c in pageModified.Values) modCount += c;
+            summaryLabel.Text = allOptions.Count + " options across " + pageTotals.Count + " mod pages   ·   " + modCount + " modified";
             summaryLabel.ForeColor = modCount > 0 ? AccentBright : Muted;
+        }
+
+        private void UpdateHint()
+        {
+            if (grid.CurrentRow == null || grid.CurrentRow.Index < 0 || grid.CurrentRow.Index >= visibleOptions.Count)
+            {
+                hintLabel.Text = allOptions.Count == 0
+                    ? "None of your currently checked mods declare custom sandbox-options.txt settings."
+                    : "Select an option to see details. Click Value to toggle booleans/enums or type numbers/text.";
+                return;
+            }
+            var o = visibleOptions[grid.CurrentRow.Index];
+            string range = (o.Type == "integer" || o.Type == "double") && (o.Min.HasValue || o.Max.HasValue)
+                ? "  [" + (o.Min.HasValue ? o.Min.Value.ToString(CultureInfo.InvariantCulture) : "...") + " .. " +
+                  (o.Max.HasValue ? o.Max.Value.ToString(CultureInfo.InvariantCulture) : "...") + "]"
+                : "";
+            hintLabel.Text = o.Name + " (" + o.Type + range + ")  —  " + o.Tooltip;
         }
 
         private void DrawPageItem(object sender, DrawItemEventArgs e)
@@ -393,160 +513,228 @@ namespace PzreWorkshopBridge
             if (selected)
                 using (var bar = new SolidBrush(Accent))
                     e.Graphics.FillRectangle(bar, e.Bounds.Left, e.Bounds.Top, 3, e.Bounds.Height);
-            int count = e.Index == 0 ? allOptions.Count : allOptions.Count(o => o.Page.Equals(page, StringComparison.OrdinalIgnoreCase));
-            int modified = e.Index == 0
-                ? allOptions.Count(o => workingOverrides.ContainsKey(o.Name))
-                : allOptions.Count(o => o.Page.Equals(page, StringComparison.OrdinalIgnoreCase) && workingOverrides.ContainsKey(o.Name));
-            string badge = modified > 0 ? modified + "/" + count : count.ToString();
-            var textRect = new Rectangle(e.Bounds.Left + 12, e.Bounds.Top, e.Bounds.Width - 62, e.Bounds.Height);
-            var badgeRect = new Rectangle(e.Bounds.Right - 52, e.Bounds.Top, 44, e.Bounds.Height);
+            int count = e.Index == 0 ? allOptions.Count : (pageTotals.ContainsKey(page) ? pageTotals[page] : 0);
+            int modified = 0;
+            if (e.Index == 0)
+            {
+                foreach (int c in pageModified.Values) modified += c;
+            }
+            else
+            {
+                pageModified.TryGetValue(page, out modified);
+            }
+            string badge = modified > 0 ? modified + "/" + count : count.ToString(CultureInfo.InvariantCulture);
+            var textRect = new Rectangle(e.Bounds.Left + 12, e.Bounds.Top, e.Bounds.Width - 64, e.Bounds.Height);
+            var badgeRect = new Rectangle(e.Bounds.Right - 54, e.Bounds.Top, 46, e.Bounds.Height);
             TextRenderer.DrawText(e.Graphics, page, Font, textRect, selected ? Paper : Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
-            TextRenderer.DrawText(e.Graphics, badge, new Font("Segoe UI", 8.2f, FontStyle.Bold), badgeRect, modified > 0 ? AccentBright : Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+            TextRenderer.DrawText(e.Graphics, badge, badgeFont, badgeRect, modified > 0 ? AccentBright : Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
         }
 
-        private void RenderCurrentPage()
+        private void PopulateGrid()
         {
-            scrollHost.SuspendLayout();
-            scrollHost.Controls.Clear();
-            string selectedPage = pageList.SelectedIndex > 0 ? pages[pageList.SelectedIndex] : null;
-            string query = searchBox.Text.Trim();
-            var visible = allOptions.Where(o =>
-                (selectedPage == null || o.Page.Equals(selectedPage, StringComparison.OrdinalIgnoreCase)) &&
-                (!modifiedOnly.Checked || workingOverrides.ContainsKey(o.Name)) &&
-                (query.Length == 0 || o.Label.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                 o.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                 o.Page.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
-
-            if (visible.Count == 0)
+            if (updatingGrid) return;
+            updatingGrid = true;
+            try
             {
-                scrollHost.Controls.Add(new Label {
-                    Text = allOptions.Count == 0
-                        ? "None of your currently checked mods declare custom sandbox-options.txt settings."
-                        : "No sandbox options match the current filter.",
-                    AutoSize = true, ForeColor = Muted, Location = new Point(16, 16)
-                });
-                scrollHost.ResumeLayout();
-                return;
-            }
-
-            var table = new TableLayoutPanel {
-                Dock = DockStyle.Top, AutoSize = true, ColumnCount = 3, BackColor = Ink, Padding = new Padding(0, 0, 12, 16)
-            };
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 220));
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62));
-
-            int rowIdx = 0;
-            foreach (var opt in visible)
-            {
-                string currentVal;
-                bool isOverridden = workingOverrides.TryGetValue(opt.Name, out currentVal);
-                if (!isOverridden) currentVal = opt.DefaultValue;
-
-                var lbl = new Label {
-                    Text = (selectedPage == null ? "[" + opt.Page + "]  " : "") + opt.Label,
-                    AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(4, 8, 8, 8),
-                    ForeColor = isOverridden ? AccentBright : Paper
-                };
-                tips.SetToolTip(lbl, opt.Tooltip);
-                Control editor = BuildEditor(opt, currentVal, lbl);
-                var resetBtn = MakeButton("Reset", false, 54);
-                resetBtn.Height = 26;
-                resetBtn.Margin = new Padding(6, 5, 0, 5);
-                resetBtn.Enabled = isOverridden;
-                resetBtn.Click += (s, e) =>
+                string selectedPage = pageList.SelectedIndex > 0 ? pages[pageList.SelectedIndex] : null;
+                string query = searchBox.Text.Trim();
+                bool onlyMod = modifiedOnly.Checked;
+                visibleOptions = new List<ModSandboxOption>();
+                foreach (var o in allOptions)
                 {
-                    workingOverrides.Remove(opt.Name);
-                    UpdateSummary();
-                    pageList.Invalidate();
-                    RenderCurrentPage();
-                };
-
-                table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                table.Controls.Add(lbl, 0, rowIdx);
-                table.Controls.Add(editor, 1, rowIdx);
-                table.Controls.Add(resetBtn, 2, rowIdx);
-                rowIdx++;
+                    if (selectedPage != null && !o.Page.Equals(selectedPage, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (onlyMod && !workingOverrides.ContainsKey(o.Name)) continue;
+                    if (query.Length > 0 &&
+                        o.Label.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0 &&
+                        o.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0 &&
+                        o.Page.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    visibleOptions.Add(o);
+                }
+                grid.Columns[0].Visible = selectedPage == null;
+                grid.RowCount = 0;
+                grid.RowCount = visibleOptions.Count;
+                UpdateSummary();
+                UpdateHint();
             }
-            scrollHost.Controls.Add(table);
-            scrollHost.ResumeLayout();
-            UpdateSummary();
+            finally { updatingGrid = false; }
         }
 
-        private Control BuildEditor(ModSandboxOption opt, string currentVal, Label label)
+        private string CurrentRawValue(ModSandboxOption o)
         {
-            Action<string> setVal = val =>
+            string v;
+            return workingOverrides.TryGetValue(o.Name, out v) ? v : o.DefaultValue;
+        }
+
+        private static string FormatDisplayValue(ModSandboxOption o, string raw)
+        {
+            if (o.Type == "boolean")
+                return raw.Equals("true", StringComparison.OrdinalIgnoreCase) ? "Enabled (true)" : "Disabled (false)";
+            if (o.Type == "enum" && o.EnumLabels != null && o.EnumLabels.Length > 0)
             {
-                if (string.Equals(val, opt.DefaultValue, StringComparison.OrdinalIgnoreCase))
-                    workingOverrides.Remove(opt.Name);
-                else
-                    workingOverrides[opt.Name] = val;
-                label.ForeColor = workingOverrides.ContainsKey(opt.Name) ? AccentBright : Paper;
+                int idx;
+                if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out idx) && idx >= 1 && idx <= o.EnumLabels.Length)
+                    return o.EnumLabels[idx - 1];
+            }
+            return raw;
+        }
+
+        private void OnCellValueNeeded(object sender, DataGridViewCellValueEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.RowIndex >= visibleOptions.Count) return;
+            var o = visibleOptions[e.RowIndex];
+            switch (e.ColumnIndex)
+            {
+                case 0: e.Value = o.Page; break;
+                case 1: e.Value = o.Label; break;
+                case 2: e.Value = FormatDisplayValue(o, CurrentRawValue(o)); break;
+                case 3: e.Value = FormatDisplayValue(o, o.DefaultValue); break;
+                case 4: e.Value = workingOverrides.ContainsKey(o.Name) ? "Reset" : ""; break;
+            }
+        }
+
+        private void OnCellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.RowIndex >= visibleOptions.Count) return;
+            var o = visibleOptions[e.RowIndex];
+            bool modified = workingOverrides.ContainsKey(o.Name);
+            if (e.ColumnIndex == 1 || e.ColumnIndex == 2)
+                e.CellStyle.ForeColor = modified ? AccentBright : Paper;
+            else if (e.ColumnIndex == 3)
+                e.CellStyle.ForeColor = Muted;
+            else if (e.ColumnIndex == 4)
+                e.CellStyle.ForeColor = modified ? AccentBright : Muted;
+        }
+
+        private void SetOptionValue(ModSandboxOption o, string raw)
+        {
+            if (string.Equals(raw, o.DefaultValue, StringComparison.OrdinalIgnoreCase))
+                workingOverrides.Remove(o.Name);
+            else
+                workingOverrides[o.Name] = raw;
+            RebuildModifiedCounts();
+            UpdateSummary();
+            pageList.Invalidate();
+            grid.InvalidateRow(grid.CurrentRow != null ? grid.CurrentRow.Index : 0);
+        }
+
+        private void OnCellClick(object sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.RowIndex >= visibleOptions.Count) return;
+            var o = visibleOptions[e.RowIndex];
+            if (e.ColumnIndex == 4 && workingOverrides.ContainsKey(o.Name))
+            {
+                workingOverrides.Remove(o.Name);
+                RebuildModifiedCounts();
                 UpdateSummary();
                 pageList.Invalidate();
-            };
-
-            if (opt.Type == "boolean")
+                grid.InvalidateRow(e.RowIndex);
+                return;
+            }
+            if (e.ColumnIndex == 2)
             {
-                var cb = new CheckBox {
-                    Text = currentVal.Equals("true", StringComparison.OrdinalIgnoreCase) ? "Enabled" : "Disabled",
-                    Checked = currentVal.Equals("true", StringComparison.OrdinalIgnoreCase),
-                    ForeColor = Paper, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(4, 7, 4, 4)
-                };
-                cb.CheckedChanged += (s, e) =>
+                if (o.Type == "boolean")
                 {
-                    cb.Text = cb.Checked ? "Enabled" : "Disabled";
-                    setVal(cb.Checked ? "true" : "false");
-                };
-                return cb;
+                    bool cur = CurrentRawValue(o).Equals("true", StringComparison.OrdinalIgnoreCase);
+                    SetOptionValue(o, cur ? "false" : "true");
+                    grid.InvalidateRow(e.RowIndex);
+                }
+                else if (o.Type == "enum" && o.EnumLabels != null && o.EnumLabels.Length > 0)
+                {
+                    ShowEnumMenu(o, e.RowIndex, e.ColumnIndex);
+                }
+                else
+                {
+                    grid.BeginEdit(true);
+                }
             }
-            if (opt.Type == "enum" && opt.EnumLabels != null && opt.EnumLabels.Length > 0)
-            {
-                var box = new ComboBox {
-                    DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
-                    BackColor = FieldBg, ForeColor = Paper, Width = 208, Anchor = AnchorStyles.Left, Margin = new Padding(4, 5, 4, 4)
-                };
-                box.Items.AddRange(opt.EnumLabels);
-                int idx;
-                if (!int.TryParse(currentVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out idx)) idx = 1;
-                box.SelectedIndex = Math.Max(0, Math.Min(opt.EnumLabels.Length - 1, idx - 1));
-                box.SelectedIndexChanged += (s, e) => setVal((box.SelectedIndex + 1).ToString(CultureInfo.InvariantCulture));
-                return box;
-            }
-            if (opt.Type == "integer" || opt.Type == "double")
-            {
-                var num = new NumericUpDown {
-                    BackColor = FieldBg, ForeColor = Paper, Width = 140, Anchor = AnchorStyles.Left, Margin = new Padding(4, 5, 4, 4),
-                    DecimalPlaces = opt.Type == "double" ? 2 : 0,
-                    Increment = opt.Type == "double" ? 0.1m : 1m,
-                    Minimum = opt.Min.HasValue ? ClampDecimal(opt.Min.Value) : -1000000m,
-                    Maximum = opt.Max.HasValue ? ClampDecimal(opt.Max.Value) : 1000000m
-                };
-                double parsed;
-                if (!double.TryParse(currentVal, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed)) parsed = 0;
-                decimal clamped = ClampDecimal(parsed);
-                if (clamped < num.Minimum) clamped = num.Minimum;
-                if (clamped > num.Maximum) clamped = num.Maximum;
-                num.Value = clamped;
-                num.ValueChanged += (s, e) => setVal(opt.Type == "integer"
-                    ? ((int)Math.Round(num.Value)).ToString(CultureInfo.InvariantCulture)
-                    : num.Value.ToString("0.####", CultureInfo.InvariantCulture));
-                return num;
-            }
-            var tb = new TextBox {
-                Text = currentVal, BackColor = FieldBg, ForeColor = Paper, BorderStyle = BorderStyle.FixedSingle,
-                Width = 208, Anchor = AnchorStyles.Left, Margin = new Padding(4, 5, 4, 4)
-            };
-            tb.TextChanged += (s, e) => setVal(tb.Text);
-            return tb;
         }
 
-        private static decimal ClampDecimal(double value)
+        private void OnCellDoubleClick(object sender, DataGridViewCellEventArgs e)
         {
-            if (double.IsNaN(value) || double.IsInfinity(value)) return 0m;
-            if (value > 1000000000.0) return 1000000000m;
-            if (value < -1000000000.0) return -1000000000m;
-            return (decimal)value;
+            if (e.RowIndex < 0 || e.RowIndex >= visibleOptions.Count || e.ColumnIndex == 2 || e.ColumnIndex == 4) return;
+            var o = visibleOptions[e.RowIndex];
+            if (o.Type == "boolean")
+            {
+                bool cur = CurrentRawValue(o).Equals("true", StringComparison.OrdinalIgnoreCase);
+                SetOptionValue(o, cur ? "false" : "true");
+                grid.InvalidateRow(e.RowIndex);
+            }
+            else if (o.Type == "enum" && o.EnumLabels != null && o.EnumLabels.Length > 0)
+            {
+                ShowEnumMenu(o, e.RowIndex, 2);
+            }
+            else
+            {
+                grid.CurrentCell = grid.Rows[e.RowIndex].Cells[2];
+                grid.BeginEdit(true);
+            }
+        }
+
+        private void ShowEnumMenu(ModSandboxOption o, int rowIdx, int colIdx)
+        {
+            var menu = new ContextMenuStrip { BackColor = PanelBg, ForeColor = Paper, ShowImageMargin = false };
+            string curRaw = CurrentRawValue(o);
+            for (int i = 0; i < o.EnumLabels.Length; i++)
+            {
+                int val = i + 1;
+                string label = o.EnumLabels[i];
+                var item = new ToolStripMenuItem(label) {
+                    BackColor = curRaw == val.ToString(CultureInfo.InvariantCulture) ? Chosen : PanelBg,
+                    ForeColor = Paper
+                };
+                item.Click += (s, ev) =>
+                {
+                    SetOptionValue(o, val.ToString(CultureInfo.InvariantCulture));
+                    grid.InvalidateRow(rowIdx);
+                };
+                menu.Items.Add(item);
+            }
+            var rect = grid.GetCellDisplayRectangle(colIdx, rowIdx, true);
+            menu.Show(grid, new Point(rect.Left, rect.Bottom));
+        }
+
+        private void OnCellValuePushed(object sender, DataGridViewCellValueEventArgs e)
+        {
+            if (e.ColumnIndex != 2 || e.RowIndex < 0 || e.RowIndex >= visibleOptions.Count) return;
+            var o = visibleOptions[e.RowIndex];
+            string text = (e.Value ?? "").ToString().Trim();
+            if (o.Type == "boolean")
+            {
+                bool b = text.Equals("true", StringComparison.OrdinalIgnoreCase) || text == "1" ||
+                    text.StartsWith("enabled", StringComparison.OrdinalIgnoreCase);
+                SetOptionValue(o, b ? "true" : "false");
+            }
+            else if (o.Type == "integer")
+            {
+                int v;
+                if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) return;
+                if (o.Min.HasValue && v < (int)o.Min.Value) v = (int)o.Min.Value;
+                if (o.Max.HasValue && v > (int)o.Max.Value) v = (int)o.Max.Value;
+                SetOptionValue(o, v.ToString(CultureInfo.InvariantCulture));
+            }
+            else if (o.Type == "double")
+            {
+                double v;
+                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v) || double.IsInfinity(v)) return;
+                if (o.Min.HasValue && v < o.Min.Value) v = o.Min.Value;
+                if (o.Max.HasValue && v > o.Max.Value) v = o.Max.Value;
+                SetOptionValue(o, v.ToString("0.####", CultureInfo.InvariantCulture));
+            }
+            else if (o.Type == "enum")
+            {
+                int v;
+                if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out v))
+                {
+                    if (v < 1) v = 1;
+                    if (o.NumValues > 0 && v > o.NumValues) v = o.NumValues;
+                    SetOptionValue(o, v.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+            else
+            {
+                SetOptionValue(o, text);
+            }
+            grid.InvalidateRow(e.RowIndex);
         }
 
         private static Button MakeButton(string text, bool primary, int width)
