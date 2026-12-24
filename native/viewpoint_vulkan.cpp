@@ -13,20 +13,43 @@
 
 namespace pzre {
 namespace {
-// Verified a56fb6516 Vulkan globals (matches ef4deb575 engine layout).
-constexpr uintptr_t a56InstanceRva = 0xc12850;
-constexpr uintptr_t a56PhysicalDeviceRva = 0xc12858;
-constexpr uintptr_t a56DeviceRva = 0xc12ca8;
-constexpr uintptr_t a56CommandPoolRva = 0xe5efa8;
-constexpr uintptr_t a56CommandPoolCountRva = 0xe92fa8;
-constexpr uintptr_t a56CommandStride = 0xd0;
-constexpr uintptr_t a56CommandCapacity = (a56CommandPoolCountRva - a56CommandPoolRva) / a56CommandStride;
-constexpr uintptr_t a56ImageTableRva = 0xdeaf90;
-constexpr uintptr_t a56ImageTableCountRva = 0xe5af90;
-constexpr uintptr_t a56ImageStride = 0x70;
-constexpr uintptr_t a56ImageCapacity = (a56ImageTableCountRva - a56ImageTableRva) / a56ImageStride;
-constexpr uintptr_t a56ColorTargetRva = 0xef4e70;
-constexpr uintptr_t a56WindowTargetRva = 0xef50f0;
+struct VulkanCompositeLayout {
+    uintptr_t instanceRva;
+    uintptr_t physicalDeviceRva;
+    uintptr_t deviceRva;
+    uintptr_t commandPoolRva;
+    uintptr_t commandPoolCountRva;
+    uintptr_t imageTableRva;
+    uintptr_t imageTableCountRva;
+    uintptr_t colorTargetRva;
+    uintptr_t windowTargetRva;
+};
+
+constexpr uintptr_t commandStride = 0xd0;
+constexpr uintptr_t imageStride = 0x70;
+
+constexpr VulkanCompositeLayout a56VulkanLayout{
+    0xc12850, 0xc12858, 0xc12ca8,
+    0xe5efa8, 0xe92fa8,
+    0xdeaf90, 0xe5af90,
+    0xef4e70, 0xef50f0
+};
+
+constexpr VulkanCompositeLayout b1VulkanLayout{
+    0xc1e260, 0xc1e268, 0xc1e6b8,
+    0xe6a9b8, 0xe9e9b8,
+    0xdf69a0, 0xe669a0,
+    0x2bc99f0, 0x2bc9c70
+};
+
+const VulkanCompositeLayout* activeVulkanLayout() noexcept
+{
+    if (b1Layout())
+        return &b1VulkanLayout;
+    if (a56Layout())
+        return &a56VulkanLayout;
+    return nullptr;
+}
 
 struct TownTarget {
     uint64_t image;
@@ -233,10 +256,11 @@ void barrierImage(const VkApi& api, VkCommandBuffer cmd, VkImage image,
 
 bool compositeViewpointIntoVulkanWorld(const unsigned char* image, void* command, void* target) noexcept
 {
-    if (!image || !a56Layout())
+    const auto* layout = activeVulkanLayout();
+    if (!image || !layout)
         return false;
     // Only composite once per frame right before the window-target UI pass draws worldTexture.
-    if (target != image + a56WindowTargetRva)
+    if (target != image + layout->windowTargetRva)
         return false;
 
     auto& st = state();
@@ -252,32 +276,34 @@ bool compositeViewpointIntoVulkanWorld(const unsigned char* image, void* command
         return false;
     }
 
+    const auto commandCapacity = (layout->commandPoolCountRva - layout->commandPoolRva) / commandStride;
     const auto cmdIndex = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(command));
-    const auto cmdCount = readVal<uint64_t>(image + a56CommandPoolCountRva);
-    if (cmdIndex >= a56CommandCapacity || cmdIndex >= cmdCount) {
+    const auto cmdCount = readVal<uint64_t>(image + layout->commandPoolCountRva);
+    if (cmdIndex >= commandCapacity || cmdIndex >= cmdCount) {
         setViewpointVulkanPresented(false);
         return false;
     }
     const auto cmdBuf = reinterpret_cast<VkCommandBuffer>(
-        readVal<uintptr_t>(image + a56CommandPoolRva + static_cast<uintptr_t>(cmdIndex) * a56CommandStride));
-    const auto instance = reinterpret_cast<VkInstance>(readVal<uintptr_t>(image + a56InstanceRva));
-    const auto physical = reinterpret_cast<VkPhysicalDevice>(readVal<uintptr_t>(image + a56PhysicalDeviceRva));
-    const auto device = reinterpret_cast<VkDevice>(readVal<uintptr_t>(image + a56DeviceRva));
+        readVal<uintptr_t>(image + layout->commandPoolRva + static_cast<uintptr_t>(cmdIndex) * commandStride));
+    const auto instance = reinterpret_cast<VkInstance>(readVal<uintptr_t>(image + layout->instanceRva));
+    const auto physical = reinterpret_cast<VkPhysicalDevice>(readVal<uintptr_t>(image + layout->physicalDeviceRva));
+    const auto device = reinterpret_cast<VkDevice>(readVal<uintptr_t>(image + layout->deviceRva));
     if (!cmdBuf || !instance || !physical || !device) {
         setViewpointVulkanPresented(false);
         return false;
     }
 
-    const auto colorTarget = readVal<TownTarget>(image + a56ColorTargetRva);
+    const auto imageCapacity = (layout->imageTableCountRva - layout->imageTableRva) / imageStride;
+    const auto colorTarget = readVal<TownTarget>(image + layout->colorTargetRva);
     const auto imgIndex = static_cast<uint32_t>(colorTarget.image & 0xffffffffull);
-    const auto imgCount = readVal<uint64_t>(image + a56ImageTableCountRva);
+    const auto imgCount = readVal<uint64_t>(image + layout->imageTableCountRva);
     if (colorTarget.width <= 0 || colorTarget.height <= 0 ||
-        imgIndex >= a56ImageCapacity || imgIndex >= imgCount) {
+        imgIndex >= imageCapacity || imgIndex >= imgCount) {
         setViewpointVulkanPresented(false);
         return false;
     }
     const auto dstImage = reinterpret_cast<VkImage>(
-        readVal<uintptr_t>(image + a56ImageTableRva + static_cast<uintptr_t>(imgIndex) * a56ImageStride));
+        readVal<uintptr_t>(image + layout->imageTableRva + static_cast<uintptr_t>(imgIndex) * imageStride));
     if (!dstImage) {
         setViewpointVulkanPresented(false);
         return false;

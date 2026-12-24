@@ -4,7 +4,7 @@ This guide documents how **Viewpoint** (Steam Workshop ID `3809306528`) runs on 
 
 ---
 
-## Current Status (Verified Live on PZ:RE `a56fb6516`)
+## Current Status (Verified Live on PZ:RE `a56fb6516` and `1b6561cfb`)
 
 ### What Works
 - **Full 3D First-Person (`O`) and Third-Person (`Shift+O`)** rendering via Viewpoint's OpenGL 4.6 pipeline:
@@ -30,14 +30,14 @@ This guide documents how **Viewpoint** (Steam Workshop ID `3809306528`) runs on 
 - **Viewpoint's own 3D inventory & looting panels**: Not yet wired to PZ:RE's native containers. Use **PZ:RE's native Inventory & Loot UI (`I` / `Tab`)**, which now renders directly on top of the 3D view and releases the cursor automatically.
 - **Performance Overlay (`'`)**: Viewpoint toggles its `PerformanceOverlay` mode, but its 2D `TextManager` overlay text is not yet routed into the Vulkan/overlay HUD.
 - **First 3D Entry Hitch**: The first time you press `O` in a session, Viewpoint uploads nearby town atlas pages into OpenGL (~4–5 s one-time hitch; subsequent toggles are instant).
-- **Build Support**: Vulkan scene compositing currently targets PZ:RE `a56fb6516` (other builds fall back to the `PzreModDraw` Win32 layered overlay).
+- **Build Support**: Vulkan scene compositing and town atlas loading support both **PZ:RE `a56fb6516`** and **PZ:RE `1b6561cfb`** (other builds fall back to the `PzreModDraw` Win32 layered overlay).
 
 ---
 
 ## How to Run Viewpoint on PZ:RE
 
 1. **Prerequisites**:
-   - **PZ:RE** build `a56fb6516`.
+   - **PZ:RE** build `a56fb6516` or `1b6561cfb`.
    - **Steam Project Zomboid Build 42** installed (the bridge uses its stock `projectzomboid.jar`, `jre64`, `media/tileGeometry.txt`, and `media/tileDepthTextureAssignments.txt`).
    - **Viewpoint** subscribed on Steam Workshop (`3809306528`) or placed in your local mods folder.
 2. **Launch with Workshop Bridge**:

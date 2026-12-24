@@ -22,7 +22,7 @@ The Windows x64 package installs an **in-process Lua and Java runtime** for PZ: 
 
 **Keep Deadflow disabled for playable saves.** Its Java population system fails the mod's own startup check. A-Life interaction results in mixed selections apply only to the actions observed. Other mods in the same selection can fail.
 
-**Viewpoint 3D (Workshop ID `3809306528`)** now runs in full 3D First-Person (`O`) and Third-Person (`Shift+O`) on PZ:RE `a56fb6516` with textured rooms, furniture, lighting, volumetric clouds, 360° mouse-look, WASD movement, interactive Settings (`Delete`), and Vulkan scene compositing so PZ:RE's native HUD, inventory, and looting panels render cleanly on top of the 3D view. See [docs/VIEWPOINT.md](docs/VIEWPOINT.md) for setup instructions, known limits, and the Option 2 roadmap for Viewpoint's own 3D inventory UI. Native animal support remains incomplete on d4.
+**Viewpoint 3D (Workshop ID `3809306528`)** now runs in full 3D First-Person (`O`) and Third-Person (`Shift+O`) on PZ:RE `a56fb6516` and `1b6561cfb` with textured rooms, furniture, lighting, volumetric clouds, 360° mouse-look, WASD movement, interactive Settings (`Delete`), and Vulkan scene compositing so PZ:RE's native HUD, inventory, and looting panels render cleanly on top of the 3D view. See [docs/VIEWPOINT.md](docs/VIEWPOINT.md) for setup instructions, known limits, and the Option 2 roadmap for Viewpoint's own 3D inventory UI. Native animal support remains incomplete on d4.
 
 ## Install and launch
 

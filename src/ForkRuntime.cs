@@ -359,6 +359,8 @@ namespace PzreWorkshopBridge
             if (language != "EN") StockTranslations.LocalizeAssets(root, rows, labels);
             contents = new UTF8Encoding(false).GetBytes(string.Join("\r\n", rows) + "\r\n");
             ForkInstall.WriteAtomic(profileFile, contents);
+            // Stage game-libs.jar and FMOD/ImGui natives after profile.tsv exists so fresh installs work on first launch.
+            StageGameLibraries(runtimeFolder, root);
             var summaries = new[] { crafting, items, sound, vehicles, tiles, wardrobe, animation, fluids }
                 .Where(message => !string.IsNullOrEmpty(message)).ToArray();
             return summaries.Length == 0 ? null : string.Join(" ", summaries);
