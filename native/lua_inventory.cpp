@@ -2129,6 +2129,36 @@ end
     lua_setfield(l, -2, "getMaxLevelTrained");
     lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
     lua_setfield(l, -2, "getSkillTrained");
+    auto pushEmptyList = [](lua_State* state) {
+        lua_getglobal(state, "ArrayList");
+        if (lua_istable(state, -1)) {
+            lua_getfield(state, -1, "new");
+            if (lua_isfunction(state, -1) && lua_pcall(state, 0, 1, 0) == LUA_OK)
+                return 1;
+        }
+        lua_newtable(state);
+        lua_pushcfunction(state, [](lua_State* s) { lua_pushinteger(s, 0); return 1; });
+        lua_setfield(state, -2, "size");
+        lua_pushcfunction(state, [](lua_State* s) { lua_pushboolean(s, 1); return 1; });
+        lua_setfield(state, -2, "isEmpty");
+        return 1;
+    };
+    lua_pushcfunction(l, pushEmptyList);
+    lua_setfield(l, -2, "getDetachableWeaponParts");
+    lua_pushcfunction(l, pushEmptyList);
+    lua_setfield(l, -2, "getAllWeaponParts");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
+    lua_setfield(l, -2, "getWeaponPart");
+    lua_pushcfunction(l, [](lua_State*) { return 0; });
+    lua_setfield(l, -2, "setAttachedSlot");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
+    lua_setfield(l, -2, "getAttachedSlotType");
+    lua_pushcfunction(l, [](lua_State*) { return 0; });
+    lua_setfield(l, -2, "setAttachedSlotType");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
+    lua_setfield(l, -2, "getAttachedToModel");
+    lua_pushcfunction(l, [](lua_State*) { return 0; });
+    lua_setfield(l, -2, "setAttachedToModel");
     if (inventoryOperationsAvailable()) {
         add("setCondition", itemSetCondition);
         add("setConditionNoSound", itemSetCondition);

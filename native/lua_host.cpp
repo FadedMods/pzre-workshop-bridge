@@ -905,16 +905,31 @@ end
                 lua_setfield(state, -2, "stopAll");
                 return 1;
             });
+            method(l, "getSprite", [](lua_State* state) { checkedPlayer(state); lua_pushnil(state); return 1; });
+            method(l, "playSound", [](lua_State* state) { checkedPlayer(state); lua_pushinteger(state, 0); return 1; });
+            method(l, "resetModel", [](lua_State* state) {
+                checkedPlayer(state);
+                host(state).refreshClothes = true;
+                return 0;
+            });
+            method(l, "isEquippedClothing", [](lua_State* state) {
+                checkedPlayer(state);
+                lua_pushboolean(state, host(state).inventory.playerItemEquipped(state, 2));
+                return 1;
+            });
             for (const char* falseMethod : {
                 "getNoDamage", "isInventive", "isBeingGrappled", "isGrappling", "isMeleePressed",
-                "isDoStomp", "isAttackButtonDown", "isIgnoreAutoVault", "isIgnoringAimingInput", "isRandXp"
+                "isDoStomp", "isAttackButtonDown", "isIgnoreAutoVault", "isIgnoringAimingInput", "isRandXp",
+                "isDraggingCorpse", "isWearingAwkwardGloves", "isTurning", "shouldBeTurning", "pressedMovement"
             }) {
                 method(l, falseMethod, [](lua_State* state) { checkedPlayer(state); lua_pushboolean(state, 0); return 1; });
             }
             for (const char* noopMethod : {
                 "setNoDamage", "setDoShove", "setTurnDelta", "setIgnoreAimingInput", "setIsAiming",
                 "setHaloNote", "transmitModData", "updateDiscomfortModifiers", "updateWornItemsVisionModifier",
-                "setOutlineHighlight", "setOutlineHighlightCol", "setOutlineHlAttached"
+                "setOutlineHighlight", "setOutlineHighlightCol", "setOutlineHlAttached",
+                "reportEvent", "stopOrTriggerSound", "SetClothing", "faceThisObject",
+                "setMetabolicTarget", "updateEquippedRadioFreq"
             }) {
                 method(l, noopMethod, [](lua_State* state) { checkedPlayer(state); return 0; });
             }
@@ -967,8 +982,11 @@ end
             method(l, "getVariableBoolean", playerVariable<1>);
             method(l, "getVariableFloat", playerVariable<2>);
             method(l, "getVariableString", playerVariable<3>);
+            method(l, "GetVariable", playerVariable<3>);
             method(l, "setVariable", playerSetVariable);
+            method(l, "SetVariable", playerSetVariable);
             method(l, "clearVariable", playerClearVariable);
+            method(l, "ClearVariable", playerClearVariable);
             method(l, "containsVariable", playerVariable<0>);
         }
         if (townFrameLayout() || f95Layout() || eightELayout()) {
@@ -1007,7 +1025,7 @@ end
         // (equipping from the hotbar, reading, crafting) cannot start: ISBaseTimedAction needs LuaTimedActionNew.
         if (f95Layout() || eightELayout())
             installTimedActions(l);
-        if (f95Layout()) {
+        if (f95Layout() || eightELayout()) {
             lua_pushcfunction(l, [](lua_State* current) {
                 if (networkRole() != NetworkRole::Standalone)
                     return luaL_error(current, "SyncItemFields has no native multiplayer mapping");
