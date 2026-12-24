@@ -1779,6 +1779,10 @@ void LuaInventory::expose(lua_State* l)
             add("DoAddItemBlind", containerAddItem);
             add("hasRoomFor", containerHasRoomFor);
             add("isRemoveItemAllowed", containerCanRemove);
+            lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 1); return 1; });
+            lua_setfield(l, -2, "isExistYet");
+            lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 1); return 1; });
+            lua_setfield(l, -2, "isItemAllowed");
         }
     }
     if (stockInventoryViewsAvailable()) {
@@ -1872,6 +1876,10 @@ void LuaInventory::expose(lua_State* l)
             add("isInCharacterInventory", containerInCharacterInventory);
             add("isInside", containerContainsHolder);
             add("isRemoveItemAllowed", containerCanRemove);
+            lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 1); return 1; });
+            lua_setfield(l, -2, "isExistYet");
+            lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 1); return 1; });
+            lua_setfield(l, -2, "isItemAllowed");
         }
         lua_pop(l, 1);
         lua_newtable(l);
@@ -2159,6 +2167,29 @@ end
     lua_setfield(l, -2, "getAttachedToModel");
     lua_pushcfunction(l, [](lua_State*) { return 0; });
     lua_setfield(l, -2, "setAttachedToModel");
+    lua_pushcfunction(l, [](lua_State* state) {
+        lua_newtable(state);
+        lua_pushcfunction(state, [](lua_State* s) { lua_pushnumber(s, 1.0); return 1; });
+        lua_setfield(state, -2, "getR");
+        lua_pushcfunction(state, [](lua_State* s) { lua_pushnumber(s, 1.0); return 1; });
+        lua_setfield(state, -2, "getG");
+        lua_pushcfunction(state, [](lua_State* s) { lua_pushnumber(s, 1.0); return 1; });
+        lua_setfield(state, -2, "getB");
+        lua_pushcfunction(state, [](lua_State* s) { lua_pushnumber(s, 1.0); return 1; });
+        lua_setfield(state, -2, "getA");
+        return 1;
+    });
+    lua_setfield(l, -2, "getColor");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushinteger(state, 0); return 1; });
+    lua_setfield(l, -2, "getExplosionTimer");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushinteger(state, 0); return 1; });
+    lua_setfield(l, -2, "getSensorRange");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 0); return 1; });
+    lua_setfield(l, -2, "canBePlaced");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 0); return 1; });
+    lua_setfield(l, -2, "isRemoteController");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushinteger(state, -1); return 1; });
+    lua_setfield(l, -2, "getRemoteControlID");
     if (inventoryOperationsAvailable()) {
         add("setCondition", itemSetCondition);
         add("setConditionNoSound", itemSetCondition);

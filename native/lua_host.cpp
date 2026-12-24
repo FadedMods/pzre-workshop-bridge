@@ -917,6 +917,22 @@ end
                 lua_pushboolean(state, host(state).inventory.playerItemEquipped(state, 2));
                 return 1;
             });
+            method(l, "isPrimaryHandItem", [](lua_State* state) {
+                checkedPlayer(state);
+                host(state).inventory.pushPlayerHand(state, false);
+                const bool match = !lua_isnil(state, -1) && lua_rawequal(state, 2, -1);
+                lua_pop(state, 1);
+                lua_pushboolean(state, match);
+                return 1;
+            });
+            method(l, "isSecondaryHandItem", [](lua_State* state) {
+                checkedPlayer(state);
+                host(state).inventory.pushPlayerHand(state, true);
+                const bool match = !lua_isnil(state, -1) && lua_rawequal(state, 2, -1);
+                lua_pop(state, 1);
+                lua_pushboolean(state, match);
+                return 1;
+            });
             for (const char* falseMethod : {
                 "getNoDamage", "isInventive", "isBeingGrappled", "isGrappling", "isMeleePressed",
                 "isDoStomp", "isAttackButtonDown", "isIgnoreAutoVault", "isIgnoringAimingInput", "isRandXp",

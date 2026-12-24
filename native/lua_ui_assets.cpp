@@ -295,6 +295,8 @@ void LuaUiAssets::expose(lua_State* l, const Config& config, const fs::path& sto
     }
     lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 1); return 1; });
     lua_setfield(l, -2, "isReady");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushvalue(state, 1); return 1; });
+    lua_setfield(l, -2, "splitIcon");
     lua_pushcfunction(l, [](lua_State* state) {
         const auto& image = *static_cast<const TextureInfo*>(luaL_checkudata(state, 1, textureClass));
         size_t length = 0;
