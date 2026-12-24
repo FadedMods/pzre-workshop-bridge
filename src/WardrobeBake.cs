@@ -34,7 +34,7 @@ namespace PzreWorkshopBridge
             @"textures\HoleTextures", @"textures\patches", @"textures\shirtdecals"
         };
         private static readonly string[] StockInputs = {
-            "models", "items", "scripts", @"lua\shared\Translate\EN"
+            "models", "items", "scripts", @"lua\shared\Translate\EN", @"textures\WorldItems"
         };
         private static readonly string[] Definitions = {
             @"lua\shared\Definitions\HairOutfitDefinitions.lua", @"lua\shared\Definitions\UnderwearDefinition.lua",
@@ -92,6 +92,10 @@ namespace PzreWorkshopBridge
                         foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
                             files[file.Substring(stock.Length + 1)] = file;
                 }
+                string stockTexturesRoot = Path.Combine(stock, "textures");
+                if (Directory.Exists(stockTexturesRoot))
+                    foreach (string file in Directory.EnumerateFiles(stockTexturesRoot, "*.png", SearchOption.TopDirectoryOnly))
+                        files[file.Substring(stock.Length + 1)] = file;
                 foreach (string definition in Definitions.Concat(new[] { @"texturepacks\Tiles2x.pack" }))
                 {
                     string file = Path.Combine(stock, definition);
@@ -244,7 +248,6 @@ namespace PzreWorkshopBridge
                 BakeCache.PublishStaged(output, cache, produced.Concat(new[] { "wardrobe-assets.txt" }).ToArray());
                 int bakedTextures = produced.Count(file => file.EndsWith(".png", StringComparison.OrdinalIgnoreCase));
                 message = "Prepared the selected Workshop wardrobe and " + bakedTextures + " textures." +
-                    (bakedTextures > 4000 ? " WARNING: " + bakedTextures + " wardrobe textures exceed PZ:RE's 4096 texture pool limit (player skins/masks may render white; disable a large clothing pack)." : "") +
                     (resized > 0 ? " Resized " + resized + " staged wardrobe masks and patches." : "") +
                     (shared > 0 ? " Separated " + shared + " shared clothing and player textures." : "") +
                     (convertedMeshes > 0 ? " Translated " + convertedMeshes + " mod models for the fork." : "") +
@@ -656,8 +659,8 @@ namespace PzreWorkshopBridge
             using (var values = new MemoryStream())
             using (var writer = new BinaryWriter(values, Utf8, true))
             {
-                // v7 merges hairStyles.xml and beardStyles.xml with stock instead of overwriting.
-                writer.Write("wardrobe-v7");
+                // v8 stages top-level stock textures/*.png (emptyTexture, ClothingJeans, etc.) and textures/WorldItems.
+                writer.Write("wardrobe-v8");
                 if (adaptTextures)
                     writer.Write("wardrobe-textures-v1");
                 writer.Write(outfits);
