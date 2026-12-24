@@ -35,7 +35,8 @@ struct SandboxView {
     SandboxDeclarations declarations;
 };
 
-SandboxView readSandboxView(const unsigned char* state, const std::vector<std::filesystem::path>& mediaRoots);
+SandboxView readSandboxView(const unsigned char* state, const std::vector<std::filesystem::path>& mediaRoots,
+    const std::map<std::string, std::string>& overrides = {});
 std::optional<SandboxValue> readNativeSandboxValue(const unsigned char* state, std::string_view name);
 std::optional<SandboxValue> readLuaSandboxValue(lua_State* l, std::string_view name, const SandboxValue& declared);
 int sandboxDayLengthMinutes(const unsigned char* state);

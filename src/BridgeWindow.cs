@@ -68,6 +68,15 @@ namespace PzreWorkshopBridge
         private readonly BridgeButton restore = new BridgeButton("Restore", false);
         private readonly BridgeButton sort = new BridgeButton("Auto-sort", false) { Width = 110 };
         private readonly BridgeButton copyLogs = new BridgeButton("Copy logs", false) { Width = 120 };
+        private readonly ComboBox presetBox = new ComboBox {
+            DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = 190,
+            AccessibleName = "Saved mod presets", BackColor = Field, ForeColor = Paper
+        };
+        private readonly BridgeButton savePreset = new BridgeButton("Save preset", false) { Width = 104 };
+        private readonly BridgeButton deletePreset = new BridgeButton("Delete", false) { Width = 74 };
+        private readonly BridgeButton exportList = new BridgeButton("Export list", false) { Width = 96 };
+        private readonly BridgeButton importList = new BridgeButton("Import list", false) { Width = 96 };
+        private readonly BridgeButton sandboxBtn = new BridgeButton("Sandbox options", false) { Width = 142 };
         private readonly CheckBox profileMods = new BridgeCheckBox { Text = "Profile mods", AutoSize = true, ForeColor = Paper };
         private readonly BridgeButton forceTry = new BridgeButton("Force try", false) { Width = 96 };
         private readonly HashSet<string> forced = new HashSet<string>(StringComparer.Ordinal);
@@ -217,8 +226,9 @@ namespace PzreWorkshopBridge
             var divider = new Panel { Dock = DockStyle.Top, Height = 2, BackColor = Accent };
 
             var body = new TableLayoutPanel {
-                Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(18, 16, 18, 12), TabIndex = 1
+                Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(18, 14, 18, 12), TabIndex = 1
             };
+            body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -234,8 +244,36 @@ namespace PzreWorkshopBridge
             browse.Click += async (sender, args) => await Browse();
             body.Controls.Add(path, 0, 0);
 
+            presetBox.DrawMode = DrawMode.OwnerDrawFixed;
+            presetBox.ItemHeight = 22;
+            presetBox.DrawItem += (sender, args) =>
+            {
+                if (args.Index < 0) return;
+                bool sel = (args.State & DrawItemState.Selected) != 0;
+                using (var bg = new SolidBrush(sel ? Chosen : Field))
+                    args.Graphics.FillRectangle(bg, args.Bounds);
+                TextRenderer.DrawText(args.Graphics, presetBox.Items[args.Index].ToString(), presetBox.Font,
+                    new Rectangle(args.Bounds.Left + 6, args.Bounds.Top, args.Bounds.Width - 6, args.Bounds.Height),
+                    Paper, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+            };
+            presetBox.SelectedIndexChanged += (sender, args) => { if (!updating) ApplySelectedPreset(); };
+            savePreset.Click += (sender, args) => SaveCurrentPreset();
+            deletePreset.Click += (sender, args) => DeleteSelectedPreset();
+            exportList.Click += (sender, args) => ExportModList();
+            importList.Click += (sender, args) => ImportModList();
+            sandboxBtn.Click += (sender, args) => OpenSandboxOptions();
+            tips.SetToolTip(presetBox, "Switch between saved mod selection presets.");
+            tips.SetToolTip(savePreset, "Save the current checked mods and load order as a reusable preset.");
+            tips.SetToolTip(deletePreset, "Delete the currently selected preset.");
+            tips.SetToolTip(exportList, "Export the current mod selection and load order to a JSON or TXT file.");
+            tips.SetToolTip(importList, "Import a saved mod list (JSON or TXT), highlighting missing mods and dependencies.");
+            tips.SetToolTip(sandboxBtn, "Pre-configure mod-specific sandbox-options.txt settings before launching PZ: RE.");
+            var presetBar = Toolbar(4, Caption("Presets"), presetBox, savePreset, deletePreset, new Panel { Height = 1 }, exportList, importList, sandboxBtn);
+            presetBar.Margin = new Padding(0, 10, 0, 0);
+            body.Controls.Add(presetBar, 0, 1);
+
             var filters = Toolbar(2, count, Caption("Search (Ctrl+F)"), Wrap(search), selectedOnly, refresh, sort, forceTry);
-            filters.Margin = new Padding(0, 14, 0, 12);
+            filters.Margin = new Padding(0, 10, 0, 10);
             tips.SetToolTip(search, "Find a name, mod ID or source (Ctrl+F). Press Esc to clear.");
             search.TextChanged += (sender, args) => FilterMods();
             selectedOnly.CheckedChanged += (sender, args) => FilterMods();
@@ -244,7 +282,7 @@ namespace PzreWorkshopBridge
             forceTry.Click += (sender, args) => ToggleForced();
             tips.SetToolTip(forceTry, "Let a blocked mod try to run on this PZ: RE build anyway. It can still fail in the game; check the startup report.");
             tips.SetToolTip(sort, "Order all checked mods by dependency and load rules. Load mods or Launch saves the order.");
-            body.Controls.Add(filters, 0, 1);
+            body.Controls.Add(filters, 0, 2);
 
             StyleGrid(grid);
             grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Use", Width = 58, SortMode = DataGridViewColumnSortMode.NotSortable });
@@ -267,7 +305,7 @@ namespace PzreWorkshopBridge
                 if (grid.IsCurrentCellDirty)
                     grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
             };
-            body.Controls.Add(grid, 0, 2);
+            body.Controls.Add(grid, 0, 3);
             var infoFrame = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 10, 0, 0), BackColor = Line, Padding = new Padding(1) };
             var infoAccent = new Panel { Dock = DockStyle.Left, Width = 3, BackColor = Accent };
             var info = new Panel { Dock = DockStyle.Fill, BackColor = Panel, Padding = new Padding(14, 2, 12, 6) };
@@ -281,7 +319,7 @@ namespace PzreWorkshopBridge
             info.Controls.Add(dependencies);
             infoFrame.Controls.Add(info);
             infoFrame.Controls.Add(infoAccent);
-            body.Controls.Add(infoFrame, 0, 3);
+            body.Controls.Add(infoFrame, 0, 4);
 
             var actions = Toolbar(2, includeLocal, replaceNativeUi, new Panel { Height = 1 }, restore, load, launch);
             actions.Margin = new Padding(0, 12, 0, 0);
@@ -290,7 +328,7 @@ namespace PzreWorkshopBridge
             restore.Click += async (sender, args) => await Restore();
             tips.SetToolTip(restore, "Clear the saved runtime profile. The next launch will start without these mods.");
             tips.SetToolTip(replaceNativeUi, "Use the selected mods' interface during play and on the title and pause screens on supported builds. The fork UI returns when mods have nothing to draw.");
-            body.Controls.Add(actions, 0, 4);
+            body.Controls.Add(actions, 0, 5);
 
             var statusBar = new Panel { Dock = DockStyle.Bottom, Height = 36, BackColor = Panel };
             var statusTop = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Line };
@@ -310,7 +348,255 @@ namespace PzreWorkshopBridge
             details.Text = "Check the mods you want to use, then click Launch. Load mods saves the selection for later.";
             status.Text = "Looking for PZ: RE...";
             LoadArtwork();
+            RefreshPresetsList(null);
             Shown += async (sender, args) => await RefreshList();
+        }
+
+        private ModPreset BuildCurrentPreset(string name)
+        {
+            var preset = new ModPreset {
+                Name = name,
+                StockVersion = version.Text.Trim(),
+                ReplaceForkUi = replaceNativeUi.Checked
+            };
+            foreach (string id in selectionOrder)
+            {
+                DataGridViewRow row;
+                var mod = modRows.TryGetValue(id, out row) ? row.Tag as WorkshopMod : null;
+                preset.Mods.Add(new ModListEntry {
+                    ModId = id,
+                    WorkshopId = mod != null ? (mod.WorkshopId ?? "") : "",
+                    Name = mod != null ? mod.Name : id
+                });
+            }
+            return preset;
+        }
+
+        private void RefreshPresetsList(string selectName)
+        {
+            bool prev = updating;
+            updating = true;
+            try
+            {
+                presetBox.Items.Clear();
+                presetBox.Items.Add("(Select preset...)");
+                foreach (string name in ModPresetStore.ListPresets())
+                    presetBox.Items.Add(name);
+                if (!string.IsNullOrEmpty(selectName))
+                {
+                    int idx = presetBox.Items.IndexOf(selectName);
+                    presetBox.SelectedIndex = idx >= 0 ? idx : 0;
+                }
+                else
+                {
+                    presetBox.SelectedIndex = 0;
+                }
+                deletePreset.Enabled = !busy && presetBox.SelectedIndex > 0;
+            }
+            finally { updating = prev; }
+        }
+
+        private void SaveCurrentPreset()
+        {
+            if (selectionOrder.Length == 0)
+            {
+                SetStatus("Check at least one mod before saving a preset.");
+                return;
+            }
+            string defaultName = presetBox.SelectedIndex > 0 ? presetBox.SelectedItem.ToString() : "My Modpack";
+            string name = PromptInput("Save Mod Preset", "Preset name:", defaultName);
+            if (string.IsNullOrWhiteSpace(name)) return;
+            try
+            {
+                ModPresetStore.SavePreset(BuildCurrentPreset(name.Trim()));
+                RefreshPresetsList(name.Trim());
+                SetStatus("Saved preset \"" + name.Trim() + "\" (" + selectionOrder.Length + " mods).");
+            }
+            catch (Exception ex) { SetStatus("Could not save preset: " + ex.Message); }
+        }
+
+        private void DeleteSelectedPreset()
+        {
+            if (presetBox.SelectedIndex <= 0) return;
+            string name = presetBox.SelectedItem.ToString();
+            ModPresetStore.DeletePreset(name);
+            RefreshPresetsList(null);
+            SetStatus("Deleted preset \"" + name + "\".");
+        }
+
+        private void ApplySelectedPreset()
+        {
+            deletePreset.Enabled = !busy && presetBox.SelectedIndex > 0;
+            if (presetBox.SelectedIndex <= 0 || catalog == null) return;
+            string name = presetBox.SelectedItem.ToString();
+            try
+            {
+                var preset = ModPresetStore.LoadPreset(name);
+                ApplyImportedPreset(preset, false, "Preset: " + name, false);
+            }
+            catch (Exception ex) { SetStatus("Could not load preset: " + ex.Message); }
+        }
+
+        private void ExportModList()
+        {
+            if (selectionOrder.Length == 0)
+            {
+                SetStatus("Check at least one mod before exporting.");
+                return;
+            }
+            using (var dlg = new SaveFileDialog {
+                Title = "Export PZ:RE Mod List",
+                Filter = "JSON Mod List (*.json)|*.json|Plain Text Mod List (*.txt)|*.txt",
+                FileName = (presetBox.SelectedIndex > 0 ? presetBox.SelectedItem.ToString() : "pzre-modlist") + ".json"
+            })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    var preset = BuildCurrentPreset(Path.GetFileNameWithoutExtension(dlg.FileName));
+                    ModPresetStore.ExportToFile(dlg.FileName, preset);
+                    SetStatus("Exported " + preset.Mods.Count + " mods to " + Path.GetFileName(dlg.FileName) + ".");
+                }
+                catch (Exception ex) { SetStatus("Export failed: " + ex.Message); }
+            }
+        }
+
+        private void ImportModList()
+        {
+            if (catalog == null)
+            {
+                SetStatus("Wait for mod scan to finish before importing.");
+                return;
+            }
+            using (var dlg = new OpenFileDialog {
+                Title = "Import PZ:RE Mod List",
+                Filter = "Mod Lists (*.json;*.txt)|*.json;*.txt|JSON (*.json)|*.json|Text (*.txt)|*.txt|All files (*.*)|*.*"
+            })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    var preset = ModPresetStore.ImportFromFile(dlg.FileName);
+                    ApplyImportedPreset(preset, true, Path.GetFileName(dlg.FileName), true);
+                }
+                catch (Exception ex) { SetStatus("Import failed: " + ex.Message); }
+            }
+        }
+
+        private void ApplyImportedPreset(ModPreset preset, bool showReviewDialog, string sourceLabel, bool allowMergePrompt)
+        {
+            var matched = new List<string>();
+            var missing = new List<ModListEntry>();
+            var unresolvedDeps = new List<string>();
+            var byId = catalog.Mods.ToDictionary(m => m.Id, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var entry in preset.Mods)
+            {
+                WorkshopMod mod;
+                if (byId.TryGetValue(entry.ModId, out mod))
+                {
+                    if (!matched.Contains(mod.Id, StringComparer.Ordinal))
+                        matched.Add(mod.Id);
+                }
+                else
+                {
+                    missing.Add(entry);
+                }
+            }
+            foreach (string id in matched)
+            {
+                WorkshopMod mod = byId[id];
+                foreach (string req in mod.Requires)
+                {
+                    if (!Catalog.IsEmbedded(mod, req) && !byId.ContainsKey(req))
+                    {
+                        string msg = mod.Name + " requires " + req + " (missing)";
+                        if (!unresolvedDeps.Contains(msg)) unresolvedDeps.Add(msg);
+                    }
+                }
+            }
+
+            bool merge = false;
+            if (showReviewDialog || missing.Count > 0 || unresolvedDeps.Count > 0)
+            {
+                using (var review = new ModImportDialog(sourceLabel, preset.Mods.Count, matched, missing, unresolvedDeps, windowIcon))
+                {
+                    if (review.ShowDialog(this) != DialogResult.OK)
+                        return;
+                    merge = allowMergePrompt && review.MergeSelection;
+                }
+            }
+
+            var combined = merge
+                ? selectionOrder.Concat(matched.Where(id => !selectionOrder.Contains(id, StringComparer.Ordinal))).ToArray()
+                : matched.ToArray();
+            if (!merge)
+                replaceNativeUi.Checked = preset.ReplaceForkUi;
+            Fill(catalog, combined, selectionRoot, true);
+            SetStatus((merge ? "Merged " : "Loaded ") + matched.Count + " mods from " + sourceLabel +
+                (missing.Count > 0 ? " (" + missing.Count + " missing)." : "."));
+        }
+
+        private void OpenSandboxOptions()
+        {
+            if (catalog == null)
+            {
+                SetStatus("Wait for mod scan to finish first.");
+                return;
+            }
+            string root = NormalizeRoot(fork.Text.Trim());
+            if (root.Length == 0)
+            {
+                SetStatus("Select your PZ: RE game folder first.");
+                return;
+            }
+            var selectedMods = selectionOrder
+                .Select(id => { DataGridViewRow r; return modRows.TryGetValue(id, out r) ? r.Tag as WorkshopMod : null; })
+                .Where(m => m != null).ToList();
+            if (selectedMods.Count == 0)
+            {
+                SetStatus("Check at least one mod to configure its sandbox options.");
+                return;
+            }
+            string lang = language.SelectedIndex >= 0 && language.SelectedIndex < StockTranslations.Codes.Length
+                ? StockTranslations.Codes[language.SelectedIndex] : "EN";
+            var options = SandboxOptionsStore.ScanOptions(selectedMods, lang);
+            var overrides = SandboxOptionsStore.LoadOverrides(root);
+            using (var dlg = new SandboxOptionsDialog(options, overrides, windowIcon))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    SandboxOptionsStore.SaveOverrides(root, dlg.ResultOverrides);
+                    UpdateSandboxButtonLabel(root);
+                    SetStatus("Saved " + dlg.ResultOverrides.Count + " mod sandbox override(s). Click Load mods or Launch PZ:RE to apply.");
+                }
+            }
+        }
+
+        private void UpdateSandboxButtonLabel(string root)
+        {
+            int countOverrides = string.IsNullOrEmpty(root) ? 0 : SandboxOptionsStore.LoadOverrides(root).Count;
+            sandboxBtn.Text = countOverrides > 0 ? "Sandbox (" + countOverrides + ")" : "Sandbox options";
+        }
+
+        private string PromptInput(string title, string prompt, string defaultValue)
+        {
+            using (var f = new Form {
+                Text = title, Icon = windowIcon, FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false,
+                ClientSize = new Size(380, 128), BackColor = Ink, ForeColor = Paper, Font = new Font("Segoe UI", 9.5f)
+            })
+            {
+                f.HandleCreated += (s, e) => { try { int dark = 1; DwmSetWindowAttribute(f.Handle, 20, ref dark, sizeof(int)); } catch { } };
+                var lbl = new Label { Text = prompt, Left = 16, Top = 14, AutoSize = true, ForeColor = Muted };
+                var tb = new TextBox { Text = defaultValue, Left = 16, Top = 38, Width = 348, BackColor = Field, ForeColor = Paper, BorderStyle = BorderStyle.FixedSingle };
+                var ok = new BridgeButton("Save", true) { Left = 260, Top = 78, Width = 104, DialogResult = DialogResult.OK };
+                var cancel = new BridgeButton("Cancel", false) { Left = 152, Top = 78, Width = 98, DialogResult = DialogResult.Cancel };
+                f.Controls.AddRange(new Control[] { lbl, tb, cancel, ok });
+                f.AcceptButton = ok;
+                f.CancelButton = cancel;
+                return f.ShowDialog(this) == DialogResult.OK ? tb.Text : null;
+            }
         }
 
         private void LoadArtwork()
@@ -1022,6 +1308,7 @@ namespace PzreWorkshopBridge
                 grid.Rows[0].Selected = true;
             selectionRoot = root;
             UpdateChecks(resolved.Select(m => m.Id).ToArray());
+            UpdateSandboxButtonLabel(root);
             if (missing.Length > 0)
                 details.Text = "Selection unavailable with these scan settings. " + string.Join(", ", missing);
             tips.SetToolTip(status, string.Join(Environment.NewLine, catalog.Warnings.Take(8)));
@@ -1106,6 +1393,12 @@ namespace PzreWorkshopBridge
             grid.Enabled = !value;
             search.Enabled = !value;
             selectedOnly.Enabled = !value;
+            presetBox.Enabled = !value;
+            savePreset.Enabled = !value;
+            deletePreset.Enabled = !value && presetBox.SelectedIndex > 0;
+            exportList.Enabled = !value;
+            importList.Enabled = !value;
+            sandboxBtn.Enabled = !value;
             UseWaitCursor = value;
         }
 
@@ -1130,9 +1423,10 @@ namespace PzreWorkshopBridge
                     base.OnPaint(e);
                     return;
                 }
-                using (var bg = new SolidBrush(Parent != null ? Parent.BackColor : Ink))
+                Color bgColor = (Parent != null && Parent.BackColor.A == 255) ? Parent.BackColor : Panel;
+                using (var bg = new SolidBrush(bgColor))
                     e.Graphics.FillRectangle(bg, ClientRectangle);
-                int box = 14;
+                int box = 13;
                 int y = (Height - box) / 2;
                 var boxRect = new Rectangle(1, y, box, box);
                 using (var fill = new SolidBrush(Field))
@@ -1145,13 +1439,13 @@ namespace PzreWorkshopBridge
                 {
                     using (var check = new Pen(Muted, 2))
                     {
-                        e.Graphics.DrawLine(check, 4, y + 7, 7, y + 10);
-                        e.Graphics.DrawLine(check, 7, y + 10, 12, y + 4);
+                        e.Graphics.DrawLine(check, 4, y + 6, 6, y + 9);
+                        e.Graphics.DrawLine(check, 6, y + 9, 11, y + 3);
                     }
                 }
-                var textRect = new Rectangle(box + 6, 0, Width - box - 6, Height);
+                var textRect = new Rectangle(box + 5, 0, Width - box - 4, Height);
                 TextRenderer.DrawText(e.Graphics, Text, Font, textRect, Muted,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
             }
         }
 

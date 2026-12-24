@@ -357,6 +357,7 @@ namespace PzreWorkshopBridge
             if (layout == "5ac21e1a8")
                 rows.AddRange(WorldFluidBake.Prepare(root, runtimeFolder, resolved, out fluids, rows));
             if (language != "EN") StockTranslations.LocalizeAssets(root, rows, labels);
+            rows.AddRange(SandboxOptionsStore.ProfileRows(root));
             contents = new UTF8Encoding(false).GetBytes(string.Join("\r\n", rows) + "\r\n");
             ForkInstall.WriteAtomic(profileFile, contents);
             // Stage game-libs.jar and FMOD/ImGui natives after profile.tsv exists so fresh installs work on first launch.

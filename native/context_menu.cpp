@@ -1380,6 +1380,8 @@ struct ModSurface {
     int width = 0;
     int height = 0;
     POINT origin{};
+    RECT lastDirty{};
+    bool hasDirty = false;
     bool shown = false;
     bool replacementVisible = false;
     std::vector<ModDraw> commands;
@@ -1399,6 +1401,8 @@ struct ModSurface {
         bitmap = nullptr;
         previousBitmap = nullptr;
         pixels = nullptr;
+        lastDirty = {};
+        hasDirty = false;
     }
 
     bool resize(HDC screen, int newWidth, int newHeight)
@@ -1846,7 +1850,28 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
     }
     auto* bits = surface.pixels;
     const int pitch = pixelWidth * 4;
-    std::memset(bits, 0, static_cast<size_t>(pitch) * static_cast<size_t>(pixelHeight));
+    if (surface.hasDirty && !IsRectEmpty(&surface.lastDirty)) {
+        const LONG top = std::max<LONG>(0, surface.lastDirty.top);
+        const LONG bottom = std::min<LONG>(pixelHeight, surface.lastDirty.bottom);
+        const LONG left = std::max<LONG>(0, surface.lastDirty.left);
+        const LONG right = std::min<LONG>(pixelWidth, surface.lastDirty.right);
+        if (left < right && top < bottom) {
+            const size_t rowSpan = static_cast<size_t>(right - left) * 4u;
+            for (LONG row = top; row < bottom; ++row)
+                std::memset(bits + static_cast<size_t>(row) * static_cast<size_t>(pitch) + static_cast<size_t>(left) * 4u, 0, rowSpan);
+        }
+    } else {
+        std::memset(bits, 0, static_cast<size_t>(pitch) * static_cast<size_t>(pixelHeight));
+    }
+    RECT currentDirty{pixelWidth, pixelHeight, 0, 0};
+    const auto includeDirty = [&](const RECT& r) {
+        if (IsRectEmpty(&r))
+            return;
+        currentDirty.left = std::min(currentDirty.left, std::max<LONG>(0, r.left));
+        currentDirty.top = std::min(currentDirty.top, std::max<LONG>(0, r.top));
+        currentDirty.right = std::max(currentDirty.right, std::min<LONG>(pixelWidth, r.right));
+        currentDirty.bottom = std::max(currentDirty.bottom, std::min<LONG>(pixelHeight, r.bottom));
+    };
     bool visible = !interactive;
     if (hasViewpoint) {
         if (vpCopy.empty()) {
@@ -1857,6 +1882,7 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
         }
         if (!vpCopy.empty()) {
             blitViewpointOverlay(bits, pixelWidth, pixelHeight, pitch, vpCopy.data(), vpW, vpH);
+            includeDirty({0, 0, pixelWidth, pixelHeight});
             visible = true;
         }
     }
@@ -1871,20 +1897,37 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
             const int alpha = channel(command.a);
             const auto area = drawBounds(pixelWidth, pixelHeight, command, command.x, command.y, command.w, command.h);
             painted = alpha > 0 && !IsRectEmpty(&area);
+            if (painted)
+                includeDirty(area);
             for (LONG destY = area.top; painted && destY < area.bottom; ++destY) {
                 for (LONG destX = area.left; destX < area.right; ++destX) {
                     blend(bits + destY * pitch + destX * 4, red, green, blue, alpha);
                 }
             }
         }
-        else if (command.kind == "line")
+        else if (command.kind == "line") {
             painted = paintLine(bits, pitch, width, height, command);
-        else if (command.kind == "sector")
+            if (painted)
+                includeDirty({0, 0, pixelWidth, pixelHeight});
+        }
+        else if (command.kind == "sector") {
             painted = paintSector(bits, pitch, pixelWidth, pixelHeight, command);
-        else if (command.kind == "tex" || command.kind == "nine-patch")
+            if (painted)
+                includeDirty(drawBounds(pixelWidth, pixelHeight, command, command.x - command.w, command.y - command.h, command.w * 2, command.h * 2));
+        }
+        else if (command.kind == "tex" || command.kind == "nine-patch") {
             painted = paintTexture(bits, pitch, pixelWidth, pixelHeight, command);
-        else if (command.kind == "text")
+            if (painted)
+                includeDirty(drawBounds(pixelWidth, pixelHeight, command, command.x, command.y, command.w, command.h));
+        }
+        else if (command.kind == "text") {
             painted = paintText(bits, pitch, pixelWidth, pixelHeight, command, screen, font);
+            if (painted) {
+                const int padW = command.w > 0 ? command.w + 64 : pixelWidth;
+                const int padH = command.h > 0 ? command.h + 40 : 80;
+                includeDirty(drawBounds(pixelWidth, pixelHeight, command, command.x - 32, command.y - 8, padW, padH));
+            }
+        }
         else if (command.kind == "model") {
             const auto area = drawBounds(pixelWidth, pixelHeight, command, command.x, command.y, command.w, command.h);
             // A small alpha keeps the stock widget clickable over the native portrait.
@@ -1892,6 +1935,8 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
             const bool hasArea = !IsRectEmpty(&area);
             painted = pixel != 0 && hasArea;
             if (hasArea) {
+                if (painted)
+                    includeDirty(area);
                 for (LONG row = area.top; row < area.bottom; ++row) {
                     auto* first = reinterpret_cast<uint32_t*>(bits + row * pitch) + area.left;
                     std::fill_n(first, area.right - area.left, pixel);
@@ -1904,6 +1949,7 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
     for (const auto& hit : pointerMask) {
         const auto area = drawBounds(pixelWidth, pixelHeight, {}, hit.x, hit.y, hit.width, hit.height);
         visible = visible || !IsRectEmpty(&area);
+        includeDirty(area);
         for (LONG row = area.top; row < area.bottom; ++row) {
             for (LONG column = area.left; column < area.right; ++column) {
                 auto& alpha = bits[row * pitch + column * 4 + 3];
@@ -1912,10 +1958,43 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
             }
         }
     }
+    if (currentDirty.left >= currentDirty.right || currentDirty.top >= currentDirty.bottom)
+        currentDirty = {0, 0, 0, 0};
+    RECT uploadDirty = currentDirty;
+    if (surface.hasDirty && !IsRectEmpty(&surface.lastDirty)) {
+        if (IsRectEmpty(&uploadDirty)) {
+            uploadDirty = surface.lastDirty;
+        } else {
+            uploadDirty.left = std::min(uploadDirty.left, surface.lastDirty.left);
+            uploadDirty.top = std::min(uploadDirty.top, surface.lastDirty.top);
+            uploadDirty.right = std::max(uploadDirty.right, surface.lastDirty.right);
+            uploadDirty.bottom = std::max(uploadDirty.bottom, surface.lastDirty.bottom);
+        }
+    }
     SIZE size{pixelWidth, pixelHeight};
     POINT source{0, 0};
     BLENDFUNCTION blendFunction{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    const bool shown = visible && UpdateLayeredWindow(window, screen, &origin, &size, surface.dc, &source, 0, &blendFunction, ULW_ALPHA) != FALSE;
+    bool shown = false;
+    if (visible) {
+        if (surface.shown && surface.origin.x == origin.x && surface.origin.y == origin.y &&
+            !IsRectEmpty(&uploadDirty)) {
+            UPDATELAYEREDWINDOWINFO info{};
+            info.cbSize = sizeof(info);
+            info.hdcDst = screen;
+            info.pptDst = &origin;
+            info.psize = &size;
+            info.hdcSrc = surface.dc;
+            info.pptSrc = &source;
+            info.pblend = &blendFunction;
+            info.dwFlags = ULW_ALPHA;
+            info.prcDirty = &uploadDirty;
+            shown = UpdateLayeredWindowIndirect(window, &info) != FALSE;
+        } else {
+            shown = UpdateLayeredWindow(window, screen, &origin, &size, surface.dc, &source, 0, &blendFunction, ULW_ALPHA) != FALSE;
+        }
+    }
+    surface.lastDirty = currentDirty;
+    surface.hasDirty = true;
     ReleaseDC(nullptr, screen);
     if (shown != surface.shown)
         ShowWindow(window, shown ? SW_SHOWNA : SW_HIDE);

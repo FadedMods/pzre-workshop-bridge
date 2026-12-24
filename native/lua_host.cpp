@@ -6,6 +6,7 @@
 #include "lua_api_profile.hpp"
 #include <windows.h>
 #include <intrin.h>
+#include <deque>
 #include "actor_status.hpp"
 #include "animation_variables.hpp"
 #include "climate.hpp"
@@ -2161,6 +2162,7 @@ end
     void handForkToMods(UiScene uiScene = UiScene::None)
     {
         const GameplayTimingScope timing(GameplayPhase::LuaUi);
+        const ReadableScope uiReads;
         const bool previewSupported = modelPreviewsSupported();
         const bool stockWidgets = nativeUiHooksAvailable();
         if (previewSupported)
@@ -3089,6 +3091,8 @@ private:
     uint64_t zombieMemoPass = 0;
     std::optional<uint32_t> derivedHands[2];
     std::optional<size_t> containerRowsSeen;
+    std::deque<LuaInventory::FilledContainer> pendingFilledContainers;
+    std::deque<ZombieState> pendingCreatedZombies;
     double derivedSeconds = 0;
     double lastDerivedSwing = -1;
     double lastPlayerAttack = -1;
@@ -3102,6 +3106,8 @@ private:
         lastDerivedSwing = -1;
         lastPlayerAttack = -1;
         containerRowsSeen.reset();
+        pendingFilledContainers.clear();
+        pendingCreatedZombies.clear();
     }
 
     static int pushPlayerOnly(lua_State* l)
@@ -3133,16 +3139,34 @@ private:
             last = id;
         }
         // ItemPickerJava.fillContainerInternal: (room name or "all", container type, container).
-        for (const auto& container : inventory.takeFilledContainers(containerRowsSeen)) {
-            std::string room = grid.roomNameAt(container.x, container.y, container.z);
-            if (room.empty())
-                room = "all";
-            fire("OnFillContainer", [this, &room, &container](lua_State* l) {
-                lua_pushlstring(l, room.data(), room.size());
-                lua_pushlstring(l, container.type.data(), container.type.size());
-                inventory.pushFilledContainer(l, container.id);
-                return 3;
-            });
+        // Pace large world-entry / chunk-load bursts across frames (6 ms budget, min 4/frame)
+        // so mods like GaelGunStoreShootFix don't stall frame 1 for 300+ ms.
+        for (auto& container : inventory.takeFilledContainers(containerRowsSeen))
+            pendingFilledContainers.push_back(std::move(container));
+        if (!pendingFilledContainers.empty()) {
+            LARGE_INTEGER freq{}, start{}, now{};
+            QueryPerformanceFrequency(&freq);
+            QueryPerformanceCounter(&start);
+            const int64_t budgetTicks = (freq.QuadPart * 6) / 1000;
+            size_t processed = 0;
+            while (!pendingFilledContainers.empty()) {
+                const auto container = std::move(pendingFilledContainers.front());
+                pendingFilledContainers.pop_front();
+                std::string room = grid.roomNameAt(container.x, container.y, container.z);
+                if (room.empty())
+                    room = "all";
+                fire("OnFillContainer", [this, &room, &container](lua_State* l) {
+                    lua_pushlstring(l, room.data(), room.size());
+                    lua_pushlstring(l, container.type.data(), container.type.size());
+                    inventory.pushFilledContainer(l, container.id);
+                    return 3;
+                });
+                if (++processed >= 4 && budgetTicks > 0) {
+                    QueryPerformanceCounter(&now);
+                    if (now.QuadPart - start.QuadPart >= budgetTicks)
+                        break;
+                }
+            }
         }
         fireDerivedZombieEvents();
     }
@@ -3208,11 +3232,28 @@ private:
         clearWorkshopRetirements();
         zombieMemosPrimed = true;
 
-        for (const auto& zombie : created)
-            fire("OnZombieCreate", [this, &zombie](lua_State* l) {
-                grid.pushZombie(l, zombie);
-                return 1;
-            });
+        for (auto& zombie : created)
+            pendingCreatedZombies.push_back(std::move(zombie));
+        if (!pendingCreatedZombies.empty()) {
+            LARGE_INTEGER freq{}, start{}, now{};
+            QueryPerformanceFrequency(&freq);
+            QueryPerformanceCounter(&start);
+            const int64_t budgetTicks = (freq.QuadPart * 6) / 1000;
+            size_t processed = 0;
+            while (!pendingCreatedZombies.empty()) {
+                const auto zombie = pendingCreatedZombies.front();
+                pendingCreatedZombies.pop_front();
+                fire("OnZombieCreate", [this, &zombie](lua_State* l) {
+                    grid.pushZombie(l, zombie);
+                    return 1;
+                });
+                if (++processed >= 4 && budgetTicks > 0) {
+                    QueryPerformanceCounter(&now);
+                    if (now.QuadPart - start.QuadPart >= budgetTicks)
+                        break;
+                }
+            }
+        }
         const EventArguments playerAndWeapon = [this](lua_State* l) {
             playerInstance(l);
             inventory.pushPlayerHand(l, false);

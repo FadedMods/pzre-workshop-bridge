@@ -668,7 +668,8 @@ int singleton(lua_State* l)
 }
 }
 
-SandboxView readSandboxView(const unsigned char* state, const std::vector<fs::path>& mediaRoots)
+SandboxView readSandboxView(const unsigned char* state, const std::vector<fs::path>& mediaRoots,
+    const std::map<std::string, std::string>& overrides)
 {
     SandboxView view;
     view.record = state;
@@ -683,6 +684,49 @@ SandboxView readSandboxView(const unsigned char* state, const std::vector<fs::pa
         } catch (const std::runtime_error& error) {
             noteLoad("sandbox", file.u8string().c_str(), false, error.what());
         }
+    }
+    size_t appliedOverrides = 0;
+    for (const auto& [name, rawValue] : overrides) {
+        auto it = view.declarations.find(name);
+        if (it == view.declarations.end())
+            continue;
+        auto& decl = it->second;
+        const std::string_view text = trim(rawValue);
+        if (decl.type == "boolean") {
+            decl.value = equalIgnoringAsciiCase(text, "true") || text == "1";
+        } else if (decl.type == "string") {
+            decl.value = std::string(rawValue);
+        } else if (decl.type == "integer") {
+            const auto parsed = number<int32_t>(text);
+            if (!parsed) continue;
+            int32_t v = *parsed;
+            if (decl.min && v < static_cast<int32_t>(*decl.min)) v = static_cast<int32_t>(*decl.min);
+            if (decl.max && v > static_cast<int32_t>(*decl.max)) v = static_cast<int32_t>(*decl.max);
+            decl.value = v;
+        } else if (decl.type == "double") {
+            const auto parsed = number<double>(text);
+            if (!parsed || !std::isfinite(*parsed)) continue;
+            double v = *parsed;
+            if (decl.min && v < *decl.min) v = *decl.min;
+            if (decl.max && v > *decl.max) v = *decl.max;
+            decl.value = v;
+        } else if (decl.type == "enum") {
+            const auto parsed = number<int32_t>(text);
+            if (!parsed) continue;
+            int32_t v = *parsed;
+            const int32_t maxVal = decl.numValues ? *decl.numValues : 1;
+            if (v < 1) v = 1;
+            if (v > maxVal) v = maxVal;
+            decl.value = v;
+        } else {
+            continue;
+        }
+        view.defaults.insert_or_assign(name, decl.value);
+        ++appliedOverrides;
+    }
+    if (appliedOverrides > 0) {
+        const auto detail = std::to_string(appliedOverrides) + " bridge override(s)";
+        noteLoad("sandbox", "overrides", true, detail.c_str());
     }
     return view;
 }

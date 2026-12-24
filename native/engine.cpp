@@ -175,7 +175,7 @@ struct ScopedRange {
     bool canWrite = false;
 };
 thread_local int readableScopes = 0;
-thread_local std::array<ScopedRange, 128> scopedRanges{};
+thread_local std::array<ScopedRange, 256> scopedRanges{};
 thread_local size_t nextScopedRange = 0;
 }
 
@@ -602,6 +602,11 @@ Config readConfig(const fs::path& path)
         }
         else if (kind == "media-root")
             config.mediaRoots.push_back(fs::u8path(value));
+        else if (kind == "sandbox-option") {
+            const auto tab = value.find('\t');
+            if (tab != std::string::npos && tab > 0)
+                config.sandboxOverrides[value.substr(0, tab)] = value.substr(tab + 1);
+        }
         else if (kind == "bump-hit") {
             const auto tab = value.find('\t');
             int percent = 0;
@@ -829,7 +834,7 @@ ModOverlays runMods(const unsigned char* image, bool withLoot, void* context)
             fiveAcLayout() ? fiveAcSandboxRva : deb8Layout() ? deb8SandboxRva : ef4SandboxRva;
         const auto* record = image ? image + sandboxRva : nullptr;
         sandbox = std::make_shared<SandboxView>(readSandboxView(
-            record && readable(record, ef4SandboxBytes) ? record : nullptr, config.mediaRoots));
+            record && readable(record, ef4SandboxBytes) ? record : nullptr, config.mediaRoots, config.sandboxOverrides));
     }
     if (config.lua.empty() && config.jars.empty() && !config.legacyJava &&
         (!townWorldLayout() || config.stockLuaRoot.empty()) && (!sandbox || sandbox->defaults.empty()))
