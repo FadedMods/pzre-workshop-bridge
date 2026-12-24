@@ -921,12 +921,14 @@ int LuaGrid::squareEdge(lua_State* l)
         return 1;
     }
 
-    if (operation != EdgeQuery::Structure) {
-        const bool blocked = townBlockedBetween(image, world.context, from.x, from.y, to->x, to->y, from.z);
-        lua_pushboolean(l, operation == EdgeQuery::Blocked ? blocked : !blocked);
+    if (operation == EdgeQuery::Blocked) {
+        lua_pushboolean(l, townBlockedBetween(image, world.context, from.x, from.y, to->x, to->y, from.z));
         return 1;
     }
 
+    // Reachability (canReachTo) checks wall/door edges between tiles, not whether the
+    // destination tile can be walked into (solid furniture containers like bookshelves,
+    // counters, fridges and crates must be reachable from adjacent tiles).
     const auto structure = [&](int x, int y, bool north) {
         const auto tile = townTileSurface(image, x, y, from.z, world.context);
         if ((tile && (north ? tile->northBoundary : tile->westBoundary)) ||
@@ -947,7 +949,8 @@ int LuaGrid::squareEdge(lua_State* l)
         (from.y != to->y && structure(x, to->y, false)));
     const bool hasNorth = from.y != to->y && (structure(from.x, y, true) ||
         (from.x != to->x && structure(to->x, y, true)));
-    lua_pushboolean(l, hasWest || hasNorth);
+    const bool walled = hasWest || hasNorth;
+    lua_pushboolean(l, operation == EdgeQuery::Reachable ? !walled : walled);
     return 1;
 }
 

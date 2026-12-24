@@ -244,6 +244,45 @@ function UIElement.new(widget)
   function element:DrawLine(x, y, endX, endY, r, g, b, a)
     recordDraw("DrawLine", x, y, endX, endY, r, g, b, a)
   end
+  function element:DrawItemIcon(item, x, y, a, w, h)
+    if not item then return end
+    local tex = type(item.getTex) == "function" and item:getTex() or nil
+    if not tex then return end
+    local r = type(item.getR) == "function" and tonumber(item:getR()) or 1
+    local g = type(item.getG) == "function" and tonumber(item:getG()) or 1
+    local b = type(item.getB) == "function" and tonumber(item:getB()) or 1
+    local alpha = tonumber(a) or 1
+    local tw, th = texBounds(tex)
+    local dw, dh = tonumber(w) or tw, tonumber(h) or th
+    if dw > 0 and dh > 0 and tw > 0 and th > 0 then
+      local scale = math.min(dw / tw, dh / th)
+      local rw, rh = tw * scale, th * scale
+      local rx = (tonumber(x) or 0) + (dw - rw) * 0.5
+      local ry = (tonumber(y) or 0) + (dh - rh) * 0.5
+      recordDraw("DrawTextureScaledColor", tex, rx, ry, rw, rh, r, g, b, alpha)
+    end
+  end
+  function element:DrawScriptItemIcon(scriptItem, x, y, a, w, h)
+    if not scriptItem then return end
+    local tex = type(scriptItem.getNormalTexture) == "function" and scriptItem:getNormalTexture() or nil
+    if not tex and type(scriptItem.getIcon) == "function" then
+      local icon = scriptItem:getIcon()
+      if type(icon) == "string" and icon ~= "" then
+        tex = getTexture("Item_" .. icon) or getTexture("media/textures/Item_" .. icon .. ".png")
+      end
+    end
+    if not tex then return end
+    local alpha = tonumber(a) or 1
+    local tw, th = texBounds(tex)
+    local dw, dh = tonumber(w) or tw, tonumber(h) or th
+    if dw > 0 and dh > 0 and tw > 0 and th > 0 then
+      local scale = math.min(dw / tw, dh / th)
+      local rw, rh = tw * scale, th * scale
+      local rx = (tonumber(x) or 0) + (dw - rw) * 0.5
+      local ry = (tonumber(y) or 0) + (dh - rh) * 0.5
+      recordDraw("DrawTextureScaledColor", tex, rx, ry, rw, rh, 1, 1, 1, alpha)
+    end
+  end
   return element
 end
 
@@ -930,6 +969,12 @@ end
 
 function pzre.worldRightClick(x, y)
   if liveUi ~= uiScenes.world then return false end
+  if not ISContextMenu or type(ISContextMenu.get) ~= "function" then
+    pcall(require, "ISUI/ISContextMenu")
+  end
+  if not ISWorldObjectContextMenu or type(ISWorldObjectContextMenu.createMenu) ~= "function" then
+    pcall(require, "ISUI/ISWorldObjectContextMenu")
+  end
   local player = getSpecificPlayer and getSpecificPlayer(0) or nil
   if not player then return false end
   local worldObjects = {}

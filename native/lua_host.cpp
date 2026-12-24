@@ -868,6 +868,11 @@ end
                 lua_pushnumber(state, 0.0);
                 return 1;
             });
+            method(l, "getFallTime", [](lua_State* state) {
+                checkedPlayer(state);
+                lua_pushnumber(state, 0.0);
+                return 1;
+            });
             method(l, "getTimeSurvived", [](lua_State* state) {
                 checkedPlayer(state);
                 lua_pushliteral(state, "0 hours");
@@ -1540,8 +1545,11 @@ end
                 activePhase = LuaPhase::Shared;
                 loadStockAtStartup("keyBinding");
                 activePhase = LuaPhase::Client;
-                if (replaceNativeUi)
+                if (replaceNativeUi) {
+                    loadStockAtStartup("ISUI/ISContextMenu");
+                    loadStockAtStartup("ISUI/ISWorldObjectContextMenu");
                     loadStockPlayerData();
+                }
             }
             activePhase = LuaPhase::Server;
             loadStockAtStartup("BuildingObjects/ISBuildingObject");
