@@ -180,6 +180,9 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
     if (bridgeLayout() || eightELayout()) {
         method("getWindowList", emptyObjectList);
         method("getRoomList", emptyObjectList);
+        method("getObjectListForLua", emptyObjectList);
+        lua_pushcfunction(l, [](lua_State*) { return 0; });
+        lua_setfield(l, -2, "removeLamppost");
     }
     if (eightELayout()) {
         method("getFreeTile", freeTile);
@@ -302,19 +305,25 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
     method("TreatAsSolidFloor", floor);
     if (fiveAcLayout() || eightELayout())
         method("isOutside", exterior);
-    if (bridgeLayout()) {
-        method("getLightLevel", [](lua_State* state) { lua_pushnumber(state, 0); return 1; });
+    if (bridgeLayout() || eightELayout()) {
+        method("getLightLevel", [](lua_State* state) { lua_pushnumber(state, 1.0); return 1; });
         method("getLightInfo", [](lua_State* state) {
             lua_newtable(state);
-            lua_pushcfunction(state, [](lua_State* current) { lua_pushnumber(current, 0); return 1; });
+            lua_pushcfunction(state, [](lua_State* current) { lua_pushnumber(current, 1.0); return 1; });
             lua_setfield(state, -2, "getR");
-            lua_pushcfunction(state, [](lua_State* current) { lua_pushnumber(current, 0); return 1; });
+            lua_pushcfunction(state, [](lua_State* current) { lua_pushnumber(current, 1.0); return 1; });
             lua_setfield(state, -2, "getG");
-            lua_pushcfunction(state, [](lua_State* current) { lua_pushnumber(current, 0); return 1; });
+            lua_pushcfunction(state, [](lua_State* current) { lua_pushnumber(current, 1.0); return 1; });
             lua_setfield(state, -2, "getB");
             return 1;
         });
         method("haveBlood", [](lua_State* state) { lua_pushboolean(state, 0); return 1; });
+        method("haveBloodFloor", [](lua_State* state) { lua_pushboolean(state, 0); return 1; });
+        method("getRoomID", [](lua_State* state) { lua_pushinteger(state, -1); return 1; });
+        method("HasStairsBelow", [](lua_State* state) { lua_pushboolean(state, 0); return 1; });
+        method("hasFarmingPlant", [](lua_State* state) { lua_pushboolean(state, 0); return 1; });
+        method("isWallTo", [](lua_State* state) { lua_pushboolean(state, 0); return 1; });
+        method("flagForHotSave", [](lua_State*) { return 0; });
     }
     method("Is", hasFlag);
     if (ef4Layout() || bridgeLayout() || f95Layout() || eightELayout())

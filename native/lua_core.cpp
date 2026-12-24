@@ -1094,7 +1094,12 @@ void exposeCore(lua_State* l, const std::string& stockVersion)
         // Stock's default: the hotbar and emote radial menus toggle on a key press (ISHotbar, ISEmoteRadialMenu).
         {"getOptionRadialMenuKeyToggle", [](lua_State* state) { lua_pushboolean(state, radialMenuKeyToggle); return 1; }},
         {"setOptionRadialMenuKeyToggle", [](lua_State* state) { radialMenuKeyToggle = lua_toboolean(state, 2) != 0; return 0; }},
-        {"getOptionFontSizeReal", fontSize}, {"getGoodHighlitedColor", highlightColor<true>},
+        {"getOptionFontSizeReal", fontSize}, {"getOptionFontSize", fontSize},
+        {"getOptionClock24Hour", [](lua_State* state) { lua_pushboolean(state, 0); return 1; }},
+        {"getOptionShowValidTargetReticleTexture", [](lua_State* state) { lua_pushboolean(state, 1); return 1; }},
+        {"addKeyBinding", [](lua_State*) { return 0; }},
+        {"getKeyBinding", getKey},
+        {"getGoodHighlitedColor", highlightColor<true>},
         {"getBadHighlitedColor", highlightColor<false>},
         {"getOptionSoundVolume", [](lua_State* state) { lua_pushinteger(state, coreVolumeOption(0)); return 1; }},
         {"setOptionSoundVolume", [](lua_State* state) { setCoreVolumeOption(0, luaL_checknumber(state, 2)); return 0; }},

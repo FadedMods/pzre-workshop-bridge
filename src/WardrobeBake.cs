@@ -22,6 +22,8 @@ namespace PzreWorkshopBridge
         private const string Body = @"zombie\MaleBody.x";
         private const string FileGuids = "fileGuidTable.xml";
         private const string Outfits = @"clothing\clothing.xml";
+        private const string HairStyles = @"hairStyles\hairStyles.xml";
+        private const string BeardStyles = @"hairStyles\beardStyles.xml";
         private const string ModelRoot = @"models_X\";
         private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
         private static readonly Encoding Utf8 = new UTF8Encoding(false);
@@ -116,6 +118,28 @@ namespace PzreWorkshopBridge
                 foreach (var entry in selected.Where(file => Paths.Equals(file.Key, Media + Outfits)))
                     MergeXml(outfits, LoadXml(entry.Value, "outfitManager"), node => node.Name + ":" + Field(node, "m_Name"));
 
+                string hairStylesText = null;
+                string stockHairPath = Path.Combine(stock, HairStyles);
+                var modHairFiles = selected.Where(file => Paths.Equals(file.Key, Media + HairStyles)).ToArray();
+                if (modHairFiles.Length > 0 && File.Exists(stockHairPath))
+                {
+                    XmlDocument hairDoc = LoadXml(stockHairPath, "hairStyles");
+                    foreach (var entry in modHairFiles)
+                        MergeXml(hairDoc, LoadXml(entry.Value, "hairStyles"), node => node.Name + ":" + Field(node, "name"));
+                    hairStylesText = hairDoc.OuterXml;
+                }
+
+                string beardStylesText = null;
+                string stockBeardPath = Path.Combine(stock, BeardStyles);
+                var modBeardFiles = selected.Where(file => Paths.Equals(file.Key, Media + BeardStyles)).ToArray();
+                if (modBeardFiles.Length > 0 && File.Exists(stockBeardPath))
+                {
+                    XmlDocument beardDoc = LoadXml(stockBeardPath, "beardStyles");
+                    foreach (var entry in modBeardFiles)
+                        MergeXml(beardDoc, LoadXml(entry.Value, "beardStyles"), node => node.Name + ":" + Field(node, "name"));
+                    beardStylesText = beardDoc.OuterXml;
+                }
+
                 XmlDocument guids = LoadXml(Path.Combine(stock, FileGuids), "fileGuidTable");
                 foreach (var entry in selected.Where(file => Paths.Equals(file.Key, Media + FileGuids)))
                     MergeXml(guids, LoadXml(entry.Value, "fileGuidTable"), node => Field(node, "guid"));
@@ -173,6 +197,16 @@ namespace PzreWorkshopBridge
                 TranslateModels(files, stock, media, log, out convertedMeshes, out unreadableMeshes);
                 File.WriteAllText(Path.Combine(media, FileGuids), guidsText, Utf8);
                 File.WriteAllText(Path.Combine(media, Outfits), outfitsText, Utf8);
+                if (hairStylesText != null)
+                {
+                    Directory.CreateDirectory(Path.Combine(media, "hairStyles"));
+                    File.WriteAllText(Path.Combine(media, HairStyles), hairStylesText, Utf8);
+                }
+                if (beardStylesText != null)
+                {
+                    Directory.CreateDirectory(Path.Combine(media, "hairStyles"));
+                    File.WriteAllText(Path.Combine(media, BeardStyles), beardStylesText, Utf8);
+                }
                 var customLocations = new Dictionary<string, string>(Paths);
                 var modClothing = new HashSet<string>(selected.Where(IsClothingItem)
                     .Select(file => Path.GetFileNameWithoutExtension(file.Key)), Paths);
@@ -603,8 +637,8 @@ namespace PzreWorkshopBridge
             using (var values = new MemoryStream())
             using (var writer = new BinaryWriter(values, Utf8, true))
             {
-                // v6 preserves custom body slots with path components, e.g. apk:3/4Hat.
-                writer.Write("wardrobe-v6");
+                // v7 merges hairStyles.xml and beardStyles.xml with stock instead of overwriting.
+                writer.Write("wardrobe-v7");
                 if (adaptTextures)
                     writer.Write("wardrobe-textures-v1");
                 writer.Write(outfits);

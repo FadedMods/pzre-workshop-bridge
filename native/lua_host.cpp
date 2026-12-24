@@ -414,8 +414,16 @@ end
         method(l, "getInstance", playerInstance);
         if (bridgeLayout() || eightELayout())
             method(l, "getPlayers", localPlayers);
+        method(l, "getPlayerIndex", [](lua_State* state) { lua_pushinteger(state, 0); return 1; });
         method(l, "getUnwantedModDataString", unwantedModDataString);
         lua_setglobal(l, "IsoPlayer");
+
+        lua_newtable(l);
+        method(l, "isSafehouseAllowLoot", [](lua_State* state) { lua_pushboolean(state, 1); return 1; });
+        method(l, "isSafeHouse", [](lua_State* state) { lua_pushnil(state); return 1; });
+        method(l, "hasSafehouse", [](lua_State* state) { lua_pushnil(state); return 1; });
+        method(l, "getSafeHouseList", [](lua_State* state) { pushArrayList(state); return 1; });
+        lua_setglobal(l, "SafeHouse");
         luaL_newmetatable(l, "pzre.Player");
         lua_pushvalue(l, -1);
         lua_setfield(l, -2, "__index");
@@ -802,6 +810,93 @@ end
             method(l, "isPlayerMoving", playerIsMovingWithGait);
             method(l, "isClimbing", playerHasStatus<ActorStatusFlag::Climbing>);
             method(l, "getTimedActionTimeModifier", playerTimedActionTimeModifier);
+            method(l, "IsRunning", playerHasStatus<ActorStatusFlag::Running>);
+            method(l, "isLocal", [](lua_State* state) { checkedPlayer(state); lua_pushboolean(state, 1); return 1; });
+            method(l, "getIsNPC", [](lua_State* state) { checkedPlayer(state); lua_pushboolean(state, 0); return 1; });
+            method(l, "isExistInTheWorld", [](lua_State* state) { checkedPlayer(state); lua_pushboolean(state, 1); return 1; });
+            method(l, "getSteamID", [](lua_State* state) { checkedPlayer(state); lua_pushinteger(state, 0); return 1; });
+            method(l, "isDriving", [](lua_State* state) {
+                checkedPlayer(state);
+                playerVehicle(state);
+                const bool driving = !lua_isnil(state, -1);
+                lua_pop(state, 1);
+                lua_pushboolean(state, driving);
+                return 1;
+            });
+            method(l, "getUseableVehicle", playerVehicle);
+            method(l, "getNearVehicle", playerVehicle);
+            method(l, "isOutside", [](lua_State* state) {
+                checkedPlayer(state);
+                lua_pushcfunction(state, playerSquare);
+                lua_pushvalue(state, 1);
+                if (lua_pcall(state, 1, 1, 0) == LUA_OK && !lua_isnil(state, -1)) {
+                    lua_getfield(state, -1, "isOutside");
+                    if (lua_isfunction(state, -1)) {
+                        lua_pushvalue(state, -2);
+                        if (lua_pcall(state, 1, 1, 0) == LUA_OK)
+                            return 1;
+                        lua_pop(state, 1);
+                    } else {
+                        lua_pop(state, 1);
+                    }
+                    lua_pop(state, 1);
+                } else {
+                    lua_pop(state, 1);
+                }
+                lua_pushboolean(state, 1);
+                return 1;
+            });
+            method(l, "isSitOnGround", [](lua_State* state) {
+                checkedPlayer(state);
+                lua_pushboolean(state, host(state).sittingOnFurniture);
+                return 1;
+            });
+            method(l, "getDirectionAngleRadians", [](lua_State* state) {
+                checkedPlayer(state);
+                lua_pushnumber(state, 0.0);
+                return 1;
+            });
+            method(l, "getTimeSurvived", [](lua_State* state) {
+                checkedPlayer(state);
+                lua_pushliteral(state, "0 hours");
+                return 1;
+            });
+            method(l, "getActionStateName", [](lua_State* state) {
+                checkedPlayer(state);
+                lua_pushliteral(state, "idle");
+                return 1;
+            });
+            method(l, "getContainer", [](lua_State* state) { checkedPlayer(state); lua_pushnil(state); return 1; });
+            method(l, "getClothingItem_Back", [](lua_State* state) { checkedPlayer(state); lua_pushnil(state); return 1; });
+            method(l, "getActiveLightItem", [](lua_State* state) { checkedPlayer(state); lua_pushnil(state); return 1; });
+            method(l, "getAttackingWeapon", [](lua_State* state) { checkedPlayer(state); lua_pushnil(state); return 1; });
+            method(l, "getContextDoorOrWindowOrWindowFrame", [](lua_State* state) { checkedPlayer(state); lua_pushnil(state); return 1; });
+            method(l, "getEmitter", [](lua_State* state) {
+                checkedPlayer(state);
+                lua_newtable(state);
+                lua_pushcfunction(state, [](lua_State* s) { lua_pushinteger(s, 0); return 1; });
+                lua_setfield(state, -2, "playSound");
+                lua_pushcfunction(state, [](lua_State* s) { lua_pushboolean(s, 0); return 1; });
+                lua_setfield(state, -2, "isPlaying");
+                lua_pushcfunction(state, [](lua_State*) { return 0; });
+                lua_setfield(state, -2, "stopSoundByName");
+                lua_pushcfunction(state, [](lua_State*) { return 0; });
+                lua_setfield(state, -2, "stopAll");
+                return 1;
+            });
+            for (const char* falseMethod : {
+                "getNoDamage", "isInventive", "isBeingGrappled", "isGrappling", "isMeleePressed",
+                "isDoStomp", "isAttackButtonDown", "isIgnoreAutoVault", "isIgnoringAimingInput", "isRandXp"
+            }) {
+                method(l, falseMethod, [](lua_State* state) { checkedPlayer(state); lua_pushboolean(state, 0); return 1; });
+            }
+            for (const char* noopMethod : {
+                "setNoDamage", "setDoShove", "setTurnDelta", "setIgnoreAimingInput", "setIsAiming",
+                "setHaloNote", "transmitModData", "updateDiscomfortModifiers", "updateWornItemsVisionModifier",
+                "setOutlineHighlight", "setOutlineHighlightCol", "setOutlineHlAttached"
+            }) {
+                method(l, noopMethod, [](lua_State* state) { checkedPlayer(state); return 0; });
+            }
         }
         if (ef4Layout()) {
             method(l, "getVehicle", playerVehicle);

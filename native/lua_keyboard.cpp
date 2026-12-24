@@ -140,6 +140,17 @@ void LuaKeyboard::expose(lua_State* l)
     lua_pushcclosure(l, keyDown, 1);
     lua_setfield(l, -2, "isKeyDown");
     lua_setglobal(l, "Keyboard");
+    lua_newtable(l);
+    lua_pushlightuserdata(l, this);
+    lua_pushcclosure(l, keyDown, 1);
+    lua_setfield(l, -2, "isKeyDown");
+    lua_pushlightuserdata(l, this);
+    lua_pushcclosure(l, keyDown, 1);
+    lua_setfield(l, -2, "isKeyPressed");
+    lua_pushlightuserdata(l, this);
+    lua_pushcclosure(l, keyDown, 1);
+    lua_setfield(l, -2, "wasKeyDown");
+    lua_setglobal(l, "GameKeyboard");
     lua_pushcfunction(l, keyCode);
     lua_setglobal(l, "getKeyCode");
     lua_pushcfunction(l, keyName);

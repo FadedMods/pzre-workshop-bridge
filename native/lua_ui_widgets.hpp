@@ -688,16 +688,8 @@ local pointerHandlers = {
 }
 
 local function acceptsPointer(element)
-  if element.consumeMouse ~= false then return true end
-  local widget = element.table
-  if not widget then return false end
-  if widget.moveWithMouse or widget.vscroll or rawget(element, "clickTextInput") then return true end
-  for _, method in ipairs(pointerHandlers) do
-    local handler = widget[method]
-    if type(handler) == "function" and (not ISUIElement or handler ~= ISUIElement[method]) and
-        (not ISPanel or handler ~= ISPanel[method]) then return true end
-  end
-  return false
+  if element.consumeMouse == false then return false end
+  return true
 end
 
 local brandTexture = nil
