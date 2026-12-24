@@ -1551,6 +1551,7 @@ end
                 activePhase = LuaPhase::Client;
                 if (replaceNativeUi) {
                     loadStockAtStartup("ISUI/ISContextMenu");
+                    loadStockAtStartup("ISUI/ISInventoryPaneContextMenu");
                     loadStockAtStartup("ISUI/ISWorldObjectContextMenu");
                     loadStockPlayerData();
                 }
@@ -7055,6 +7056,17 @@ end
             lua_pushboolean(l, eightELayout());
             uiStatus = lua_pcall(l, 6, 0, 0);
         }
+        lua_getglobal(l, "pzre");
+        if (lua_istable(l, -1)) {
+            lua_pushcfunction(l, [](lua_State* state) {
+                const char* tag = lua_tostring(state, 1);
+                const char* detail = lua_tostring(state, 2);
+                noteLoad("ui-err", tag ? tag : "ui", false, detail ? detail : "error");
+                return 0;
+            });
+            lua_setfield(l, -2, "noteUiError");
+        }
+        lua_pop(l, 1);
         if (uiStatus != LUA_OK) {
             const char* failure = lua_tostring(l, -1);
             log("UI surface unavailable", failure ? failure : "cannot install UITransition");

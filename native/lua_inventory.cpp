@@ -1942,6 +1942,20 @@ void LuaInventory::expose(lua_State* l)
     add("getFullType", itemProperty, static_cast<int>(Property::FullType));
     add("getName", itemProperty, static_cast<int>(Property::Name));
     add("getDisplayName", itemProperty, static_cast<int>(Property::Name));
+    lua_pushcfunction(l, [](lua_State* state) {
+        lua_getglobal(state, "pzre");
+        if (lua_istable(state, -1)) {
+            lua_getfield(state, -1, "doItemTooltip");
+            if (lua_isfunction(state, -1)) {
+                lua_pushvalue(state, 1);
+                lua_pushvalue(state, 2);
+                lua_pcall(state, 2, 0, 0);
+                return 0;
+            }
+        }
+        return 0;
+    });
+    lua_setfield(l, -2, "DoTooltip");
     add("getID", itemProperty, static_cast<int>(Property::Id));
     add("getActualWeight", itemProperty, static_cast<int>(Property::Weight));
     add("getWeight", itemProperty, static_cast<int>(Property::Weight));

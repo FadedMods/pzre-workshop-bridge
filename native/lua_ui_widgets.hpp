@@ -456,6 +456,155 @@ function UIManager.DrawTexture(texture, x, y, width, height, alpha)
   recordDraw("DrawTextureScaled", texture, x - (pzre.drawOriginX or 0), y - (pzre.drawOriginY or 0), width, height, alpha)
 end
 
+ObjectTooltip = {}
+function ObjectTooltip.new()
+  local tip = { x = 0, y = 0, width = 50, height = 24, character = nil, measureOnly = false, weightOfStack = 0 }
+  function tip:setX(v) self.x = tonumber(v) or 0 end
+  function tip:getX() return self.x end
+  function tip:setY(v) self.y = tonumber(v) or 0 end
+  function tip:getY() return self.y end
+  function tip:setWidth(v) self.width = tonumber(v) or 0 end
+  function tip:getWidth() return self.width end
+  function tip:setHeight(v) self.height = tonumber(v) or 0 end
+  function tip:getHeight() return self.height end
+  function tip:setCharacter(c) self.character = c end
+  function tip:getCharacter() return self.character end
+  function tip:setMeasureOnly(m) self.measureOnly = not not m end
+  function tip:isMeasureOnly() return self.measureOnly end
+  function tip:setWeightOfStack(w) self.weightOfStack = tonumber(w) or 0 end
+  function tip:getWeightOfStack() return self.weightOfStack end
+  function tip:getFont() return UIFont.Small end
+  function tip:getLineSpacing()
+    local tm = getTextManager and getTextManager()
+    return (tm and tm:getFontHeight(UIFont.Small) or 14) + 2
+  end
+  function tip:adjustWidth(tx, text)
+    local tm = getTextManager and getTextManager()
+    local w = (tonumber(tx) or 0) + (tm and tm:MeasureStringX(UIFont.Small, tostring(text or "")) or (#tostring(text or "") * 7)) + 10
+    if w > self.width then self.width = w end
+  end
+  function tip:DrawText(font, text, x, y, r, g, b, a)
+    if self.measureOnly then return end
+    recordDraw("DrawText", font or UIFont.Small, tostring(text or ""), x or 0, y or 0, r or 1, g or 1, b or 1, a or 1)
+  end
+  function tip:DrawTextRight(font, text, x, y, r, g, b, a)
+    if self.measureOnly then return end
+    recordDraw("DrawTextRight", font or UIFont.Small, tostring(text or ""), x or 0, y or 0, r or 1, g or 1, b or 1, a or 1)
+  end
+  function tip:DrawTextCentre(font, text, x, y, r, g, b, a)
+    if self.measureOnly then return end
+    recordDraw("DrawTextCentre", font or UIFont.Small, tostring(text or ""), x or 0, y or 0, r or 1, g or 1, b or 1, a or 1)
+  end
+  function tip:DrawProgressBar(x, y, w, h, f, r, g, b, a)
+    if self.measureOnly then return end
+    local frac = math.max(0, math.min(1, tonumber(f) or 0))
+    recordDraw("DrawTextureScaledColor", nil, x or 0, y or 0, w or 0, h or 0, 0.12, 0.12, 0.14, 0.9)
+    recordDraw("DrawTextureScaledColor", nil, x or 0, y or 0, (w or 0) * frac, h or 0, r or 0.2, g or 0.8, b or 0.2, a or 1)
+  end
+  function tip:DrawTextureScaled(tex, x, y, w, h)
+    if self.measureOnly or not tex then return end
+    recordDraw("DrawTextureScaled", tex, x or 0, y or 0, w or 0, h or 0, 1)
+  end
+  function tip:DrawTextureScaledAspect(tex, x, y, w, h, r, g, b, a)
+    if self.measureOnly or not tex then return end
+    recordDraw("DrawTextureScaledColor", tex, x or 0, y or 0, w or 0, h or 0, r or 1, g or 1, b or 1, a or 1)
+  end
+  function tip:beginLayout()
+    local layout = { items = {}, free = false }
+    function layout:addItem()
+      local row = { label = "", labelR = 1, labelG = 1, labelB = 1, labelA = 1, value = nil, valueR = 1, valueG = 1, valueB = 1, valueA = 1, progress = nil }
+      function row:setLabel(t, r, g, b, a) self.label, self.labelR, self.labelG, self.labelB, self.labelA = tostring(t or ""), r or 1, g or 1, b or 1, a or 1 end
+      function row:setValue(t, r, g, b, a) self.value, self.valueR, self.valueG, self.valueB, self.valueA = tostring(t or ""), r or 1, g or 1, b or 1, a or 1 end
+      function row:setValueRight(v, hi)
+        local n = tonumber(v) or 0
+        self.value = string.format("%.2f", n)
+        if hi then self.valueR, self.valueG, self.valueB = n >= 0 and 0.4 or 0.9, n >= 0 and 0.9 or 0.3, 0.3 end
+      end
+      function row:setValueRightNoPlus(v, hi) self:setValueRight(v, hi) end
+      function row:setProgress(f, r, g, b, a) self.progress = { f = tonumber(f) or 0, r = r or 0.2, g = g or 0.8, b = b or 0.2, a = a or 1 } end
+      layout.items[#layout.items + 1] = row
+      return row
+    end
+    function layout:render(left, top, tooltip)
+      local tm = getTextManager and getTextManager()
+      local lh = tooltip:getLineSpacing()
+      local y = tonumber(top) or 5
+      local maxLabel, maxVal = 0, 0
+      for _, row in ipairs(layout.items) do
+        local lw = tm and tm:MeasureStringX(UIFont.Small, row.label) or (#row.label * 7)
+        if lw > maxLabel then maxLabel = lw end
+        if row.value then
+          local vw = tm and tm:MeasureStringX(UIFont.Small, row.value) or (#row.value * 7)
+          if vw > maxVal then maxVal = vw end
+        elseif row.progress then
+          if 70 > maxVal then maxVal = 70 end
+        end
+      end
+      local valX = (tonumber(left) or 5) + maxLabel + 12
+      local totalW = valX + maxVal + 10
+      if totalW > tooltip.width then tooltip.width = totalW end
+      for _, row in ipairs(layout.items) do
+        if row.label ~= "" then
+          tooltip:DrawText(UIFont.Small, row.label, left or 5, y, row.labelR, row.labelG, row.labelB, row.labelA)
+        end
+        if row.value then
+          tooltip:DrawText(UIFont.Small, row.value, valX, y, row.valueR, row.valueG, row.valueB, row.valueA)
+        elseif row.progress then
+          tooltip:DrawProgressBar(valX, y + 3, 70, math.max(6, lh - 6), row.progress.f, row.progress.r, row.progress.g, row.progress.b, row.progress.a)
+        end
+        y = y + lh
+      end
+      return y
+    end
+    return layout
+  end
+  function tip:endLayout() end
+  return tip
+end
+
+function pzre.doItemTooltip(item, tooltip)
+  if not item or not tooltip then return end
+  local tm = getTextManager and getTextManager()
+  local lh = tooltip:getLineSpacing()
+  local pad = 8
+  local y = pad
+  local name = (type(item.getDisplayName) == "function" and item:getDisplayName())
+    or (type(item.getName) == "function" and item:getName()) or "Item"
+  local nw = (tm and tm:MeasureStringX(UIFont.Small, name) or (#name * 7)) + pad * 2
+  if nw > tooltip:getWidth() then tooltip:setWidth(nw) end
+  tooltip:DrawText(UIFont.Small, name, pad, y, 1, 1, 1, 1)
+  y = y + lh + 2
+  local layout = tooltip:beginLayout()
+  if type(item.getUnequippedWeight) == "function" or type(item.getActualWeight) == "function" then
+    local w = type(item.getUnequippedWeight) == "function" and item:getUnequippedWeight() or item:getActualWeight()
+    if tonumber(w) then
+      local r = layout:addItem()
+      r:setLabel("Weight:", 0.85, 0.85, 0.7, 1)
+      r:setValue(string.format("%.2f", tonumber(w)), 1, 1, 1, 1)
+    end
+  end
+  if type(item.getConditionMax) == "function" and type(item.getCondition) == "function" then
+    local cm = tonumber(item:getConditionMax()) or 0
+    if cm > 1 then
+      local c = tonumber(item:getCondition()) or 0
+      local r = layout:addItem()
+      r:setLabel("Condition:", 0.85, 0.85, 0.7, 1)
+      r:setProgress(c / cm, 0.2, 0.8, 0.2, 1)
+    end
+  end
+  if type(item.getCategory) == "function" then
+    local cat = item:getCategory()
+    if type(cat) == "string" and cat ~= "" then
+      local r = layout:addItem()
+      r:setLabel("Category:", 0.85, 0.85, 0.7, 1)
+      r:setValue(cat, 0.8, 0.85, 0.9, 1)
+    end
+  end
+  y = layout:render(pad, y, tooltip)
+  tooltip:endLayout(layout)
+  tooltip:setHeight(y + pad)
+end
+)lua" R"lua(
 NinePatchTexture = {}
 local ninePatches = setmetatable({}, {__mode = "v"})
 function NinePatchTexture.getSharedTexture(path)
@@ -637,7 +786,9 @@ local function callbackOn(element, widget, name, ...)
   if not prior then prior = {} errors[element] = prior end
   if prior[name] ~= result then
     prior[name] = result
-    print("PZ: RE Lua UI " .. tostring(element.table.Type or "UIElement") .. "." .. name .. ": " .. tostring(result))
+    local tag = tostring((element.table and element.table.Type) or "UIElement") .. "." .. tostring(name)
+    print("PZ: RE Lua UI " .. tag .. ": " .. tostring(result))
+    if pzre.noteUiError then pzre.noteUiError(tag, tostring(result)) end
   end
   return false
 end
@@ -1014,10 +1165,18 @@ function pzre.worldRightClick(x, y)
   end
   if ISWorldObjectContextMenu and type(ISWorldObjectContextMenu.createMenu) == "function" then
     local ok, menu = pcall(ISWorldObjectContextMenu.createMenu, 0, worldObjects, x, y, false)
-    if ok and menu then return true end
+    if not ok then
+      if pzre.noteUiError then pzre.noteUiError("WorldContextMenu", tostring(menu)) end
+    elseif menu then
+      return true
+    end
   end
   if ISContextMenu and type(ISContextMenu.get) == "function" then
-    local menu = ISContextMenu.get(0, x, y)
+    local ok, menu = pcall(ISContextMenu.get, 0, x, y)
+    if not ok then
+      if pzre.noteUiError then pzre.noteUiError("ISContextMenu.get", tostring(menu)) end
+      return false
+    end
     if menu then
       if Events and Events.OnPreFillWorldObjectContextMenu then
         pcall(triggerEvent, "OnPreFillWorldObjectContextMenu", 0, menu, worldObjects, false)
