@@ -1087,6 +1087,8 @@ void exposeCore(lua_State* l, const std::string& stockVersion)
         {"getOptionMoodleSize", getUiSize<moodleSize>},
         {"setOptionMoodleSize", setUiSize<moodleSize, 7>},
         {"getOptionInventoryFont", getInventoryFont}, {"setOptionInventoryFont", setInventoryFont},
+        {"getOptionContextMenuFont", [](lua_State* current) { lua_pushliteral(current, "Small"); return 1; }},
+        {"getOptionTooltipFont", [](lua_State* current) { lua_pushliteral(current, "Small"); return 1; }},
         {"getOptionSingleContextMenu", getSingleContextMenu}, {"setOptionSingleContextMenu", setSingleContextMenu},
         {"getKey", getKey}, {"isKey", isKey}, {"getZoom", zoom},
         // The bridge currently leaves world-container highlighting to the fork renderer.

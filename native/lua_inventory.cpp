@@ -2003,8 +2003,12 @@ void LuaInventory::expose(lua_State* l)
     }
     if (inventoryOperationsAvailable()) {
         add("isEquipped", itemProperty, static_cast<int>(Property::Equipped));
-        if (!f95Layout() && !eightELayout())
+        if (!f95Layout() && !eightELayout()) {
             add("getAttachedSlot", itemProperty, static_cast<int>(Property::AttachedSlot));
+        } else {
+            lua_pushcfunction(l, [](lua_State* state) { lua_pushinteger(state, -1); return 1; });
+            lua_setfield(l, -2, "getAttachedSlot");
+        }
         add("isFavorite", itemProperty, static_cast<int>(Property::Favorite));
         if (eightELayout())
             add("setFavorite", itemProperty, static_cast<int>(Property::SetFavorite));
@@ -2119,6 +2123,12 @@ end
     add("setUnwanted", itemProperty, static_cast<int>(Property::SetUnwanted));
     add("getCondition", itemProperty, static_cast<int>(Property::Condition));
     add("getConditionMax", itemProperty, static_cast<int>(Property::ConditionMax));
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushinteger(state, -1); return 1; });
+    lua_setfield(l, -2, "getLvlSkillTrained");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushinteger(state, -1); return 1; });
+    lua_setfield(l, -2, "getMaxLevelTrained");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
+    lua_setfield(l, -2, "getSkillTrained");
     if (inventoryOperationsAvailable()) {
         add("setCondition", itemSetCondition);
         add("setConditionNoSound", itemSetCondition);

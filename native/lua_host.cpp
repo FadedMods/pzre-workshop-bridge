@@ -1506,7 +1506,7 @@ end
             loadStockAtStartup("luautils");
             loadStockAtStartup("Definitions/HairOutfitDefinitions");
             loadStockAtStartup("VehicleZoneDefinition");
-            if (f95Layout()) {
+            if (f95Layout() || eightELayout()) {
                 loadStockAtStartup("Logs/ISLogSystem", true);
                 loadStockAtStartup("TimedActions/ISTransferAction", true);
             }
