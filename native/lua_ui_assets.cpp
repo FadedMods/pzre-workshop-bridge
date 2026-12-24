@@ -385,7 +385,7 @@ fs::path LuaUiAssets::resolve(const fs::path& relative)
     const auto directory = relative.parent_path();
     if (const auto found = directoryRoots.find(directory); found != directoryRoots.end())
         return resolveMedia(found->second, relative);
-    if (directoryRoots.size() >= 128 || directory.native().size() > 256)
+    if (directoryRoots.size() >= 2048 || directory.native().size() > 256)
         return resolveMedia(roots, relative);
     for (const auto& part : directory)
         if (part == L"..") return {};

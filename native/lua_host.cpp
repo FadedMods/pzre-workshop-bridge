@@ -3308,22 +3308,54 @@ private:
         const auto found = events.find(eventNames[ZombieUpdate]);
         if (found == events.end() || found->second->empty())
             return;
+        lua_State* l = state.get();
+        const std::string_view name = eventNames[ZombieUpdate];
         auto registered = found->second;
         auto revision = callbacksRevision;
+        // Install the instruction hook once for the whole zombie update batch
+        // instead of toggling lua_sethook twice per zombie per listener.
+        struct HookGuard {
+            lua_State* state;
+            ~HookGuard() { setInstructionHook(state, nullptr, 0); }
+        } hookGuard{l};
+        setInstructionHook(l, instructionLimit, 10000);
         for (const auto& batch : batches) {
             for (const auto id : batch.ids) {
                 if (revision != callbacksRevision) {
-                    const auto listeners = events.find(eventNames[ZombieUpdate]);
+                    const auto listeners = events.find(name);
                     if (listeners == events.end() || listeners->second->empty())
                         return;
                     registered = listeners->second;
                     revision = callbacksRevision;
                 }
-                if (const auto* zombie = grid.findUpdatedZombie(id, batch.collection)) {
-                    // A listener may add/remove actors and invalidate the roster before the next listener.
-                    const auto snapshot = *zombie;
-                    dispatchTo(ZombieUpdate, *registered, revision, 0, &snapshot);
+                const auto* zombie = grid.findUpdatedZombie(id, batch.collection);
+                if (!zombie)
+                    continue;
+                // A listener may add/remove actors and invalidate the roster before the next listener.
+                const auto snapshot = *zombie;
+                // Push the zombie handle ONCE per zombie and reuse it across all listeners.
+                lua_pushcfunction(l, pushZombieValue);
+                lua_pushlightuserdata(l, const_cast<ZombieState*>(&snapshot));
+                budget = 20000;
+                if (lua_pcall(l, 1, 1, 0) != LUA_OK) {
+                    lua_pop(l, 1);
+                    continue;
                 }
+                const int zombieSlot = lua_gettop(l);
+                for (const auto& callback : *registered) {
+                    if (revision != callbacksRevision && !hasCallback(name, callback))
+                        continue;
+                    const LuaCallbackTimingScope timing(name, callback->source, callback->line);
+                    budget = 20000;
+                    commandsAtStart = commands.size();
+                    lua_rawgeti(l, LUA_REGISTRYINDEX, callback->reference);
+                    lua_pushvalue(l, zombieSlot);
+                    const bool ok = lua_pcall(l, 1, 0, 0) == LUA_OK;
+                    finish(ok, callback->label.c_str(), false, &callback->status, false);
+                    if (!ok)
+                        lua_pop(l, 1);
+                }
+                lua_pop(l, 1);
             }
         }
     }
@@ -7964,10 +7996,11 @@ private:
         return *list;
     }
 
-    bool finish(bool ok, const char* name, bool startup = true, CallbackStatus* repeated = nullptr)
+    bool finish(bool ok, const char* name, bool startup = true, CallbackStatus* repeated = nullptr, bool clearHook = true)
     {
         lua_State* l = state.get();
-        setInstructionHook(l, nullptr, 0);
+        if (clearHook)
+            setInstructionHook(l, nullptr, 0);
         const bool changedLoot = loot && loot->changed(l);
         const bool accepted = ok && (!changedLoot || loot->capture(l, items, startup));
         if (startup) {

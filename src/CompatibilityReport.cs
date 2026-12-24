@@ -47,9 +47,24 @@ namespace PzreWorkshopBridge
                     break;
                 }
             }
-            if (catalog != null)
-                foreach (var warning in catalog.Warnings.Take(3))
+            if (catalog != null && catalog.Warnings.Count > 0)
+            {
+                var selectedIds = new HashSet<string>(order, StringComparer.OrdinalIgnoreCase);
+                var selectedWorkshops = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var id in order)
+                {
+                    var mod = catalog.Mods.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
+                    if (mod != null && !string.IsNullOrEmpty(mod.WorkshopId))
+                        selectedWorkshops.Add(mod.WorkshopId);
+                }
+                var relevant = order.Length == 0
+                    ? catalog.Warnings
+                    : catalog.Warnings.Where(w =>
+                        selectedIds.Any(id => w.IndexOf(id, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                        selectedWorkshops.Any(ws => w.IndexOf(ws, StringComparison.OrdinalIgnoreCase) >= 0));
+                foreach (var warning in relevant.Take(3))
                     text.AppendLine("Scan warning - " + Clean(warning));
+            }
             settings = text.ToString();
         }
 

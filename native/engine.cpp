@@ -177,18 +177,23 @@ struct ScopedRange {
 thread_local int readableScopes = 0;
 thread_local std::array<ScopedRange, 256> scopedRanges{};
 thread_local size_t nextScopedRange = 0;
+thread_local size_t scopedRangeCount = 0;
 }
 
 ReadableScope::ReadableScope() noexcept
 {
-    if (readableScopes++ == 0)
-        scopedRanges.fill({});
+    if (readableScopes++ == 0) {
+        nextScopedRange = 0;
+        scopedRangeCount = 0;
+    }
 }
 
 ReadableScope::~ReadableScope()
 {
-    if (--readableScopes == 0)
-        scopedRanges.fill({});
+    if (--readableScopes == 0) {
+        nextScopedRange = 0;
+        scopedRangeCount = 0;
+    }
 }
 
 bool readable(const void* memory, size_t size, bool writable) noexcept
@@ -209,7 +214,7 @@ bool readable(const void* memory, size_t size, bool writable) noexcept
     // The main executable remains mapped for the process lifetime. Only cache its
     // non-executable image data. Odin heap, thread stacks and hookable code are queried live.
     static const HMODULE executable = GetModuleHandleW(nullptr);
-    thread_local std::array<ImageRange, 4> imageRanges;
+    thread_local std::array<ImageRange, 16> imageRanges;
     thread_local size_t nextImageRange = 0;
     for (const auto& range : imageRanges) {
         if (range.contains(address, size))
@@ -217,11 +222,11 @@ bool readable(const void* memory, size_t size, bool writable) noexcept
     }
     // Within one bridge call the game thread is parked in the bridge, so a region it just confirmed is reused
     // instead of paying VirtualQuery (tens of microseconds on the fork's heap) for every field read.
-    if (readableScopes > 0) {
+    if (readableScopes > 0 && scopedRangeCount > 0) {
         // Newest first: a getter usually re-reads the region it just used.
-        for (size_t step = 0; step < scopedRanges.size(); ++step) {
+        for (size_t step = 0; step < scopedRangeCount; ++step) {
             const auto& range = scopedRanges[(nextScopedRange + scopedRanges.size() - 1 - step) % scopedRanges.size()];
-            if (range.length && address >= range.begin && address - range.begin < range.length &&
+            if (address >= range.begin && address - range.begin < range.length &&
                 size <= range.length - (address - range.begin))
                 return !writable || range.canWrite;
         }
@@ -253,6 +258,8 @@ bool readable(const void* memory, size_t size, bool writable) noexcept
     } else if (readableScopes > 0) {
         scopedRanges[nextScopedRange] = {begin, info.RegionSize, canWrite};
         nextScopedRange = (nextScopedRange + 1) % scopedRanges.size();
+        if (scopedRangeCount < scopedRanges.size())
+            ++scopedRangeCount;
     }
     return offset <= info.RegionSize && size <= info.RegionSize - offset && (!writable || canWrite);
 }
@@ -327,10 +334,13 @@ void writeLoad(const char* kind, const char* name, bool ok, const char* detail, 
 LuaLoadBatch::LuaLoadBatch() noexcept { ++loadBatchDepth; }
 LuaLoadBatch::~LuaLoadBatch() noexcept
 {
-    if (--loadBatchDepth == 0 && batchHasRows) {
-        batchHasRows = false;
-        try { writeLoad(nullptr, nullptr, true, nullptr, false, true); }
-        catch (...) {}
+    if (--loadBatchDepth == 0) {
+        std::fflush(stderr);
+        if (batchHasRows) {
+            batchHasRows = false;
+            try { writeLoad(nullptr, nullptr, true, nullptr, false, true); }
+            catch (...) {}
+        }
     }
 }
 
@@ -2041,7 +2051,8 @@ void log(const char* message, const char* detail) noexcept
         std::fprintf(stderr, "PZ: RE Workshop Runtime: %s: %s\n", message, detail);
     else
         std::fprintf(stderr, "PZ: RE Workshop Runtime: %s\n", message);
-    std::fflush(stderr);
+    if (loadBatchDepth == 0)
+        std::fflush(stderr);
 }
 }
 
