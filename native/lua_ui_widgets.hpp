@@ -687,8 +687,13 @@ local pointerHandlers = {
   "onRightMouseDown", "onRightMouseUp", "onMouseWheel",
 }
 
-local function acceptsPointer(element)
+local function acceptsPointer(element, bounds, viewport)
   if element.consumeMouse == false then return false end
+  if liveUi == uiScenes.world and bounds and viewport and
+      bounds.w >= viewport.w - 8 and bounds.h >= viewport.h - 8 then
+    local widget = element.table
+    if not widget or widget.background == false then return false end
+  end
   return true
 end
 
@@ -720,7 +725,7 @@ function pzre.renderMods()
       if wantsModal and wantsModal(element) then
         pzre.hitUi[#pzre.hitUi + 1] = {x = viewport.x, y = viewport.y, w = viewport.w, h = viewport.h,
           element = element, modal = true, bounds = bounds}
-      elseif acceptsPointer(element) then
+      elseif acceptsPointer(element, bounds, viewport) then
         pzre.hitUi[#pzre.hitUi + 1] = bounds
       end
     end

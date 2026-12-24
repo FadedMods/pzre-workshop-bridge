@@ -424,6 +424,18 @@ end
         method(l, "hasSafehouse", [](lua_State* state) { lua_pushnil(state); return 1; });
         method(l, "getSafeHouseList", [](lua_State* state) { pushArrayList(state); return 1; });
         lua_setglobal(l, "SafeHouse");
+
+        lua_pushcfunction(l, [](lua_State* state) {
+            lua_newtable(state);
+            lua_pushcfunction(state, [](lua_State*) { return 0; });
+            lua_setfield(state, -2, "renderline");
+            lua_pushcfunction(state, [](lua_State*) { return 0; });
+            lua_setfield(state, -2, "DrawLine");
+            return 1;
+        });
+        lua_setglobal(l, "getRenderer");
+        lua_pushcfunction(l, [](lua_State* state) { lua_pushinteger(state, 0); return 1; });
+        lua_setglobal(l, "getLoosingXpTick");
         luaL_newmetatable(l, "pzre.Player");
         lua_pushvalue(l, -1);
         lua_setfield(l, -2, "__index");
@@ -2503,9 +2515,18 @@ end
         static bool notedHits = false;
         if (!notedHits && !hits.empty()) {
             notedHits = true;
-            const ModHit& hit = hits.front();
-            char detail[96];
-            std::snprintf(detail, sizeof detail, "%d %d %d %d n=%d", hit.x, hit.y, hit.width, hit.height, static_cast<int>(hits.size()));
+            const ModHit* largest = &hits.front();
+            int64_t largestArea = static_cast<int64_t>(largest->width) * largest->height;
+            for (const auto& candidate : hits) {
+                const int64_t area = static_cast<int64_t>(candidate.width) * candidate.height;
+                if (area > largestArea) {
+                    largest = &candidate;
+                    largestArea = area;
+                }
+            }
+            char detail[128];
+            std::snprintf(detail, sizeof detail, "max=%d %d %d %d modal=%d n=%d",
+                largest->x, largest->y, largest->width, largest->height, largest->modal ? 1 : 0, static_cast<int>(hits.size()));
             noteLoad("menu", "hits", true, detail);
         }
         static bool handed = false;

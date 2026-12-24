@@ -1097,6 +1097,7 @@ void exposeCore(lua_State* l, const std::string& stockVersion)
         {"getOptionFontSizeReal", fontSize}, {"getOptionFontSize", fontSize},
         {"getOptionClock24Hour", [](lua_State* state) { lua_pushboolean(state, 0); return 1; }},
         {"getOptionShowValidTargetReticleTexture", [](lua_State* state) { lua_pushboolean(state, 1); return 1; }},
+        {"getOptionValidTargetReticleTextureIndex", [](lua_State* state) { lua_pushinteger(state, 0); return 1; }},
         {"addKeyBinding", [](lua_State*) { return 0; }},
         {"getKeyBinding", getKey},
         {"getGoodHighlitedColor", highlightColor<true>},

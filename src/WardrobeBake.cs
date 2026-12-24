@@ -242,8 +242,9 @@ namespace PzreWorkshopBridge
                     throw new InvalidDataException("The native wardrobe bake needs its mesh archive, skeleton and clothing textures together.");
                 File.WriteAllLines(Path.Combine(output, "wardrobe-assets.txt"), produced, Utf8);
                 BakeCache.PublishStaged(output, cache, produced.Concat(new[] { "wardrobe-assets.txt" }).ToArray());
-                message = "Prepared the selected Workshop wardrobe and " +
-                    produced.Count(file => file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) + " textures." +
+                int bakedTextures = produced.Count(file => file.EndsWith(".png", StringComparison.OrdinalIgnoreCase));
+                message = "Prepared the selected Workshop wardrobe and " + bakedTextures + " textures." +
+                    (bakedTextures > 4000 ? " WARNING: " + bakedTextures + " wardrobe textures exceed PZ:RE's 4096 texture pool limit (player skins/masks may render white; disable a large clothing pack)." : "") +
                     (resized > 0 ? " Resized " + resized + " staged wardrobe masks and patches." : "") +
                     (shared > 0 ? " Separated " + shared + " shared clothing and player textures." : "") +
                     (convertedMeshes > 0 ? " Translated " + convertedMeshes + " mod models for the fork." : "") +
