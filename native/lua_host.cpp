@@ -2314,10 +2314,24 @@ end
             const auto input = takeModInput();
             if (input.kind == ModPointer::None)
                 break;
+            if (input.kind == ModPointer::WorldRightClick) {
+                if (stockWidgets && replaceNativeUi && uiScene == UiScene::World) {
+                    lua_getglobal(l, "pzre");
+                    lua_getfield(l, -1, "worldRightClick");
+                    if (lua_isfunction(l, -1)) {
+                        lua_pushinteger(l, input.x);
+                        lua_pushinteger(l, input.y);
+                        if (lua_pcall(l, 2, 1, 0) != LUA_OK)
+                            lua_pop(l, 1);
+                    }
+                }
+                lua_settop(l, top);
+                continue;
+            }
             lua_getglobal(l, "pzre");
             lua_getfield(l, -1, "clickUi");
             if (lua_isfunction(l, -1)) {
-                constexpr const char* phases[] = {"", "down", "up", "move", "rightDown", "rightUp", "wheel", "leave", "cancel", "doubleClick"};
+                constexpr const char* phases[] = {"", "down", "up", "move", "rightDown", "rightUp", "wheel", "leave", "cancel", "doubleClick", ""};
                 lua_pushinteger(l, input.x);
                 lua_pushinteger(l, input.y);
                 lua_pushstring(l, phases[static_cast<size_t>(input.kind)]);

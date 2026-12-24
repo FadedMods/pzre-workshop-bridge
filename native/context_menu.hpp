@@ -90,7 +90,7 @@ struct ModDraw {
     }
 };
 
-enum class ModPointer { None, Down, Up, Move, RightDown, RightUp, Wheel, Leave, Cancel, DoubleClick };
+enum class ModPointer { None, Down, Up, Move, RightDown, RightUp, Wheel, Leave, Cancel, DoubleClick, WorldRightClick };
 struct SpeechLayout {
     std::vector<std::string> lines;
     int width = 0;

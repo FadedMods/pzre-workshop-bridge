@@ -702,7 +702,15 @@ function pzre.renderMods()
   local viewport = {x = 0, y = 0, w = getCore():getScreenWidth(), h = getCore():getScreenHeight()}
   if liveUi == uiScenes.world then UIManager.getMoodleUI(0) end
   local function paint(element, inherited)
-    if not visibleForPlayer(element) then return end
+    if not visibleForPlayer(element) then
+      -- Inventory UI replacements (e.g. FadedsClearViewUI) hide vanilla ISInventoryPage
+      -- while reading its .backpacks; keep update() running like stock UIManager.update().
+      local widget = element.table
+      if type(widget) == "table" and type(widget.refreshBackpacks) == "function" then
+        callback(element, "update")
+      end
+      return
+    end
     callback(element, "update")
     local isShown, x, y = shownAbsolute(element)
     if not isShown then return end
@@ -916,6 +924,61 @@ function pzre.clickUi(x, y, phase, wheel)
   end
   if phase == "cancel" then
     pointerX, pointerY, hover = nil, nil, nil
+  end
+  return false
+end
+
+function pzre.worldRightClick(x, y)
+  if liveUi ~= uiScenes.world then return false end
+  local player = getSpecificPlayer and getSpecificPlayer(0) or nil
+  if not player then return false end
+  local worldObjects = {}
+  local seen = {}
+  local cell = getCell and getCell() or nil
+  local px = math.floor(player:getX() or 0)
+  local py = math.floor(player:getY() or 0)
+  local pz = math.floor(player:getZ() or 0)
+  if cell and cell.getGridSquare then
+    for dx = -1, 1 do
+      for dy = -1, 1 do
+        local sq = cell:getGridSquare(px + dx, py + dy, pz)
+        if sq and sq.getObjects then
+          local objs = sq:getObjects()
+          if objs and objs.size then
+            for i = 0, objs:size() - 1 do
+              local obj = objs:get(i)
+              if obj and not seen[obj] then
+                seen[obj] = true
+                worldObjects[#worldObjects + 1] = obj
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  if ISWorldObjectContextMenu and type(ISWorldObjectContextMenu.createMenu) == "function" then
+    local ok, menu = pcall(ISWorldObjectContextMenu.createMenu, 0, worldObjects, x, y, false)
+    if ok and menu then return true end
+  end
+  if ISContextMenu and type(ISContextMenu.get) == "function" then
+    local menu = ISContextMenu.get(0, x, y)
+    if menu then
+      if Events and Events.OnPreFillWorldObjectContextMenu then
+        pcall(triggerEvent, "OnPreFillWorldObjectContextMenu", 0, menu, worldObjects, false)
+      end
+      if Events and Events.OnFillWorldObjectContextMenu then
+        pcall(triggerEvent, "OnFillWorldObjectContextMenu", 0, menu, worldObjects, false)
+      end
+      if Events and Events.OnPostFillWorldObjectContextMenu then
+        pcall(triggerEvent, "OnPostFillWorldObjectContextMenu", 0, menu, worldObjects, false)
+      end
+      if menu.numOptions and menu.numOptions <= 1 then
+        menu:setVisible(false)
+        return false
+      end
+      return true
+    end
   end
   return false
 end

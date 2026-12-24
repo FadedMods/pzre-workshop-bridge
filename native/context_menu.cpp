@@ -1487,14 +1487,26 @@ void cancelModPointer(HWND window)
 
 bool handleModPointer(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
+    static bool hasWorldRightDown = false;
+    static POINT worldRightDownPoint{};
+    static DWORD worldRightDownTime = 0;
     POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
     switch (message) {
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK:
     case WM_RBUTTONDOWN:
     case WM_RBUTTONDBLCLK: {
-        if (!modButtons && !modHitAt(point))
+        if (!modButtons && !modHitAt(point)) {
+            if (message == WM_RBUTTONDOWN) {
+                hasWorldRightDown = true;
+                worldRightDownPoint = point;
+                worldRightDownTime = static_cast<DWORD>(GetMessageTime());
+            } else {
+                hasWorldRightDown = false;
+            }
             return false;
+        }
+        hasWorldRightDown = false;
         const bool left = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK;
         modButtons |= left ? 1u : 2u;
         SetCapture(window);
@@ -1520,8 +1532,18 @@ bool handleModPointer(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
     case WM_RBUTTONUP: {
         const bool left = message == WM_LBUTTONUP;
         const unsigned button = left ? 1u : 2u;
-        if (!(modButtons & button))
+        if (!(modButtons & button)) {
+            if (!left && hasWorldRightDown) {
+                hasWorldRightDown = false;
+                const auto now = static_cast<DWORD>(GetMessageTime());
+                if (now - worldRightDownTime <= 300 &&
+                    std::abs(point.x - worldRightDownPoint.x) <= 8 &&
+                    std::abs(point.y - worldRightDownPoint.y) <= 8) {
+                    queueModInput({ModPointer::WorldRightClick, point.x, point.y});
+                }
+            }
             return false;
+        }
         modButtons &= ~button;
         queueModInput({left ? ModPointer::Up : ModPointer::RightUp, point.x, point.y});
         if (!modButtons && GetCapture() == window)
