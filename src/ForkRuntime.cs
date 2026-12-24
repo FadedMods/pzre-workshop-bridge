@@ -332,6 +332,7 @@ namespace PzreWorkshopBridge
             string wardrobe = null;
             string animation = null;
             string fluids = null;
+            string maps = null;
             Dictionary<string, string> aliases;
             rows.AddRange(ItemBake.Prepare(root, runtimeFolder, catalog, resolved, out items, out aliases));
             if (layout == "1b6561cfb" || layout == "a56fb6516" || layout == "d4f04ee7b" || layout == "8e26fe268" || layout == "5ac21e1a8")
@@ -356,13 +357,15 @@ namespace PzreWorkshopBridge
             }
             if (layout == "5ac21e1a8")
                 rows.AddRange(WorldFluidBake.Prepare(root, runtimeFolder, resolved, out fluids, rows));
+            if (layout == "1b6561cfb" || layout == "a56fb6516" || layout == "d4f04ee7b")
+                rows.AddRange(MapBake.Prepare(root, runtimeFolder, catalog, resolved, out maps));
             if (language != "EN") StockTranslations.LocalizeAssets(root, rows, labels);
             rows.AddRange(SandboxOptionsStore.ProfileRows(root));
             contents = new UTF8Encoding(false).GetBytes(string.Join("\r\n", rows) + "\r\n");
             ForkInstall.WriteAtomic(profileFile, contents);
             // Stage game-libs.jar and FMOD/ImGui natives after profile.tsv exists so fresh installs work on first launch.
             StageGameLibraries(runtimeFolder, root);
-            var summaries = new[] { crafting, items, sound, vehicles, tiles, wardrobe, animation, fluids }
+            var summaries = new[] { crafting, items, sound, vehicles, tiles, wardrobe, animation, fluids, maps }
                 .Where(message => !string.IsNullOrEmpty(message)).ToArray();
             return summaries.Length == 0 ? null : string.Join(" ", summaries);
         }
@@ -405,7 +408,7 @@ namespace PzreWorkshopBridge
             ForkInstall.WriteAtomic(profileFile, Encoding.ASCII.GetBytes(ProfileHeader + "\r\n"));
         }
 
-        internal Process Launch(byte[] profile = null, bool captureErrors = false, bool profileMods = false)
+        internal Process Launch(byte[] profile = null, bool captureErrors = false, bool profileMods = false, bool safeVulkan = false)
         {
             EnsureInstalled();
             Install();
@@ -422,6 +425,13 @@ namespace PzreWorkshopBridge
                 };
                 info.EnvironmentVariables[LaunchProfileVariable] = fileName;
                 info.EnvironmentVariables["PZRE_WORKSHOP_MOD_PROFILER"] = profileMods ? "1" : "0";
+                if (safeVulkan)
+                {
+                    info.EnvironmentVariables["VK_LOADER_LAYERS_DISABLE"] = "~implicit~";
+                    info.EnvironmentVariables["DISABLE_VK_LAYER_VALVE_steam_overlay_1"] = "1";
+                    info.EnvironmentVariables["DISABLE_VK_LAYER_EOS_OVERLAY_1"] = "1";
+                    info.EnvironmentVariables["OBS_VKCAPTURE"] = "0";
+                }
                 string row = Encoding.UTF8.GetString(profile).Split('\n')
                     .FirstOrDefault(line => line.StartsWith("language\t", StringComparison.Ordinal));
                 string code = row == null ? "EN" : row.Substring(9).Trim();

@@ -50,6 +50,9 @@ namespace PzreWorkshopBridge
         private readonly CheckBox replaceNativeUi = new BridgeCheckBox {
             Text = "Replace fork UI", AutoSize = true
         };
+        private readonly CheckBox safeVulkan = new BridgeCheckBox {
+            Text = "Safe Vulkan", AutoSize = true
+        };
         private readonly Label status = new Label {
             Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(14, 0, 14, 0)
         };
@@ -187,6 +190,7 @@ namespace PzreWorkshopBridge
             selectedOnly.ForeColor = Paper;
             includeLocal.ForeColor = Paper;
             replaceNativeUi.ForeColor = Paper;
+            safeVulkan.ForeColor = Paper;
             tips.SetToolTip(language, "Game and mod translations where available. Missing text stays in English. Save with Load mods or Launch.");
 
             var support = new TableLayoutPanel {
@@ -321,13 +325,14 @@ namespace PzreWorkshopBridge
             infoFrame.Controls.Add(infoAccent);
             body.Controls.Add(infoFrame, 0, 4);
 
-            var actions = Toolbar(2, includeLocal, replaceNativeUi, new Panel { Height = 1 }, restore, load, launch);
+            var actions = Toolbar(3, includeLocal, replaceNativeUi, safeVulkan, new Panel { Height = 1 }, restore, load, launch);
             actions.Margin = new Padding(0, 12, 0, 0);
             launch.Click += async (sender, args) => await PrepareSelection(true);
             load.Click += async (sender, args) => await PrepareSelection(false);
             restore.Click += async (sender, args) => await Restore();
             tips.SetToolTip(restore, "Clear the saved runtime profile. The next launch will start without these mods.");
             tips.SetToolTip(replaceNativeUi, "Use the selected mods' interface during play and on the title and pause screens on supported builds. The fork UI returns when mods have nothing to draw.");
+            tips.SetToolTip(safeVulkan, "Disable implicit third-party Vulkan overlay layers (helps AMD Vega / Ryzen 4000-5000 iGPUs that crash on startup).");
             body.Controls.Add(actions, 0, 5);
 
             var statusBar = new Panel { Dock = DockStyle.Bottom, Height = 36, BackColor = Panel };
@@ -913,7 +918,8 @@ namespace PzreWorkshopBridge
                     return "Saved " + ids.Length + " selected mod(s)." + (bake == null ? "" : " " + bake);
                 StopWatchingReport();
                 bool profiling = profileMods.Checked;
-                Process game = await Task.Run(() => runtime.Launch(profile, true, profiling));
+                bool safeVk = safeVulkan.Checked;
+                Process game = await Task.Run(() => runtime.Launch(profile, true, profiling, safeVk));
                 if (profiling)
                 {
                     profiledPid = game.Id;
@@ -1398,6 +1404,7 @@ namespace PzreWorkshopBridge
             viewProfile.Enabled = !value;
             includeLocal.Enabled = !value;
             replaceNativeUi.Enabled = !value;
+            safeVulkan.Enabled = !value;
             version.Enabled = !value;
             fork.ReadOnly = value;
             grid.Enabled = !value;

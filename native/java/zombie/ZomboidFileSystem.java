@@ -15,9 +15,36 @@ public final class ZomboidFileSystem {
     public static final ZomboidFileSystem instance = new ZomboidFileSystem();
 
     private static volatile List<String> loadedMods = List.of();
+    private static volatile java.nio.file.Path stockMediaRoot;
+    private static volatile List<java.nio.file.Path> modMediaRoots = List.of();
     private volatile String cacheDir;
 
     private ZomboidFileSystem() {}
+
+    public static void setMediaRoots(java.nio.file.Path stockMedia, List<java.nio.file.Path> modRoots) {
+        stockMediaRoot = stockMedia;
+        modMediaRoots = modRoots == null ? List.of() : List.copyOf(modRoots);
+    }
+
+    private static String resolveMediaPath(String path) {
+        if (path == null || path.isEmpty()) return path;
+        File direct = new File(path);
+        if (direct.isAbsolute() && direct.exists()) return direct.getPath();
+        String norm = path.replace('\\', '/');
+        while (norm.startsWith("/")) norm = norm.substring(1);
+        String relUnderMedia = norm.regionMatches(true, 0, "media/", 0, 6) ? norm.substring(6) : norm;
+        for (int i = modMediaRoots.size() - 1; i >= 0; i--) {
+            java.nio.file.Path candidate = modMediaRoots.get(i).resolve(relUnderMedia);
+            if (java.nio.file.Files.exists(candidate)) return candidate.toAbsolutePath().toString();
+        }
+        if (direct.exists()) return direct.getAbsolutePath();
+        java.nio.file.Path stock = stockMediaRoot;
+        if (stock != null) {
+            java.nio.file.Path candidate = stock.resolve(relUnderMedia);
+            if (java.nio.file.Files.exists(candidate)) return candidate.toAbsolutePath().toString();
+        }
+        return path;
+    }
 
     private static String saveRoot() {
         String directory = NativeWorld.saveDirectory();
@@ -72,11 +99,20 @@ public final class ZomboidFileSystem {
     public String getLocalWorkDir() { return saveRoot(); }
     public String getLocalWorkDirSub(String sub) { return join(saveRoot(), sub); }
 
-    public URI getMediaLowercaseURI() { return new File(saveRoot()).toURI(); }
-    public File getMediaRootFile() { return new File(saveRoot()); }
-    public String getMediaRootPath() { return saveRoot(); }
-    public File getMediaFile(String path) { return new File(path); }
-    public String getMediaPath(String path) { return path; }
+    public URI getMediaLowercaseURI() {
+        java.nio.file.Path stock = stockMediaRoot;
+        return (stock != null ? stock.toFile() : new File(saveRoot())).toURI();
+    }
+    public File getMediaRootFile() {
+        java.nio.file.Path stock = stockMediaRoot;
+        return stock != null ? stock.toFile() : new File(saveRoot());
+    }
+    public String getMediaRootPath() {
+        java.nio.file.Path stock = stockMediaRoot;
+        return stock != null ? stock.toAbsolutePath().toString() : saveRoot();
+    }
+    public File getMediaFile(String path) { return new File(resolveMediaPath(path)); }
+    public String getMediaPath(String path) { return resolveMediaPath(path); }
     public File getAnimsXFile() { return new File(join(saveRoot(), "anims_X")); }
     public String getAnimSetsPath() { return join(saveRoot(), "animsets"); }
     public String getActionGroupsPath() { return join(saveRoot(), "actiongroups"); }
@@ -102,10 +138,13 @@ public final class ZomboidFileSystem {
     public void searchFolders(File root) { }
     public Object[] getAllPathsContaining(String fragment) { return new Object[0]; }
     public Object[] getAllPathsContaining(String fragment, String extension) { return new Object[0]; }
-    public synchronized String getString(String path) { return path; }
-    public synchronized String getDirectoryString(String path) { return path; }
-    public synchronized boolean isKnownFile(String path) { return path != null && new File(path).isFile(); }
-    public String getAbsolutePath(String path) { return new File(path).getAbsolutePath(); }
+    public synchronized String getString(String path) { return resolveMediaPath(path); }
+    public synchronized String getDirectoryString(String path) { return resolveMediaPath(path); }
+    public synchronized boolean isKnownFile(String path) {
+        if (path == null) return false;
+        return new File(resolveMediaPath(path)).isFile();
+    }
+    public String getAbsolutePath(String path) { return new File(resolveMediaPath(path)).getAbsolutePath(); }
     public void Reset() { }
     public void resetModCaches() { }
     public void resetModFolders() { }

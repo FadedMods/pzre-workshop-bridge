@@ -23,6 +23,8 @@
 #include "survivor_state.hpp"
 #include "java_lua.hpp"
 #include "java_sandbox.hpp"
+#include <cstdlib>
+#include <fstream>
 #include "java_menu.hpp"
 #include "java_thread.hpp"
 #include "java_population.hpp"
@@ -341,28 +343,54 @@ std::optional<std::string> bootJava(const Config& config, ItemEdits& items, cons
         throw std::runtime_error("The selected JVM lacks JNI_CreateJavaVM");
     }
 
-    std::string classPath = "-Djava.class.path=workshop-bridge/runtime/bridge.jar";
+    const fs::path runtimeDir = config.profilePath.empty()
+        ? fs::current_path() / L"workshop-bridge" / L"runtime"
+        : config.profilePath.parent_path();
+    std::string classPath = "-Djava.class.path=" + (runtimeDir / L"bridge.jar").u8string();
     if (config.legacyJava) {
-        classPath += ";workshop-bridge/runtime/fjl.jar";
+        classPath += ";" + (runtimeDir / L"fjl.jar").u8string();
         if (!config.zombieBuddyApi.empty())
             classPath += ";" + config.zombieBuddyApi.u8string();
         if (!config.javaMath.empty())
-            classPath += ";workshop-bridge/runtime/" + config.javaMath;
+            classPath += ";" + (runtimeDir / fs::u8path(config.javaMath)).u8string();
         std::error_code libsError;
-        if (fs::is_regular_file("workshop-bridge/runtime/game-libs.jar", libsError))
-            classPath += ";workshop-bridge/runtime/game-libs.jar";
+        const fs::path gameLibs = runtimeDir / L"game-libs.jar";
+        if (fs::is_regular_file(gameLibs, libsError))
+            classPath += ";" + gameLibs.u8string();
     }
+    int javaMajor = 25;
+    try {
+        std::ifstream rel(config.javaHome / L"release");
+        std::string line;
+        while (std::getline(rel, line)) {
+            if (line.rfind("JAVA_VERSION=", 0) == 0) {
+                const auto q = line.find('"');
+                if (q != std::string::npos) {
+                    const int parsed = std::atoi(line.c_str() + q + 1);
+                    if (parsed > 0) javaMajor = parsed;
+                }
+                break;
+            }
+        }
+    } catch (...) {}
+
     char reducedSignals[] = "-Xrs";
-    char instrumentation[] = "-javaagent:workshop-bridge/runtime/bridge.jar";
+    std::string instrumentation = "-javaagent:" + (runtimeDir / L"bridge.jar").u8string();
     // Java audio mods drive FMOD through the foreign function API (Java 22+);
-    // unnamed modules need native access granted explicitly.
+    // unnamed modules need native access granted explicitly on Java 22+.
     char nativeAccess[] = "--enable-native-access=ALL-UNNAMED";
-    JavaVMOption options[] = {{classPath.data(), nullptr},
-        {reducedSignals, nullptr}, {nativeAccess, nullptr}, {instrumentation, nullptr}};
+    std::vector<JavaVMOption> options;
+    options.push_back({classPath.data(), nullptr});
+    options.push_back({reducedSignals, nullptr});
+    if (javaMajor >= 22)
+        options.push_back({nativeAccess, nullptr});
+    if (config.legacyJava)
+        options.push_back({instrumentation.data(), nullptr});
     JavaVMInitArgs args{};
     args.version = JNI_VERSION_1_8;
-    args.nOptions = config.legacyJava ? 4 : 3;
-    args.options = options;
+    args.nOptions = static_cast<jint>(options.size());
+    args.options = options.data();
+    log("Starting embedded JVM", (config.javaHome.u8string() + " (Java " + std::to_string(javaMajor) + ")").c_str());
     JNIEnv* env = nullptr;
     JavaThread attached;
     if (create(&attached.vm, reinterpret_cast<void**>(&env), &args) != JNI_OK || !env)

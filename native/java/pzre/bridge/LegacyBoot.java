@@ -184,6 +184,7 @@ public final class LegacyBoot {
                 break;
             }
         }
+        zombie.ZomboidFileSystem.setMediaRoots(stockItemMedia, mediaRoots);
         var activeIds = active.isEmpty() ? selected : active;
         ChooseGameInfo.setBridgeLayers(activeIds, mediaRoots);
         ItemHeadConditions.load(stockItemMedia, mediaRoots);
