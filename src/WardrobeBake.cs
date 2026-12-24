@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using System.Text.RegularExpressions;
 using System.Xml;
 
@@ -182,7 +183,15 @@ namespace PzreWorkshopBridge
                 string output = Path.Combine(stage, "output");
                 log = Path.Combine(baked, "wardrobe-" + nonce.Substring(0, 8) + ".log");
                 Directory.CreateDirectory(media);
+                var stageDirs = new HashSet<string>(Paths);
                 foreach (var file in files)
+                    stageDirs.Add(Path.GetDirectoryName(Path.Combine(media, file.Key)));
+                foreach (var source in native)
+                    stageDirs.Add(Path.GetDirectoryName(Path.Combine(output, source.Key)));
+                foreach (string dir in stageDirs)
+                    Directory.CreateDirectory(ForkInstall.FileSystemPath(dir));
+
+                Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) }, file =>
                 {
                     string dst = Path.Combine(media, file.Key);
                     bool mutated = overrides.Contains(file.Key) || sharedSkins.Contains(file.Key) ||
@@ -192,7 +201,7 @@ namespace PzreWorkshopBridge
                         CraftingBake.Copy(file.Value, dst);
                     else
                         CraftingBake.LinkOrCopy(file.Value, dst);
-                }
+                });
                 foreach (var source in native)
                     CraftingBake.LinkOrCopy(source.Value, Path.Combine(output, source.Key));
                 int resized = StageWardrobeMasks(files, stock, media);
@@ -278,7 +287,11 @@ namespace PzreWorkshopBridge
                 !Path.GetFullPath(source).StartsWith(stockRoot, StringComparison.OrdinalIgnoreCase);
             var models = files.Where(entry => entry.Key.StartsWith(ModelRoot, StringComparison.OrdinalIgnoreCase) &&
                 fromMod(entry.Value)).ToArray();
-            foreach (var file in models.Where(entry => entry.Key.EndsWith(".x", StringComparison.OrdinalIgnoreCase)))
+            int localTranslated = 0;
+            int localRefused = 0;
+            var gate = new object();
+            var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) };
+            Parallel.ForEach(models.Where(entry => entry.Key.EndsWith(".x", StringComparison.OrdinalIgnoreCase)), parallelOptions, file =>
             {
                 string staged = Path.Combine(media, file.Key);
                 byte[] mesh = File.ReadAllBytes(staged);
@@ -289,20 +302,20 @@ namespace PzreWorkshopBridge
                     if (!ReferenceEquals(text, mesh))
                     {
                         File.WriteAllBytes(staged, text);
-                        ++translated;
+                        System.Threading.Interlocked.Increment(ref localTranslated);
                     }
-                    continue;
+                    return;
                 }
-                ++refused;
-                notes.Append("model: ").Append(file.Value).Append(": ").Append(problem).Append("\r\n");
+                System.Threading.Interlocked.Increment(ref localRefused);
+                lock (gate) notes.Append("model: ").Append(file.Value).Append(": ").Append(problem).Append("\r\n");
                 string original = Path.Combine(stock, file.Key);
                 if (File.Exists(original)) File.Copy(original, staged, true);
                 else File.Delete(staged);
-            }
+            });
             var stagedX = files.Keys.Where(key => key.StartsWith(ModelRoot, StringComparison.OrdinalIgnoreCase) &&
                     key.EndsWith(".x", StringComparison.OrdinalIgnoreCase))
                 .GroupBy(key => key.Substring(0, key.Length - 2), Paths).ToDictionary(group => group.Key, group => group.First(), Paths);
-            foreach (var file in models.Where(entry => entry.Key.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase)))
+            Parallel.ForEach(models.Where(entry => entry.Key.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase)), parallelOptions, file =>
             {
                 string name = file.Key.Substring(0, file.Key.Length - 4);
                 string target;
@@ -314,13 +327,15 @@ namespace PzreWorkshopBridge
                     body != null && File.Exists(body) ? File.ReadAllBytes(body) : null, out problem);
                 if (text == null)
                 {
-                    ++refused;
-                    notes.Append("model: ").Append(file.Value).Append(": ").Append(problem).Append("\r\n");
-                    continue;
+                    System.Threading.Interlocked.Increment(ref localRefused);
+                    lock (gate) notes.Append("model: ").Append(file.Value).Append(": ").Append(problem).Append("\r\n");
+                    return;
                 }
                 File.WriteAllBytes(Path.Combine(media, target), text);
-                ++translated;
-            }
+                System.Threading.Interlocked.Increment(ref localTranslated);
+            });
+            translated = localTranslated;
+            refused = localRefused;
             if (notes.Length != 0)
                 File.AppendAllText(log, notes.ToString());
         }

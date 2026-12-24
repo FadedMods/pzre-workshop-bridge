@@ -302,20 +302,17 @@ namespace PzreWorkshopBridge
                             record.Write(path);
                     }
                     foreach (string dependency in new[] { baker, town })
-                        using (var source = File.OpenRead(dependency))
-                            record.Write(file.ComputeHash(source));
-                    var hashes = new Dictionary<string, byte[]>(Paths);
+                    {
+                        var info = new FileInfo(ForkInstall.FileSystemPath(dependency));
+                        record.Write(info.Exists ? info.Length : -1L);
+                        record.Write(info.Exists ? info.LastWriteTimeUtc.Ticks : 0L);
+                    }
                     foreach (var entry in input.OrderBy(pair => pair.Key, Paths))
                     {
                         record.Write(entry.Key);
-                        byte[] content;
-                        if (!hashes.TryGetValue(entry.Value, out content))
-                        {
-                            using (var source = File.OpenRead(entry.Value))
-                                content = file.ComputeHash(source);
-                            hashes.Add(entry.Value, content);
-                        }
-                        record.Write(content);
+                        var info = new FileInfo(ForkInstall.FileSystemPath(entry.Value));
+                        record.Write(info.Exists ? info.Length : -1L);
+                        record.Write(info.Exists ? info.LastWriteTimeUtc.Ticks : 0L);
                     }
                     foreach (var alias in aliases.OrderBy(row => row.Key, StringComparer.Ordinal))
                     {
