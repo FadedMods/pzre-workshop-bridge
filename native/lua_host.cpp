@@ -223,7 +223,7 @@ public:
         });
         lua_setglobal(l, "pzreBridgeMetatable");
         installUiSurface(l);
-        if (bridgeLayout() || f95Layout())
+        if (bridgeLayout() || f95Layout() || eightELayout())
             installSpeedControls(l);
         installHotbarApi(l);
         exposeArrayList(l);

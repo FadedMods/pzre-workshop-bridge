@@ -478,12 +478,19 @@ function ObjectTooltip.new()
     local tm = getTextManager and getTextManager()
     return (tm and tm:getFontHeight(UIFont.Small) or 14) + 2
   end
-  function tip:adjustWidth(tx, text)
+  local function measureText(font, text)
     local tm = getTextManager and getTextManager()
-    local w = (tonumber(tx) or 0) + (tm and tm:MeasureStringX(UIFont.Small, tostring(text or "")) or (#tostring(text or "") * 7)) + 10
+    local s = tostring(text or "")
+    local w = tm and tm:MeasureStringX(font or UIFont.Small, s) or (#s * 8)
+    return math.ceil(w * 1.25)
+  end
+  function tip:adjustWidth(tx, text)
+    local w = (tonumber(tx) or 0) + measureText(UIFont.Small, text) + 16
     if w > self.width then self.width = w end
   end
   function tip:DrawText(font, text, x, y, r, g, b, a)
+    local w = (tonumber(x) or 0) + measureText(font or UIFont.Small, text) + 16
+    if w > self.width then self.width = w end
     if self.measureOnly then return end
     recordDraw("DrawText", font or UIFont.Small, tostring(text or ""), x or 0, y or 0, r or 1, g or 1, b or 1, a or 1)
   end
@@ -526,22 +533,21 @@ function ObjectTooltip.new()
       return row
     end
     function layout:render(left, top, tooltip)
-      local tm = getTextManager and getTextManager()
       local lh = tooltip:getLineSpacing()
       local y = tonumber(top) or 5
       local maxLabel, maxVal = 0, 0
       for _, row in ipairs(layout.items) do
-        local lw = tm and tm:MeasureStringX(UIFont.Small, row.label) or (#row.label * 7)
+        local lw = measureText(UIFont.Small, row.label)
         if lw > maxLabel then maxLabel = lw end
         if row.value then
-          local vw = tm and tm:MeasureStringX(UIFont.Small, row.value) or (#row.value * 7)
+          local vw = measureText(UIFont.Small, row.value)
           if vw > maxVal then maxVal = vw end
         elseif row.progress then
-          if 70 > maxVal then maxVal = 70 end
+          if 76 > maxVal then maxVal = 76 end
         end
       end
-      local valX = (tonumber(left) or 5) + maxLabel + 12
-      local totalW = valX + maxVal + 10
+      local valX = (tonumber(left) or 5) + maxLabel + 14
+      local totalW = valX + maxVal + 16
       if totalW > tooltip.width then tooltip.width = totalW end
       for _, row in ipairs(layout.items) do
         if row.label ~= "" then

@@ -91,22 +91,29 @@ local function listView(order)
 end
 function groupMethods:getAllLocations() return listView(self.order) end
 
-local function mustFind(group, id)
-    return assert(group:getLocation(id), "unknown body location " .. tostring(id))
-end
 for _, rule in ipairs({"HideModel", "Exclusive", "AltModel"}) do
     groupMethods["set" .. rule] = function(self, from, to)
-        local source = mustFind(self, from)
+        local source = self:getOrCreateLocation(from)
+        if not source then return end
         source["set" .. rule](source, to)
-        if rule == "Exclusive" then mustFind(self, to):setExclusive(from) end
+        if rule == "Exclusive" then
+            local target = self:getOrCreateLocation(to)
+            if target then target:setExclusive(from) end
+        end
     end
     groupMethods["is" .. rule] = function(self, from, to)
-        local source = mustFind(self, from)
-        return source["is" .. rule](source, to)
+        local source = self:getLocation(from)
+        return source ~= nil and source["is" .. rule](source, to)
     end
 end
-function groupMethods:setMultiItem(id, enabled) mustFind(self, id):setMultiItem(enabled) end
-function groupMethods:isMultiItem(id) return mustFind(self, id):isMultiItem() end
+function groupMethods:setMultiItem(id, enabled)
+    local loc = self:getOrCreateLocation(id)
+    if loc then loc:setMultiItem(enabled) end
+end
+function groupMethods:isMultiItem(id)
+    local loc = self:getLocation(id)
+    return loc ~= nil and loc:isMultiItem()
+end
 BodyLocations = {}
 function BodyLocations.getGroup(id)
     assert(type(id) == "string" and id ~= "", "expected a body location group name")
