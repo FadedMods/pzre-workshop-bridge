@@ -1320,7 +1320,7 @@ TextMask rasterText(HDC screen, HFONT font, const std::string& utf8)
     return mask;
 }
 
-bool paintText(unsigned char* bits, int pitch, int width, int height, const ModDraw& command, HDC screen, HFONT font)
+bool paintText(unsigned char* bits, int pitch, int width, int height, const ModDraw& command, HDC screen, HFONT font, RECT* paintedArea = nullptr)
 {
     const int alpha = channel(command.a);
     if (command.text.empty() || alpha == 0)
@@ -1358,6 +1358,8 @@ bool paintText(unsigned char* bits, int pitch, int width, int height, const ModD
     const int green = channel(command.g);
     const int blue = channel(command.b);
     const auto areaClipped = drawBounds(width, height, command, origin, command.y, textWidth, textHeight);
+    if (paintedArea)
+        *paintedArea = areaClipped;
     bool painted = false;
     for (LONG destY = areaClipped.top; destY < areaClipped.bottom; ++destY) {
         for (LONG destX = areaClipped.left; destX < areaClipped.right; ++destX) {
@@ -1382,6 +1384,7 @@ struct ModSurface {
     POINT origin{};
     RECT lastDirty{};
     bool hasDirty = false;
+    ULONGLONG lastCommitTick = 0;
     bool shown = false;
     bool replacementVisible = false;
     std::vector<ModDraw> commands;
@@ -1837,6 +1840,18 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
             return true;
         }
     }
+    // Throttle passive HUD repaints to ~30 Hz (33 ms) so synchronous DWM layered-window
+    // commits don't stall every 60 FPS gameplay frame when HUD bars animate. Commit immediately
+    // on pointer activity, window resize/move, first show, or Viewpoint overlay frames.
+    const ULONGLONG nowTick = GetTickCount64();
+    if (!hasViewpoint && surface.shown && surface.width == pixelWidth && surface.height == pixelHeight &&
+        surface.origin.x == origin.x && surface.origin.y == origin.y &&
+        surface.inputMask == pointerMask && modClicks.empty() &&
+        (nowTick - surface.lastCommitTick) < 33) {
+        if (replacementVisible)
+            *replacementVisible = surface.replacementVisible;
+        return true;
+    }
     HDC screen = GetDC(nullptr);
     if (!screen || !surface.resize(screen, pixelWidth, pixelHeight)) {
         if (screen)
@@ -1897,11 +1912,21 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
             const int alpha = channel(command.a);
             const auto area = drawBounds(pixelWidth, pixelHeight, command, command.x, command.y, command.w, command.h);
             painted = alpha > 0 && !IsRectEmpty(&area);
-            if (painted)
+            if (painted) {
                 includeDirty(area);
-            for (LONG destY = area.top; painted && destY < area.bottom; ++destY) {
-                for (LONG destX = area.left; destX < area.right; ++destX) {
-                    blend(bits + destY * pitch + destX * 4, red, green, blue, alpha);
+                if (alpha == 255) {
+                    const uint32_t solid = 0xff000000u | (static_cast<uint32_t>(red) << 16) |
+                        (static_cast<uint32_t>(green) << 8) | static_cast<uint32_t>(blue);
+                    for (LONG destY = area.top; destY < area.bottom; ++destY) {
+                        auto* row = reinterpret_cast<uint32_t*>(bits + destY * pitch) + area.left;
+                        std::fill_n(row, area.right - area.left, solid);
+                    }
+                } else {
+                    for (LONG destY = area.top; destY < area.bottom; ++destY) {
+                        for (LONG destX = area.left; destX < area.right; ++destX) {
+                            blend(bits + destY * pitch + destX * 4, red, green, blue, alpha);
+                        }
+                    }
                 }
             }
         }
@@ -1921,12 +1946,10 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
                 includeDirty(drawBounds(pixelWidth, pixelHeight, command, command.x, command.y, command.w, command.h));
         }
         else if (command.kind == "text") {
-            painted = paintText(bits, pitch, pixelWidth, pixelHeight, command, screen, font);
-            if (painted) {
-                const int padW = command.w > 0 ? command.w + 64 : pixelWidth;
-                const int padH = command.h > 0 ? command.h + 40 : 80;
-                includeDirty(drawBounds(pixelWidth, pixelHeight, command, command.x - 32, command.y - 8, padW, padH));
-            }
+            RECT textArea{};
+            painted = paintText(bits, pitch, pixelWidth, pixelHeight, command, screen, font, &textArea);
+            if (painted)
+                includeDirty(textArea);
         }
         else if (command.kind == "model") {
             const auto area = drawBounds(pixelWidth, pixelHeight, command, command.x, command.y, command.w, command.h);
@@ -1995,6 +2018,7 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
     }
     surface.lastDirty = currentDirty;
     surface.hasDirty = true;
+    surface.lastCommitTick = nowTick;
     ReleaseDC(nullptr, screen);
     if (shown != surface.shown)
         ShowWindow(window, shown ? SW_SHOWNA : SW_HIDE);

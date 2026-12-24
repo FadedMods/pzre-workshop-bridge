@@ -111,7 +111,7 @@ namespace PzreWorkshopBridge
         }
 
         private static readonly Regex TranslationLineRegex =
-            new Regex(@"^\s*([A-Za-z0-9_.\-]+)\s*=\s*""((?:\\.|[^""])*)""", RegexOptions.Compiled);
+            new Regex(@"^\s*""?([A-Za-z0-9_.\-]+)""?\s*[:=]\s*""((?:\\.|[^""])*)""", RegexOptions.Compiled);
         private static readonly Regex BlockCommentRegex =
             new Regex(@"/\*[\s\S]*?\*/", RegexOptions.Compiled);
         private static readonly Regex OptionBlockRegex =
@@ -128,18 +128,41 @@ namespace PzreWorkshopBridge
                 if (string.IsNullOrEmpty(layer)) continue;
                 foreach (string lang in langs)
                 {
-                    string file = Path.Combine(mod.Folder, layer, "media", "lua", "shared", "Translate", lang, "Sandbox_" + lang + ".txt");
-                    if (!File.Exists(file)) continue;
+                    string dir = Path.Combine(mod.Folder, layer, "media", "lua", "shared", "Translate", lang);
+                    if (!Directory.Exists(dir)) continue;
+                    // Build 42 uses Sandbox.json (and legacy/hybrid mods use Sandbox_EN.txt or Sandbox_*.txt/json).
+                    var files = new List<string>();
                     try
                     {
-                        foreach (string raw in File.ReadAllLines(file, Encoding.UTF8))
+                        foreach (string f in Directory.GetFiles(dir, "Sandbox*.*"))
                         {
-                            var m = TranslationLineRegex.Match(raw);
-                            if (m.Success)
-                                map[m.Groups[1].Value] = m.Groups[2].Value.Replace("\\\"", "\"").Replace("\\n", " ");
+                            if (f.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ||
+                                f.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                                files.Add(f);
                         }
                     }
                     catch { }
+                    foreach (string file in files)
+                    {
+                        try
+                        {
+                            foreach (string raw in File.ReadAllLines(file, Encoding.UTF8))
+                            {
+                                var m = TranslationLineRegex.Match(raw);
+                                if (m.Success)
+                                {
+                                    string val = m.Groups[2].Value
+                                        .Replace("\\\"", "\"")
+                                        .Replace("\\n", " ")
+                                        .Replace("<LINE>", " ")
+                                        .Replace("<BR>", " ")
+                                        .Trim();
+                                    map[m.Groups[1].Value] = val;
+                                }
+                            }
+                        }
+                        catch { }
+                    }
                 }
             }
             return map;
@@ -203,7 +226,8 @@ namespace PzreWorkshopBridge
                 opt.TranslationKey = string.IsNullOrEmpty(tKey) ? name.Replace('.', '_') : tKey;
 
                 string label;
-                if (translations.TryGetValue("Sandbox_" + opt.TranslationKey, out label))
+                if (translations.TryGetValue("Sandbox_" + opt.TranslationKey, out label) ||
+                    translations.TryGetValue(opt.TranslationKey, out label))
                     opt.Label = label;
                 else
                 {
@@ -211,10 +235,11 @@ namespace PzreWorkshopBridge
                     opt.Label = dot >= 0 ? name.Substring(dot + 1) : name;
                 }
                 string tip;
-                if (translations.TryGetValue("Sandbox_" + opt.TranslationKey + "_tooltip", out tip))
+                if (translations.TryGetValue("Sandbox_" + opt.TranslationKey + "_tooltip", out tip) ||
+                    translations.TryGetValue(opt.TranslationKey + "_tooltip", out tip))
                     opt.Tooltip = tip;
                 else
-                    opt.Tooltip = name + " (default: " + defVal + ")";
+                    opt.Tooltip = "No description provided by mod. Variable: " + name + " (default: " + defVal + ")";
 
                 if (type == "enum" && opt.NumValues > 0)
                 {
@@ -264,7 +289,8 @@ namespace PzreWorkshopBridge
         private readonly TextBox searchBox = new TextBox();
         private readonly CheckBox modifiedOnly = new CheckBox { Text = "Modified only", AutoSize = true, ForeColor = Paper };
         private readonly DataGridView grid = new DataGridView();
-        private readonly Label hintLabel = new Label { Dock = DockStyle.Fill, ForeColor = Muted, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+        private readonly Label hintTitle = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Paper, Font = new Font("Segoe UI", 9.2f, FontStyle.Bold), AutoEllipsis = true };
+        private readonly Label hintLabel = new Label { Dock = DockStyle.Fill, ForeColor = Muted, TextAlign = ContentAlignment.TopLeft };
         private readonly Label summaryLabel = new Label { AutoSize = true, ForeColor = Muted, Anchor = AnchorStyles.Left };
         private readonly Timer searchTimer = new Timer { Interval = 140 };
         private List<string> pages = new List<string>();
@@ -355,9 +381,12 @@ namespace PzreWorkshopBridge
             split.Panel1.Controls.Add(pageList);
 
             ConfigureGrid();
-            var hintBar = new Panel { Dock = DockStyle.Bottom, Height = 32, BackColor = PanelBg, Padding = new Padding(12, 0, 12, 0) };
+            var hintBar = new Panel { Dock = DockStyle.Bottom, Height = 74, BackColor = PanelBg, Padding = new Padding(14, 6, 14, 6) };
             var hintTop = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Line };
+            var hintAccent = new Panel { Dock = DockStyle.Left, Width = 3, BackColor = Accent };
             hintBar.Controls.Add(hintLabel);
+            hintBar.Controls.Add(hintTitle);
+            hintBar.Controls.Add(hintAccent);
             hintBar.Controls.Add(hintTop);
             split.Panel2.Controls.Add(grid);
             split.Panel2.Controls.Add(hintBar);
@@ -456,6 +485,12 @@ namespace PzreWorkshopBridge
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "", Width = 64, ReadOnly = true });
             grid.Columns[4].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
 
+            grid.ShowCellToolTips = true;
+            grid.CellToolTipTextNeeded += (s, e) =>
+            {
+                if (e.RowIndex >= 0 && e.RowIndex < visibleOptions.Count)
+                    e.ToolTipText = visibleOptions[e.RowIndex].Tooltip;
+            };
             grid.CellValueNeeded += OnCellValueNeeded;
             grid.CellValuePushed += OnCellValuePushed;
             grid.CellFormatting += OnCellFormatting;
@@ -490,17 +525,19 @@ namespace PzreWorkshopBridge
         {
             if (grid.CurrentRow == null || grid.CurrentRow.Index < 0 || grid.CurrentRow.Index >= visibleOptions.Count)
             {
+                hintTitle.Text = allOptions.Count == 0 ? "No custom sandbox options" : "Select an option";
                 hintLabel.Text = allOptions.Count == 0
                     ? "None of your currently checked mods declare custom sandbox-options.txt settings."
-                    : "Select an option to see details. Click Value to toggle booleans/enums or type numbers/text.";
+                    : "Click any option to see its full description and default value. Click Value to toggle booleans/enums or edit numbers/text.";
                 return;
             }
             var o = visibleOptions[grid.CurrentRow.Index];
             string range = (o.Type == "integer" || o.Type == "double") && (o.Min.HasValue || o.Max.HasValue)
-                ? "  [" + (o.Min.HasValue ? o.Min.Value.ToString(CultureInfo.InvariantCulture) : "...") + " .. " +
-                  (o.Max.HasValue ? o.Max.Value.ToString(CultureInfo.InvariantCulture) : "...") + "]"
+                ? ", range " + (o.Min.HasValue ? o.Min.Value.ToString(CultureInfo.InvariantCulture) : "...") + ".." +
+                  (o.Max.HasValue ? o.Max.Value.ToString(CultureInfo.InvariantCulture) : "...")
                 : "";
-            hintLabel.Text = o.Name + " (" + o.Type + range + ")  —  " + o.Tooltip;
+            hintTitle.Text = o.Label + "   [" + o.Name + "  ·  " + o.Type + range + "  ·  default: " + FormatDisplayValue(o, o.DefaultValue) + "]";
+            hintLabel.Text = o.Tooltip;
         }
 
         private void DrawPageItem(object sender, DrawItemEventArgs e)
