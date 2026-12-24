@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -194,10 +195,24 @@ namespace PzreWorkshopBridge
                 return text.ToString();
         }
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool CreateHardLinkW(string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);
+
         internal static void Copy(string source, string target)
         {
             Directory.CreateDirectory(ForkInstall.FileSystemPath(Path.GetDirectoryName(target)));
             File.Copy(ForkInstall.FileSystemPath(source), ForkInstall.FileSystemPath(target), true);
+        }
+
+        internal static void LinkOrCopy(string source, string target)
+        {
+            string dst = ForkInstall.FileSystemPath(target);
+            string src = ForkInstall.FileSystemPath(source);
+            Directory.CreateDirectory(ForkInstall.FileSystemPath(Path.GetDirectoryName(target)));
+            if (File.Exists(dst))
+                File.Delete(dst);
+            if (!CreateHardLinkW(dst, src, IntPtr.Zero))
+                File.Copy(src, dst, true);
         }
 
         internal static void Bake(string baker, string fork, string media, string output, string log,

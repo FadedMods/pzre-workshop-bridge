@@ -183,14 +183,18 @@ namespace PzreWorkshopBridge
                 log = Path.Combine(baked, "wardrobe-" + nonce.Substring(0, 8) + ".log");
                 Directory.CreateDirectory(media);
                 foreach (var file in files)
-                    CraftingBake.Copy(file.Value, Path.Combine(media, file.Key));
+                {
+                    string dst = Path.Combine(media, file.Key);
+                    bool mutated = overrides.Contains(file.Key) || sharedSkins.Contains(file.Key) ||
+                        IsWardrobeMask(file.Key) || referencedModels.Contains(file.Key) ||
+                        file.Key.StartsWith(ModelRoot, StringComparison.OrdinalIgnoreCase);
+                    if (mutated)
+                        CraftingBake.Copy(file.Value, dst);
+                    else
+                        CraftingBake.LinkOrCopy(file.Value, dst);
+                }
                 foreach (var source in native)
-                    CraftingBake.Copy(source.Value, Path.Combine(output, source.Key));
-                var stagedInputs = files.Select(file => new KeyValuePair<string, string>(file.Key, Path.Combine(media, file.Key)))
-                    .Concat(native.Select(file => new KeyValuePair<string, string>("native/" + file.Key, Path.Combine(output, file.Key))))
-                    .Concat(new[] { new KeyValuePair<string, string>("pzrbak.exe", baker) });
-                if (Fingerprint(stagedInputs, outfitsText, guidsText, aliases, adaptTextures) != key)
-                    throw new IOException("A wardrobe input changed during staging.");
+                    CraftingBake.LinkOrCopy(source.Value, Path.Combine(output, source.Key));
                 int resized = StageWardrobeMasks(files, stock, media);
                 int shared = StageSharedSkins(media, sharedSkins);
                 int convertedMeshes, unreadableMeshes;
@@ -646,7 +650,9 @@ namespace PzreWorkshopBridge
                 foreach (var file in files.OrderBy(entry => entry.Key, Paths))
                 {
                     writer.Write(file.Key);
-                    using (var data = File.OpenRead(file.Value)) writer.Write(sha.ComputeHash(data));
+                    var info = new FileInfo(ForkInstall.FileSystemPath(file.Value));
+                    writer.Write(info.Exists ? info.Length : -1L);
+                    writer.Write(info.Exists ? info.LastWriteTimeUtc.Ticks : 0L);
                 }
                 foreach (var alias in aliases.OrderBy(entry => entry.Key, Paths))
                 {
