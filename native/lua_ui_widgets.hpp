@@ -889,7 +889,10 @@ local pointerHandlers = {
 local function acceptsPointer(element, bounds, viewport)
   if element.consumeMouse == false then return false end
   local widget = element.table
-  if widget and (widget.consumeMouseEvents == false or widget.wantMouseEvents == false) then return false end
+  if widget and (widget.consumeMouseEvents == false or widget.wantMouseEvents == false
+      or widget.Type == "ISToolTip" or widget.Type == "ISToolTipInv" or widget.Type == "ObjectTooltip") then
+    return false
+  end
   if liveUi == uiScenes.world and bounds and viewport and
       bounds.w >= viewport.w - 8 and bounds.h >= viewport.h - 8 then
     local hasBg = widget and widget.background == true
@@ -1070,6 +1073,22 @@ function pzre.clickUi(x, y, phase, wheel)
   local recipient, method
   if phase == "down" or phase == "doubleClick" or phase == "rightDown" then
     recipient = captureElement or over
+    -- Match stock UIManager: clicking outside an open context menu notifies onMouseDownOutside so it closes.
+    for i = #liveUi, 1, -1 do
+      local root = liveUi[i]
+      if root ~= recipient and root.table and root.table.Type == "ISContextMenu" and shown(root) then
+        local ancestor = recipient
+        local insideRoot = false
+        while ancestor do
+          if ancestor == root then insideRoot = true break end
+          ancestor = ancestor.parent
+        end
+        if not insideRoot then
+          local left, top = absolute(root)
+          callback(root, "onMouseDownOutside", x - left, y - top)
+        end
+      end
+    end
     if phase ~= "rightDown" then
       local insideTarget = recipient and recipient == over and not outside and recipient.enabled
       local doubleClick = phase == "doubleClick" and insideTarget and previousClickTarget == recipient

@@ -6467,6 +6467,13 @@ end
 if isTable == nil then function isTable(object) return type(object) == "table" end end
 if isFunction == nil then function isFunction(object) return type(object) == "function" end end
 if isNil == nil then function isNil(object) return type(object) == "nil" end end
+if ItemPicker == nil then
+  ItemPicker = {
+    updateOverlaySprite = function() end,
+    fillContainer = function() end,
+    doRollItem = function() end,
+  }
+end
 if isBoolean == nil then function isBoolean(object) return type(object) == "boolean" end end
 if isNumber == nil then function isNumber(object) return type(object) == "number" end end
 if isString == nil then function isString(object) return type(object) == "string" end end
