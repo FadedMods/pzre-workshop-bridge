@@ -64,6 +64,9 @@ import zombie.scripting.objects.ItemBodyLocation;
 import zombie.vehicles.BaseVehicle;
 
 public abstract class IsoGameCharacter extends IsoMovingObject implements IAnimationVariableSource, Mover {
+    protected IsoGameCharacter() { super(); }
+    public IsoGameCharacter(IsoCell cell, float x, float y, float z) { super(); }
+
     private boolean updateModelTextures;
     private float haloDispTime;
     private zombie.ui.TextDrawObject haloNote;

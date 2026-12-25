@@ -129,7 +129,7 @@ namespace PzreWorkshopBridge
             ForeColor = Paper;
             DoubleBuffered = true;
 
-            var header = new Panel { Dock = DockStyle.Top, Height = 92, BackColor = Panel, TabIndex = 0 };
+            var header = new Panel { Dock = DockStyle.Top, Height = 106, BackColor = Panel, TabIndex = 0 };
             header.Paint += (sender, args) =>
             {
                 var r = header.ClientRectangle;
@@ -142,9 +142,10 @@ namespace PzreWorkshopBridge
             header.Controls.Add(mark);
 
             var brandCol = new TableLayoutPanel {
-                Location = new Point(92, 16), AutoSize = true, ColumnCount = 1, RowCount = 2,
+                Location = new Point(92, 10), AutoSize = true, ColumnCount = 1, RowCount = 3,
                 BackColor = Color.Transparent, Margin = Padding.Empty, Padding = Padding.Empty
             };
+            brandCol.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             brandCol.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             brandCol.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var brandFlow = new FlowLayoutPanel {
@@ -163,11 +164,42 @@ namespace PzreWorkshopBridge
             brandFlow.Controls.Add(titleRe);
             var subtitle = new Label {
                 Text = "WORKSHOP MOD BRIDGE  \u00b7  STEAM WORKSHOP & LOCAL MODS", AutoSize = true, UseMnemonic = false,
-                Margin = new Padding(2, 3, 0, 0), Padding = Padding.Empty,
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), ForeColor = Muted, BackColor = Color.Transparent
+                Margin = new Padding(2, 1, 0, 0), Padding = Padding.Empty,
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold), ForeColor = Muted, BackColor = Color.Transparent
             };
+            var fadedRow = new FlowLayoutPanel {
+                AutoSize = true, WrapContents = false, BackColor = Color.Transparent,
+                Margin = new Padding(0, 5, 0, 0), Padding = Padding.Empty
+            };
+            var fadedLink = new LinkLabel {
+                Text = "FadedMods.com", AutoSize = true, Margin = new Padding(0, 4, 12, 0),
+                Font = new Font("Segoe UI", 8.8f, FontStyle.Bold), BackColor = Color.Transparent,
+                LinkColor = Color.FromArgb(196, 181, 253), ActiveLinkColor = Color.FromArgb(237, 233, 254),
+                VisitedLinkColor = Color.FromArgb(196, 181, 253), LinkBehavior = LinkBehavior.HoverUnderline
+            };
+            fadedLink.LinkClicked += (sender, args) => OpenReportTarget(this, "https://fadedmods.com");
+            tips.SetToolTip(fadedLink, "Visit FadedMods.com for mods, updates, and guides.");
+
+            var installerBtn = new Button {
+                Text = "Faded Mod Installer", AutoSize = true, Height = 24,
+                FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
+                BackColor = Color.FromArgb(124, 58, 237), ForeColor = Color.White,
+                Padding = new Padding(8, 0, 8, 0), Margin = Padding.Empty
+            };
+            installerBtn.FlatAppearance.BorderSize = 1;
+            installerBtn.FlatAppearance.BorderColor = Color.FromArgb(167, 139, 250);
+            installerBtn.FlatAppearance.MouseOverBackColor = Color.FromArgb(139, 92, 246);
+            installerBtn.FlatAppearance.MouseDownBackColor = Color.FromArgb(109, 40, 217);
+            installerBtn.Click += async (sender, args) => await InstallFadedModInstaller(installerBtn);
+            tips.SetToolTip(installerBtn, "Download and launch the Faded Local Mod Installer.");
+
+            fadedRow.Controls.Add(fadedLink);
+            fadedRow.Controls.Add(installerBtn);
+
             brandCol.Controls.Add(brandFlow, 0, 0);
             brandCol.Controls.Add(subtitle, 0, 1);
+            brandCol.Controls.Add(fadedRow, 0, 2);
             header.Controls.Add(brandCol);
 
             language.Items.AddRange(StockTranslations.Names);
@@ -584,6 +616,78 @@ namespace PzreWorkshopBridge
                     SandboxOptionsStore.SaveOverrides(root, dlg.ResultOverrides);
                     UpdateSandboxButtonLabel(root);
                     SetStatus("Saved " + dlg.ResultOverrides.Count + " mod sandbox override(s). Click Load mods or Launch PZ:RE to apply.");
+                }
+            }
+        }
+
+        private async Task InstallFadedModInstaller(Button trigger)
+        {
+            const string releaseUrl = "https://github.com/FadedMods/faded-local-mod-installer/releases/latest";
+            const string zipUrl = "https://github.com/FadedMods/faded-local-mod-installer/releases/download/faded-local-mod-installer-0.2.3/FadedLocalModInstaller-0.2.3-windows.zip";
+            string installDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "FadedLocalModInstaller");
+            string existingExe = Directory.Exists(installDir)
+                ? Directory.GetFiles(installDir, "*.exe", SearchOption.AllDirectories).FirstOrDefault()
+                : null;
+            if (existingExe != null)
+            {
+                OpenReportTarget(this, existingExe);
+                return;
+            }
+            if (MessageBox.Show(this,
+                "Download and install the Faded Local Mod Installer to:\n" + installDir + "?",
+                "Faded Mod Installer", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+            trigger.Enabled = false;
+            string oldText = trigger.Text;
+            trigger.Text = "Installing...";
+            SetStatus("Downloading Faded Local Mod Installer...");
+            try
+            {
+                string launched = await Task.Run(() =>
+                {
+                    System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072;
+                    Directory.CreateDirectory(installDir);
+                    string zipPath = Path.Combine(installDir, "FadedLocalModInstaller.zip");
+                    using (var wc = new System.Net.WebClient())
+                    {
+                        wc.Headers.Add("User-Agent", "PZRE-Workshop-Bridge");
+                        wc.DownloadFile(zipUrl, zipPath);
+                    }
+                    var psi = new ProcessStartInfo("powershell.exe",
+                        "-NoProfile -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '" +
+                        zipPath.Replace("'", "''") + "' -DestinationPath '" +
+                        installDir.Replace("'", "''") + "' -Force\"") {
+                        UseShellExecute = false, CreateNoWindow = true
+                    };
+                    using (var p = Process.Start(psi))
+                        if (p != null) p.WaitForExit(60000);
+                    try { File.Delete(zipPath); } catch { }
+                    return Directory.GetFiles(installDir, "*.exe", SearchOption.AllDirectories).FirstOrDefault();
+                });
+                if (!string.IsNullOrEmpty(launched))
+                {
+                    SetStatus("Installed and launched Faded Local Mod Installer.");
+                    OpenReportTarget(this, launched);
+                }
+                else
+                {
+                    SetStatus("Downloaded installer, opening releases page.");
+                    OpenReportTarget(this, releaseUrl);
+                }
+            }
+            catch (Exception error)
+            {
+                SetStatus("Could not download installer: " + error.Message);
+                OpenReportTarget(this, releaseUrl);
+            }
+            finally
+            {
+                if (!IsDisposed)
+                {
+                    trigger.Text = oldText;
+                    trigger.Enabled = true;
                 }
             }
         }

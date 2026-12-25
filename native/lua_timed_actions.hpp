@@ -217,13 +217,18 @@ local function advance(action, elapsed)
             action.elapsed = max(0, action.elapsed + elapsed)
             if action.maxTime ~= -1 then
                 action.delta = action.maxTime == 0 and 0 or min(1, action.elapsed / action.maxTime)
-            elseif not action.looped and action.elapsed >= 12 and not action.syntheticAnimSent then
-                -- Builds without native animation clip event hooks never emit attachConnect/detachConnect,
-                -- which would leave maxTime == -1 hotbar/equip actions permanently jamming ISTimedActionQueue.
-                action.syntheticAnimSent = true
-                call(action, "animEvent", "attachConnect", nil)
-                if current == action and not action.forced and not action.cancelled then
-                    call(action, "animEvent", "detachConnect", nil)
+            elseif not action.looped then
+                if action.elapsed >= 12 and not action.syntheticAnimSent then
+                    -- Builds without native animation clip event hooks never emit attachConnect/detachConnect/Equip/Wear,
+                    -- which would leave maxTime == -1 hotbar/equip actions permanently jamming ISTimedActionQueue.
+                    action.syntheticAnimSent = true
+                    for _, ev in ipairs({"attachConnect", "detachConnect", "Equip", "Unequip", "Wear"}) do
+                        if current ~= action or action.forced or action.cancelled then break end
+                        call(action, "animEvent", ev, nil)
+                    end
+                elseif action.elapsed >= 24 and current == action and not action.forced and not action.cancelled and not action:finished() then
+                    -- Safety valve: never allow a non-looped maxTime == -1 action to jam ISTimedActionQueue forever.
+                    action:forceComplete()
                 end
             end
             call(action, "update")

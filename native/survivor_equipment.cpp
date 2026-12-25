@@ -1253,14 +1253,22 @@ bool changeNativePlayerAttachment(const unsigned char* image, void* context, uin
     const auto count = read<uint8_t>(frame.body + (eightE ? eightEHotbarCountOffset : hotbarCountOffset));
     if (count > attached.size())
         return false;
+    size_t fallbackMatch = attached.size();
     for (size_t index = 0; index < count; ++index) {
         const auto slot = read<uint8_t>(frame.body + slots + index);
         if (!attachedLocationMatches(frame, slot, item, location))
             continue;
+        if (fallbackMatch == attached.size())
+            fallbackMatch = index;
         using Attachable = bool (*)(const unsigned char*, uint64_t, uint32_t, void*);
         const auto fits = reinterpret_cast<Attachable>(image + (eightE ? familyAttachableRva.current() : f95AttachableRva));
         if (!fits(frame.body, index, item, context))
             continue;
+        fallbackMatch = index;
+        break;
+    }
+    if (fallbackMatch < count) {
+        const size_t index = fallbackMatch;
         auto hands = read<std::array<uint32_t, 2>>(frame.body + primaryHandOffset);
         const bool wasHeld = hands[0] == item || hands[1] == item;
         if (eightE && wasHeld) {

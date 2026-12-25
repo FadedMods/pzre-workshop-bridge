@@ -1422,12 +1422,64 @@ do
     local newApi=UIWorldMap.new
     function UIWorldMap.new(widget)
         local panel=UIElement.new(widget)
-        local api=newApi()
+        local rawApi=newApi()
+        local state={cx=0.0, cy=0.0, zoom=14.0, bools={Isometric=false}}
+        local api=setmetatable({
+            getCenterWorldX=function() return state.cx end,
+            getCenterWorldY=function() return state.cy end,
+            getZoomF=function() return state.zoom end,
+            centerOn=function(_, x, y) state.cx=tonumber(x) or state.cx; state.cy=tonumber(y) or state.cy end,
+            setZoom=function(_, z) state.zoom=tonumber(z) or state.zoom end,
+            getMinXInCells=function() return 0 end,
+            getMinYInCells=function() return 0 end,
+            getMaxXInCells=function() return 66 end,
+            getMaxYInCells=function() return 53 end,
+            getWidthInCells=function() return 67 end,
+            getHeightInCells=function() return 54 end,
+            getWidthInSquares=function() return 67 * 256 end,
+            getHeightInSquares=function() return 54 * 256 end,
+            isIsometric=function() return state.bools.Isometric == true end,
+            getBoolean=function(_, k) return state.bools[k] == true end,
+            setBoolean=function(_, k, v) state.bools[k] = (v == true) end,
+            worldToUIX=function(_, wx, wy)
+                local w = (panel.getWidth and panel:getWidth()) or 800
+                return w * 0.5 + ((tonumber(wx) or 0) - state.cx) * 0.5
+            end,
+            worldToUIY=function(_, wx, wy)
+                local h = (panel.getHeight and panel:getHeight()) or 600
+                return h * 0.5 + ((tonumber(wy) or 0) - state.cy) * 0.5
+            end,
+            uiToWorldX=function(_, ux, uy)
+                local w = (panel.getWidth and panel:getWidth()) or 800
+                return state.cx + ((tonumber(ux) or 0) - w * 0.5) * 2.0
+            end,
+            uiToWorldY=function(_, ux, uy)
+                local h = (panel.getHeight and panel:getHeight()) or 600
+                return state.cy + ((tonumber(uy) or 0) - h * 0.5) * 2.0
+            end,
+        }, { __index = rawApi })
         function panel:getAPIv1() return api end
         panel.getAPIv2=panel.getAPIv1
         panel.getAPIv3=panel.getAPIv1
         return panel
     end
+end
+do
+    -- Guard ISHotbar:canBeAttached against nil slot when releasing drag outside a valid slot.
+    local function patchHotbar()
+        if type(ISHotbar) == "table" and type(ISHotbar.canBeAttached) == "function" and not ISHotbar._pzreCanBeAttachedPatched then
+            local orig = ISHotbar.canBeAttached
+            ISHotbar.canBeAttached = function(self, slot, item)
+                if not slot or not slot.def or not item then return false end
+                return orig(self, slot, item)
+            end
+            ISHotbar._pzreCanBeAttachedPatched = true
+        end
+    end
+    if Events and Events.OnGameStart and Events.OnGameStart.Add then
+        Events.OnGameStart.Add(patchHotbar)
+    end
+    patchHotbar()
 end
 )lua") != LUA_OK) {
                 log("Cannot install world map widget", lua_tostring(l, -1));
