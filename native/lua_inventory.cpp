@@ -1783,6 +1783,50 @@ void LuaInventory::expose(lua_State* l)
             lua_setfield(l, -2, "isExistYet");
             lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 1); return 1; });
             lua_setfield(l, -2, "isItemAllowed");
+            lua_pushcfunction(l, [](lua_State* state) {
+                const char* target = lua_tostring(state, 2);
+                if (!target || !*target) { lua_pushinteger(state, 0); return 1; }
+                int count = 0;
+                lua_getfield(state, 1, "getItems");
+                if (lua_isfunction(state, -1)) {
+                    lua_pushvalue(state, 1);
+                    if (lua_pcall(state, 1, 1, 0) == LUA_OK && !lua_isnil(state, -1)) {
+                        const int listIdx = lua_gettop(state);
+                        lua_getfield(state, listIdx, "size");
+                        lua_pushvalue(state, listIdx);
+                        if (lua_pcall(state, 1, 1, 0) == LUA_OK) {
+                            const auto n = lua_tointeger(state, -1);
+                            lua_pop(state, 1);
+                            for (lua_Integer i = 0; i < n; ++i) {
+                                lua_getfield(state, listIdx, "get");
+                                lua_pushvalue(state, listIdx);
+                                lua_pushinteger(state, i);
+                                if (lua_pcall(state, 2, 1, 0) == LUA_OK && !lua_isnil(state, -1)) {
+                                    const int itemIdx = lua_gettop(state);
+                                    bool match = false;
+                                    for (const char* getter : {"getFullType", "getType"}) {
+                                        lua_getfield(state, itemIdx, getter);
+                                        if (lua_isfunction(state, -1)) {
+                                            lua_pushvalue(state, itemIdx);
+                                            if (lua_pcall(state, 1, 1, 0) == LUA_OK) {
+                                                const char* val = lua_tostring(state, -1);
+                                                if (val && std::strcmp(val, target) == 0) match = true;
+                                                lua_pop(state, 1);
+                                            } else lua_pop(state, 1);
+                                        } else lua_pop(state, 1);
+                                        if (match) break;
+                                    }
+                                    if (match) ++count;
+                                    lua_pop(state, 1);
+                                } else lua_pop(state, 1);
+                            }
+                        } else lua_pop(state, 1);
+                    }
+                }
+                lua_pushinteger(state, count);
+                return 1;
+            });
+            lua_setfield(l, -2, "getItemCountRecurse");
         }
     }
     if (stockInventoryViewsAvailable()) {
@@ -1880,6 +1924,50 @@ void LuaInventory::expose(lua_State* l)
             lua_setfield(l, -2, "isExistYet");
             lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 1); return 1; });
             lua_setfield(l, -2, "isItemAllowed");
+            lua_pushcfunction(l, [](lua_State* state) {
+                const char* target = lua_tostring(state, 2);
+                if (!target || !*target) { lua_pushinteger(state, 0); return 1; }
+                int count = 0;
+                lua_getfield(state, 1, "getItems");
+                if (lua_isfunction(state, -1)) {
+                    lua_pushvalue(state, 1);
+                    if (lua_pcall(state, 1, 1, 0) == LUA_OK && !lua_isnil(state, -1)) {
+                        const int listIdx = lua_gettop(state);
+                        lua_getfield(state, listIdx, "size");
+                        lua_pushvalue(state, listIdx);
+                        if (lua_pcall(state, 1, 1, 0) == LUA_OK) {
+                            const auto n = lua_tointeger(state, -1);
+                            lua_pop(state, 1);
+                            for (lua_Integer i = 0; i < n; ++i) {
+                                lua_getfield(state, listIdx, "get");
+                                lua_pushvalue(state, listIdx);
+                                lua_pushinteger(state, i);
+                                if (lua_pcall(state, 2, 1, 0) == LUA_OK && !lua_isnil(state, -1)) {
+                                    const int itemIdx = lua_gettop(state);
+                                    bool match = false;
+                                    for (const char* getter : {"getFullType", "getType"}) {
+                                        lua_getfield(state, itemIdx, getter);
+                                        if (lua_isfunction(state, -1)) {
+                                            lua_pushvalue(state, itemIdx);
+                                            if (lua_pcall(state, 1, 1, 0) == LUA_OK) {
+                                                const char* val = lua_tostring(state, -1);
+                                                if (val && std::strcmp(val, target) == 0) match = true;
+                                                lua_pop(state, 1);
+                                            } else lua_pop(state, 1);
+                                        } else lua_pop(state, 1);
+                                        if (match) break;
+                                    }
+                                    if (match) ++count;
+                                    lua_pop(state, 1);
+                                } else lua_pop(state, 1);
+                            }
+                        } else lua_pop(state, 1);
+                    }
+                }
+                lua_pushinteger(state, count);
+                return 1;
+            });
+            lua_setfield(l, -2, "getItemCountRecurse");
         }
         lua_pop(l, 1);
         lua_newtable(l);
@@ -2264,6 +2352,20 @@ end
     lua_setfield(l, -2, "getCustomMenuOption");
     lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
     lua_setfield(l, -2, "getOpeningRecipe");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
+    lua_setfield(l, -2, "getClothingExtraSubmenu");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
+    lua_setfield(l, -2, "getAmmoType");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
+    lua_setfield(l, -2, "getMagazineType");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushinteger(state, 0); return 1; });
+    lua_setfield(l, -2, "getMaxAmmo");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushinteger(state, 0); return 1; });
+    lua_setfield(l, -2, "getCurrentAmmoCount");
+    for (const char* falseMethod : {"isContainsClip", "isJammed", "haveChamber", "canChamberRound"}) {
+        lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 0); return 1; });
+        lua_setfield(l, -2, falseMethod);
+    }
     for (const char* zeroMethod : {"getWetness", "getDirtyness", "getBloodlevel", "getBloodLevel"}) {
         lua_pushcfunction(l, [](lua_State* state) { lua_pushnumber(state, 0.0); return 1; });
         lua_setfield(l, -2, zeroMethod);
