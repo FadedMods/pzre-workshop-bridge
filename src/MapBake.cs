@@ -158,20 +158,11 @@ namespace PzreWorkshopBridge
         private static void CollectTileFilesInMedia(string modId, string media, string pattern,
             bool includeTileDefsSubdir, Dictionary<string, string> byKey, List<string> order)
         {
-            var dirs = new List<string> { media };
-            if (includeTileDefsSubdir)
+            foreach (string f in Directory.GetFiles(media, pattern, SearchOption.AllDirectories))
             {
-                string td = Path.Combine(media, "tile_definitions");
-                if (Directory.Exists(td)) dirs.Add(td);
-            }
-            foreach (string d in dirs)
-            {
-                foreach (string f in Directory.GetFiles(d, pattern))
-                {
-                    string key = modId + "|" + Path.GetFileName(f);
-                    if (!byKey.ContainsKey(key)) order.Add(key);
-                    byKey[key] = f;
-                }
+                string key = modId + "|" + Path.GetFileName(f);
+                if (!byKey.ContainsKey(key)) order.Add(key);
+                byKey[key] = f;
             }
         }
 
@@ -317,7 +308,13 @@ namespace PzreWorkshopBridge
                                 }
 
                                 if (!seenPages.Add(pageName))
-                                    continue;
+                                {
+                                    // Rename colliding page names (e.g. mods packing pages named "Tiles2x0" or "page0")
+                                    // instead of dropping them — pzrbak indexes tiles by entry name, not page name.
+                                    pageName = pageName + "__m" + totalPages;
+                                    seenPages.Add(pageName);
+                                    nameBytes = Encoding.UTF8.GetBytes(pageName);
+                                }
 
                                 long afterPage = inFs.Position;
                                 bw.Write(nameBytes.Length);
@@ -581,12 +578,17 @@ namespace PzreWorkshopBridge
                         foreach (string f in Directory.GetFiles(stockTd))
                         {
                             string fn = Path.GetFileName(f);
-                            if (!fn.Equals("newtiledefinitions.tiles", StringComparison.OrdinalIgnoreCase))
+                            if (!fn.Equals("newtiledefinitions.tiles", StringComparison.OrdinalIgnoreCase) &&
+                                !fn.Equals("tiledefinitions_overlays.tiles", StringComparison.OrdinalIgnoreCase))
                                 LinkOrCopy(f, Path.Combine(stageTd, fn));
                         }
                     }
+                    // pzrbak reads newtiledefinitions.tiles.txt (text) and tiledefinitions_overlays.tiles (binary tdef).
+                    // Merge mod *.tiles into tiledefinitions_overlays.tiles (and newtiledefinitions.tiles) so pzrbak loads all mod tile defs.
                     MergeChunkedBinary("tdef", Path.Combine(stockTd, "newtiledefinitions.tiles"), tileDefs,
                         Path.Combine(stageTd, "newtiledefinitions.tiles"));
+                    MergeChunkedBinary("tdef", Path.Combine(stockTd, "tiledefinitions_overlays.tiles"), tileDefs,
+                        Path.Combine(stageTd, "tiledefinitions_overlays.tiles"));
                 }
 
                 if (hasCustomTilePacks)
@@ -806,7 +808,7 @@ namespace PzreWorkshopBridge
             List<string> tileDefs, List<string> tilePacks)
         {
             var sb = new StringBuilder();
-            sb.Append("mapbake-v5\n");
+            sb.Append("mapbake-v6\n");
             if (File.Exists(pzrbak))
             {
                 var fi = new FileInfo(pzrbak);
