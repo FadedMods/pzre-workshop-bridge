@@ -2376,6 +2376,57 @@ extern "C" __declspec(dllexport) HANDLE WINAPI PzreCreateFileA(LPCSTR name, DWOR
     return originalA(name, access, share, security, disposition, flags, templateFile);
 }
 
+extern "C" __declspec(dllexport) DWORD WINAPI PzreGetFileAttributesW(LPCWSTR name) noexcept
+{
+    using GetAttr = DWORD (WINAPI*)(LPCWSTR);
+    static const auto original = reinterpret_cast<GetAttr>(GetProcAddress(GetModuleHandleW(L"KERNEL32.dll"), "GetFileAttributesW"));
+    if (!original)
+        return INVALID_FILE_ATTRIBUTES;
+    static thread_local int depth = 0;
+    const wchar_t* used = name;
+    std::wstring redirected;
+    if (depth == 0 && name) {
+        ++depth;
+        try {
+            if (const auto replacement = redirectImportedFile(name)) {
+                redirected = *replacement;
+                used = redirected.c_str();
+            }
+        }
+        catch (const std::exception& error) {
+            log("Imported file attr redirect failed", error.what());
+        }
+        --depth;
+    }
+    return original(used);
+}
+
+extern "C" __declspec(dllexport) BOOL WINAPI PzreGetFileAttributesExW(LPCWSTR name, GET_FILEEX_INFO_LEVELS level,
+    LPVOID info) noexcept
+{
+    using GetAttrEx = BOOL (WINAPI*)(LPCWSTR, GET_FILEEX_INFO_LEVELS, LPVOID);
+    static const auto original = reinterpret_cast<GetAttrEx>(GetProcAddress(GetModuleHandleW(L"KERNEL32.dll"), "GetFileAttributesExW"));
+    if (!original)
+        return FALSE;
+    static thread_local int depth = 0;
+    const wchar_t* used = name;
+    std::wstring redirected;
+    if (depth == 0 && name) {
+        ++depth;
+        try {
+            if (const auto replacement = redirectImportedFile(name)) {
+                redirected = *replacement;
+                used = redirected.c_str();
+            }
+        }
+        catch (const std::exception& error) {
+            log("Imported file attrEx redirect failed", error.what());
+        }
+        --depth;
+    }
+    return original(used, level, info);
+}
+
 namespace {
 struct PlayLayout {
     uintptr_t harness;

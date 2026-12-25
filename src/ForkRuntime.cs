@@ -546,9 +546,13 @@ namespace PzreWorkshopBridge
         {
             int createSlot = ImportSlot(original, "KERNEL32.dll", "CreateFileW");
             int createAnsi = ImportSlot(original, "KERNEL32.dll", "CreateFileA");
+            int attrSlot = ImportSlot(original, "KERNEL32.dll", "GetFileAttributesW");
+            int attrExSlot = ImportSlot(original, "KERNEL32.dll", "GetFileAttributesExW");
             int pumpSlot = ImportSlot(original, "SDL2.dll", "SDL_PumpEvents");
             int[] creates = IndirectCalls(original, createSlot);
             int[] createsAnsi = IndirectCalls(original, createAnsi);
+            int[] attrs = attrSlot >= 0 ? IndirectCalls(original, attrSlot) : new int[0];
+            int[] attrsEx = attrExSlot >= 0 ? IndirectCalls(original, attrExSlot) : new int[0];
             int[] pumps = IndirectCalls(original, pumpSlot);
             if (creates.Length == 0 || pumps.Length == 0)
                 throw new InvalidDataException("pz.exe does not call CreateFileW and SDL_PumpEvents through its import table.");
@@ -558,6 +562,10 @@ namespace PzreWorkshopBridge
             };
             if (createsAnsi.Length > 0)
                 hooks.Add(new ImportHook("PzreCreateFileA", createAnsi, true, createsAnsi));
+            if (attrs.Length > 0)
+                hooks.Add(new ImportHook("PzreGetFileAttributesW", attrSlot, true, attrs));
+            if (attrsEx.Length > 0)
+                hooks.Add(new ImportHook("PzreGetFileAttributesExW", attrExSlot, true, attrsEx));
             return hooks;
         }
 

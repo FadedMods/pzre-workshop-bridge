@@ -6486,6 +6486,22 @@ end
 if ItemBindingHandler == nil then
   ItemBindingHandler = { toggleLight = function() end }
 end
+if WorldMapSettings == nil then
+  local _wms = {
+    _d = {}, _b = {},
+    getFileVersion = function() return 0 end,
+    getDouble = function(self, k, def) local v = self._d[k]; if v == nil then return def or 0.0 end return v end,
+    setDouble = function(self, k, v) self._d[k] = v end,
+    getBoolean = function(self, k, def) local v = self._b[k]; if v == nil then return def or false end return v end,
+    setBoolean = function(self, k, v) self._b[k] = v end,
+    getOptionCount = function() return 0 end,
+    getOptionByIndex = function() return nil end,
+    getOptionByName = function() return nil end,
+    save = function() end,
+    load = function() end,
+  }
+  WorldMapSettings = { getInstance = function() return _wms end }
+end
 if isBoolean == nil then function isBoolean(object) return type(object) == "boolean" end end
 if isNumber == nil then function isNumber(object) return type(object) == "number" end end
 if isString == nil then function isString(object) return type(object) == "string" end end
