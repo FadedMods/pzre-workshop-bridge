@@ -117,14 +117,23 @@ namespace PzreWorkshopBridge
         private static IEnumerable<string> ModMediaRoots(WorkshopMod mod)
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string layer in new[] { "", "common", mod.ContentVersion })
+            var b42Roots = new List<string>();
+            foreach (string layer in new[] { "common", mod.ContentVersion })
             {
-                string media = string.IsNullOrEmpty(layer)
-                    ? Path.Combine(mod.Folder, "media")
-                    : Path.Combine(mod.Folder, layer, "media");
+                if (string.IsNullOrEmpty(layer)) continue;
+                string media = Path.Combine(mod.Folder, layer, "media");
                 if (Directory.Exists(media) && seen.Add(media))
-                    yield return media;
+                    b42Roots.Add(media);
             }
+            if (b42Roots.Count > 0)
+            {
+                foreach (string m in b42Roots)
+                    yield return m;
+                yield break;
+            }
+            string legacyMedia = Path.Combine(mod.Folder, "media");
+            if (Directory.Exists(legacyMedia) && seen.Add(legacyMedia))
+                yield return legacyMedia;
         }
 
         private static List<string> DiscoverModTileFiles(WorkshopMod[] resolved, string pattern, bool includeTileDefsSubdir)
@@ -442,25 +451,20 @@ namespace PzreWorkshopBridge
 
                 Directory.CreateDirectory(cacheRoot);
                 string pzreDir = Path.Combine(forkRoot, "pzre");
-                // Bake town_bc7 + tree_bands + zombie_nav + sprite_model alongside town/basement/worldmap so the
-                // GPU BC7 tile atlas matches the re-indexed sprites from custom map cells and custom tile packs.
-                var psi = new ProcessStartInfo(pzrbak) {
-                    Arguments = "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +
-                        "\" -domain:town,basement,worldmap,town_bc7,tree_bands,zombie_nav,sprite_model -yes -progress:none",
-                    WorkingDirectory = forkRoot,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                };
-                using (var proc = Process.Start(psi))
-                {
-                    if (proc == null) return false;
-                    proc.StandardOutput.ReadToEnd();
-                    proc.StandardError.ReadToEnd();
-                    proc.WaitForExit(900000);
-                    return proc.HasExited && proc.ExitCode == 0;
-                }
+                // Pass 1: required map domains (town, basement, worldmap, tree_bands, zombie_nav, sprite_model).
+                bool ok = RunPzrbakCommand(forkRoot, pzrbak,
+                    "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +
+                    "\" -domain:town,basement,worldmap,tree_bands,zombie_nav,sprite_model -yes -progress:none",
+                    900000);
+                if (!ok) return false;
+
+                // Pass 2 (best-effort): BC7-compressed tile atlas. Some mod packs have >1024px pages that
+                // pzrbak's town_bc7 rejects; if this pass fails, pz.exe cleanly falls back to baked pages.twpg.cbor.
+                RunPzrbakCommand(forkRoot, pzrbak,
+                    "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +
+                    "\" -domain:town_bc7 -skip:town -yes -progress:none",
+                    600000);
+                return true;
             }
             catch
             {
@@ -469,6 +473,27 @@ namespace PzreWorkshopBridge
             finally
             {
                 try { if (Directory.Exists(stage)) DeleteStaging(stage); } catch { }
+            }
+        }
+
+        private static bool RunPzrbakCommand(string forkRoot, string pzrbak, string arguments, int timeoutMs)
+        {
+            var psi = new ProcessStartInfo(pzrbak) {
+                Arguments = arguments,
+                WorkingDirectory = forkRoot,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using (var proc = Process.Start(psi))
+            {
+                if (proc == null) return false;
+                var stderrTask = proc.StandardError.ReadToEndAsync();
+                proc.StandardOutput.ReadToEnd();
+                stderrTask.Wait(5000);
+                proc.WaitForExit(timeoutMs);
+                return proc.HasExited && proc.ExitCode == 0;
             }
         }
 
@@ -539,10 +564,11 @@ namespace PzreWorkshopBridge
                 foreach (Match ptm in ptMatches)
                 {
                     string inner = ptm.Groups[1].Value;
-                    int wx, wy, px, py, pz = 0;
-                    if (TryInt(inner, "worldX", out wx) && TryInt(inner, "worldY", out wy) &&
-                        TryInt(inner, "posX", out px) && TryInt(inner, "posY", out py))
+                    int wx = 0, wy = 0, px, py, pz = 0;
+                    if (TryInt(inner, "posX", out px) && TryInt(inner, "posY", out py))
                     {
+                        TryInt(inner, "worldX", out wx);
+                        TryInt(inner, "worldY", out wy);
                         TryInt(inner, "posZ", out pz);
                         points.Add(new SpawnPoint {
                             Profession = prof,
@@ -570,7 +596,7 @@ namespace PzreWorkshopBridge
             List<string> tileDefs, List<string> tilePacks)
         {
             var sb = new StringBuilder();
-            sb.Append("mapbake-v2\n");
+            sb.Append("mapbake-v4\n");
             if (File.Exists(pzrbak))
             {
                 var fi = new FileInfo(pzrbak);
