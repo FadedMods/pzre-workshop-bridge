@@ -6547,6 +6547,37 @@ if CCampfireSystem == nil then
     }
   }
 end
+if debugScenarios == nil then
+  debugScenarios = {}
+end
+do
+  local defaultXuiSkin = {
+    color = function(_, name)
+      if name == "C_ValidGreen" then return { r = 0.2, g = 0.85, b = 0.3, a = 1.0, getR = function() return 0.2 end, getG = function() return 0.85 end, getB = function() return 0.3 end, getA = function() return 1.0 end } end
+      if name == "C_UsedInputYellow" then return { r = 0.9, g = 0.8, b = 0.2, a = 1.0, getR = function() return 0.9 end, getG = function() return 0.8 end, getB = function() return 0.2 end, getA = function() return 1.0 end } end
+      if name == "C_InvalidRed" then return { r = 0.9, g = 0.25, b = 0.25, a = 1.0, getR = function() return 0.9 end, getG = function() return 0.25 end, getB = function() return 0.25 end, getA = function() return 1.0 end } end
+      return { r = 1.0, g = 1.0, b = 1.0, a = 1.0, getR = function() return 1.0 end, getG = function() return 1.0 end, getB = function() return 1.0 end, getA = function() return 1.0 end }
+    end,
+    getEntityUiStyle = function() return nil end,
+    getComponentUiStyle = function() return nil end,
+  }
+  local function patchCraftInventoryPanel()
+    if type(ISCraftInventoryPanel) == "table" and type(ISCraftInventoryPanel.createChildren) == "function" and not ISCraftInventoryPanel._pzreSkinPatched then
+      local orig = ISCraftInventoryPanel.createChildren
+      ISCraftInventoryPanel.createChildren = function(self, ...)
+        if self and self.xuiSkin == nil then
+          self.xuiSkin = (XuiManager and XuiManager.GetDefaultSkin and XuiManager.GetDefaultSkin()) or defaultXuiSkin
+        end
+        return orig(self, ...)
+      end
+      ISCraftInventoryPanel._pzreSkinPatched = true
+    end
+  end
+  if Events and Events.OnGameStart and Events.OnGameStart.Add then
+    Events.OnGameStart.Add(patchCraftInventoryPanel)
+  end
+  patchCraftInventoryPanel()
+end
 if WorldMapSettings == nil then
   local _wms = {
     _d = {}, _b = {},

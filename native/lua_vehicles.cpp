@@ -229,6 +229,20 @@ void LuaGrid::exposeVehicles(lua_State* l)
         method("_workshopRemove", vehicleValue, Property::Remove);
         method("setPhysicsActive", vehicleValue, Property::Awake);
         method("setHeadlightsOn", vehicleValue, Property::SetLights);
+        // Keep vanilla PZ:RE native vehicle physics authoritative: expose safe telemetry getters and
+        // block mod Lua physics-override setters (BetterVehicleDynamics, tsarslib, amclub, etc.) as no-ops.
+        lua_pushcfunction(l, [](lua_State* state) { lua_pushnumber(state, 800.0); return 1; });
+        lua_setfield(l, -2, "getMass");
+        lua_pushcfunction(l, [](lua_State* state) { lua_pushnumber(state, 100.0); return 1; });
+        lua_setfield(l, -2, "getMaxSpeed");
+        lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 1); return 1; });
+        lua_setfield(l, -2, "isPhysicsActive");
+        for (const char* blocked : {
+                "setMass", "setEngineForce", "setBrakingForce", "applyImpulse", "applyForce",
+                "setMaxSpeed", "setRegulatorSpeed", "setCurrentSpeed", "setForceBrake", "setAngle" }) {
+            lua_pushcfunction(l, [](lua_State*) { return 0; });
+            lua_setfield(l, -2, blocked);
+        }
         lua_pushlightuserdata(l,this);
         lua_pushcclosure(l,[](lua_State* state) {
             auto& world=grid(state);
