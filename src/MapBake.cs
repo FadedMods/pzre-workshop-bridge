@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -317,6 +320,26 @@ namespace PzreWorkshopBridge
                                 }
 
                                 long afterPage = inFs.Position;
+
+                                // Check PNG IHDR dimensions; pzrbak's town_bc7 rejects pages >1024x1024.
+                                // Automatically shelf-split oversized mod pages (e.g. LV200Airliner 1024x2048)
+                                // into <=1024x1024 sub-pages so every tile works AND BC7 compression succeeds.
+                                inFs.Seek(pngStart + 16, SeekOrigin.Begin);
+                                uint pngW = ReadBE32(br);
+                                uint pngH = ReadBE32(br);
+
+                                if (pngW > 1024 || pngH > 1024)
+                                {
+                                    uint added = WriteSplitPackPages(inFs, br, entriesStart, entries, mask,
+                                        pngStart, pngLen, pageName, seenPages, bw, outFs, totalPages);
+                                    if (added > 0)
+                                    {
+                                        totalPages += added;
+                                        inFs.Seek(afterPage, SeekOrigin.Begin);
+                                        continue;
+                                    }
+                                }
+
                                 bw.Write(nameBytes.Length);
                                 bw.Write(nameBytes);
                                 bw.Write(entries);
@@ -339,6 +362,146 @@ namespace PzreWorkshopBridge
                 bw.Flush();
                 outFs.Seek(8, SeekOrigin.Begin);
                 bw.Write(totalPages);
+            }
+        }
+
+        private sealed class PackEntry
+        {
+            internal byte[] NameBytes;
+            internal int X, Y, W, H, Ox, Oy, Ow, Oh;
+            internal int NewX, NewY;
+        }
+
+        private static uint WriteSplitPackPages(FileStream inFs, BinaryReader br, long entriesStart, int entryCount,
+            int mask, long pngStart, int pngLen, string baseName, HashSet<string> seenPages,
+            BinaryWriter bw, FileStream outFs, uint pageCounter)
+        {
+            const int MaxDim = 1024;
+            try
+            {
+                inFs.Seek(entriesStart, SeekOrigin.Begin);
+                var list = new List<PackEntry>(entryCount);
+                for (int i = 0; i < entryCount; i++)
+                {
+                    int len = br.ReadInt32();
+                    byte[] nb = br.ReadBytes(len);
+                    var pe = new PackEntry {
+                        NameBytes = nb,
+                        X = br.ReadInt32(), Y = br.ReadInt32(),
+                        W = br.ReadInt32(), H = br.ReadInt32(),
+                        Ox = br.ReadInt32(), Oy = br.ReadInt32(),
+                        Ow = br.ReadInt32(), Oh = br.ReadInt32()
+                    };
+                    if (pe.W > 0 && pe.H > 0 && pe.W <= MaxDim && pe.H <= MaxDim)
+                        list.Add(pe);
+                }
+                if (list.Count == 0) return 0;
+
+                inFs.Seek(pngStart, SeekOrigin.Begin);
+                byte[] pngBytes = br.ReadBytes(pngLen);
+                if (pngBytes.Length != pngLen) return 0;
+
+                // Sort tallest-first for tight shelf packing into <=1024x1024 pages.
+                list.Sort((a, b) => b.H != a.H ? b.H.CompareTo(a.H) : b.W.CompareTo(a.W));
+
+                var buckets = new List<List<PackEntry>>();
+                var bucketSizes = new List<Size>();
+                var cur = new List<PackEntry>();
+                int curX = 0, curY = 0, shelfH = 0, usedW = 0, usedH = 0;
+
+                foreach (var pe in list)
+                {
+                    if (curX + pe.W > MaxDim)
+                    {
+                        curY += shelfH;
+                        curX = 0;
+                        shelfH = 0;
+                    }
+                    if (curY + pe.H > MaxDim)
+                    {
+                        buckets.Add(cur);
+                        bucketSizes.Add(new Size(Math.Max(4, usedW), Math.Max(4, usedH)));
+                        cur = new List<PackEntry>();
+                        curX = 0; curY = 0; shelfH = 0; usedW = 0; usedH = 0;
+                    }
+                    pe.NewX = curX;
+                    pe.NewY = curY;
+                    cur.Add(pe);
+                    curX += pe.W;
+                    if (pe.H > shelfH) shelfH = pe.H;
+                    if (curX > usedW) usedW = curX;
+                    if (curY + shelfH > usedH) usedH = curY + shelfH;
+                }
+                if (cur.Count > 0)
+                {
+                    buckets.Add(cur);
+                    bucketSizes.Add(new Size(Math.Max(4, usedW), Math.Max(4, usedH)));
+                }
+
+                uint emitted = 0;
+                using (var ms = new MemoryStream(pngBytes))
+                using (var srcBmp = new Bitmap(ms))
+                {
+                    for (int b = 0; b < buckets.Count; b++)
+                    {
+                        var group = buckets[b];
+                        var sz = bucketSizes[b];
+                        byte[] subPng;
+                        using (var dstBmp = new Bitmap(sz.Width, sz.Height, PixelFormat.Format32bppArgb))
+                        {
+                            using (var g = Graphics.FromImage(dstBmp))
+                            {
+                                g.CompositingMode = CompositingMode.SourceCopy;
+                                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                                g.PixelOffsetMode = PixelOffsetMode.Half;
+                                g.Clear(Color.Transparent);
+                                foreach (var pe in group)
+                                {
+                                    g.DrawImage(srcBmp,
+                                        new Rectangle(pe.NewX, pe.NewY, pe.W, pe.H),
+                                        new Rectangle(pe.X, pe.Y, pe.W, pe.H),
+                                        GraphicsUnit.Pixel);
+                                }
+                            }
+                            using (var outPng = new MemoryStream())
+                            {
+                                dstBmp.Save(outPng, ImageFormat.Png);
+                                subPng = outPng.ToArray();
+                            }
+                        }
+
+                        string subName = baseName + "_s" + b;
+                        while (!seenPages.Add(subName))
+                            subName = baseName + "_s" + b + "_" + (pageCounter + emitted);
+                        byte[] subNameBytes = Encoding.UTF8.GetBytes(subName);
+
+                        bw.Write(subNameBytes.Length);
+                        bw.Write(subNameBytes);
+                        bw.Write(group.Count);
+                        bw.Write(mask);
+                        foreach (var pe in group)
+                        {
+                            bw.Write(pe.NameBytes.Length);
+                            bw.Write(pe.NameBytes);
+                            bw.Write(pe.NewX);
+                            bw.Write(pe.NewY);
+                            bw.Write(pe.W);
+                            bw.Write(pe.H);
+                            bw.Write(pe.Ox);
+                            bw.Write(pe.Oy);
+                            bw.Write(pe.Ow);
+                            bw.Write(pe.Oh);
+                        }
+                        bw.Write(subPng.Length);
+                        bw.Write(subPng);
+                        emitted++;
+                    }
+                }
+                return emitted;
+            }
+            catch
+            {
+                return 0;
             }
         }
 
@@ -945,7 +1108,7 @@ namespace PzreWorkshopBridge
             List<string> tileDefs, List<string> tilePacks)
         {
             var sb = new StringBuilder();
-            sb.Append("mapbake-v7\n");
+            sb.Append("mapbake-v8\n");
             if (File.Exists(pzrbak))
             {
                 var fi = new FileInfo(pzrbak);
