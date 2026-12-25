@@ -419,6 +419,142 @@ namespace PzreWorkshopBridge
             File.WriteAllText(stockXmlPath, merged, new UTF8Encoding(false));
         }
 
+        private static void MergeObjectsLua(string stockObjectsPath, List<DiscoveredMap> maps)
+        {
+            var modObjs = maps
+                .Select(m => m.ObjectsLua)
+                .Where(p => !string.IsNullOrEmpty(p) && File.Exists(p))
+                .ToList();
+            if (modObjs.Count == 0 || !File.Exists(stockObjectsPath)) return;
+
+            var additions = new StringBuilder();
+            foreach (string objPath in modObjs)
+            {
+                try
+                {
+                    string txt = File.ReadAllText(objPath, Encoding.UTF8);
+                    int open = txt.IndexOf('{');
+                    int close = txt.LastIndexOf('}');
+                    if (open < 0 || close <= open) continue;
+                    string body = txt.Substring(open + 1, close - open - 1).Trim();
+                    if (body.Length == 0) continue;
+                    additions.AppendLine("  " + body.TrimEnd(',') + ",");
+                }
+                catch { }
+            }
+            if (additions.Length == 0) return;
+
+            string baseText = File.ReadAllText(stockObjectsPath, Encoding.UTF8);
+            int lastClose = baseText.LastIndexOf('}');
+            if (lastClose < 0) return;
+            // Ensure preceding entry ends with a comma before appending custom map zones.
+            int prev = lastClose - 1;
+            while (prev >= 0 && char.IsWhiteSpace(baseText[prev])) prev--;
+            string sep = (prev >= 0 && baseText[prev] != ',' && baseText[prev] != '{') ? ",\n" : "\n";
+            string merged = baseText.Insert(lastClose, sep + additions.ToString());
+            File.Delete(stockObjectsPath);
+            File.WriteAllText(stockObjectsPath, merged, new UTF8Encoding(false));
+        }
+
+        // Appends binary tdef v1 (.tiles) sheets to newtiledefinitions.tiles.txt (the text file pzrbak reads),
+        // skipping tilesets already defined in stock so stock tiles/overlays are never corrupted.
+        private static void MergeTileDefinitionsText(string stockTxtPath, List<string> tileDefs, string outTxtPath)
+        {
+            if (!File.Exists(stockTxtPath)) return;
+            string stockText = File.ReadAllText(stockTxtPath, Encoding.UTF8);
+            var existingSheets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Match m in Regex.Matches(stockText, @"(?m)^\s*file\s*=\s*(\S+)"))
+                existingSheets.Add(m.Groups[1].Value.Trim());
+
+            var tileStrings = Encoding.GetEncoding(28591);
+            var sb = new StringBuilder(stockText.Length + 65536);
+            sb.Append(stockText);
+            if (!stockText.EndsWith("\n", StringComparison.Ordinal))
+                sb.AppendLine();
+
+            int nextId = 50000;
+            foreach (string src in tileDefs)
+            {
+                try
+                {
+                    using (var fs = File.OpenRead(src))
+                    using (var br = new BinaryReader(fs, tileStrings, true))
+                    {
+                        if (fs.Length < 12) continue;
+                        if (br.ReadUInt32() != 0x66656474u) continue; // "tdef"
+                        if (br.ReadInt32() != 1) continue;
+                        int sheets = br.ReadInt32();
+                        if (sheets < 0 || sheets > 20000) continue;
+                        for (int s = 0; s < sheets; s++)
+                        {
+                            string name = ReadTdefLine(br, tileStrings);
+                            ReadTdefLine(br, tileStrings); // source sheet filename
+                            int width = br.ReadInt32();
+                            int height = br.ReadInt32();
+                            int id = br.ReadInt32();
+                            int count = br.ReadInt32();
+                            if (width < 1 || width > 65535 || height < 1 || height > 65535 || count < 0 || count > 65535)
+                                break;
+
+                            bool emit = !string.IsNullOrWhiteSpace(name) && existingSheets.Add(name);
+                            if (emit)
+                            {
+                                sb.AppendLine("tileset");
+                                sb.AppendLine("{");
+                                sb.Append("    file = ").AppendLine(name);
+                                sb.Append("    size = ").Append(width).Append(',').AppendLine(height.ToString(CultureInfo.InvariantCulture));
+                                sb.Append("    id = ").AppendLine((id > 0 ? id : nextId++).ToString(CultureInfo.InvariantCulture));
+                            }
+                            for (int idx = 0; idx < count; idx++)
+                            {
+                                int propCount = br.ReadInt32();
+                                if (propCount < 0 || propCount > 2048) throw new InvalidDataException();
+                                var props = emit && propCount > 0 ? new List<KeyValuePair<string, string>>(propCount) : null;
+                                for (int k = 0; k < propCount; k++)
+                                {
+                                    string pk = ReadTdefLine(br, tileStrings);
+                                    string pv = ReadTdefLine(br, tileStrings);
+                                    if (props != null && pk.Length > 0)
+                                        props.Add(new KeyValuePair<string, string>(pk, pv));
+                                }
+                                if (props != null && props.Count > 0)
+                                {
+                                    int tx = idx % width;
+                                    int ty = idx / width;
+                                    sb.Append("    // ").Append(name).Append('_').AppendLine(idx.ToString(CultureInfo.InvariantCulture));
+                                    sb.AppendLine("    tile");
+                                    sb.AppendLine("    {");
+                                    sb.Append("        xy = ").Append(tx).Append(',').AppendLine(ty.ToString(CultureInfo.InvariantCulture));
+                                    foreach (var kv in props)
+                                        sb.Append("        ").Append(kv.Key).Append(" = ").AppendLine(kv.Value);
+                                    sb.AppendLine("    }");
+                                }
+                            }
+                            if (emit)
+                                sb.AppendLine("}");
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (File.Exists(outTxtPath)) File.Delete(outTxtPath);
+            File.WriteAllText(outTxtPath, sb.ToString(), new UTF8Encoding(false));
+        }
+
+        private static string ReadTdefLine(BinaryReader br, Encoding enc)
+        {
+            var bytes = new List<byte>(64);
+            while (bytes.Count < 4096)
+            {
+                byte c = br.ReadByte();
+                if (c == (byte)'\n')
+                    return enc.GetString(bytes.ToArray()).TrimEnd('\r');
+                bytes.Add(c);
+            }
+            throw new InvalidDataException();
+        }
+
         // Merges binary tdef (.tiles) files: [4-byte magic][uint32 ver][uint32 count][records...].
         private static void MergeChunkedBinary(string magic, string baseFile, List<string> extras, string outFile)
         {
@@ -579,16 +715,16 @@ namespace PzreWorkshopBridge
                         {
                             string fn = Path.GetFileName(f);
                             if (!fn.Equals("newtiledefinitions.tiles", StringComparison.OrdinalIgnoreCase) &&
-                                !fn.Equals("tiledefinitions_overlays.tiles", StringComparison.OrdinalIgnoreCase))
+                                !fn.Equals("newtiledefinitions.tiles.txt", StringComparison.OrdinalIgnoreCase))
                                 LinkOrCopy(f, Path.Combine(stageTd, fn));
                         }
                     }
-                    // pzrbak reads newtiledefinitions.tiles.txt (text) and tiledefinitions_overlays.tiles (binary tdef).
-                    // Merge mod *.tiles into tiledefinitions_overlays.tiles (and newtiledefinitions.tiles) so pzrbak loads all mod tile defs.
+                    // pzrbak reads newtiledefinitions.tiles.txt (text). Append mod binary *.tiles sheets there
+                    // and keep tiledefinitions_overlays.tiles untouched so stock building/overlay cutaways stay intact.
                     MergeChunkedBinary("tdef", Path.Combine(stockTd, "newtiledefinitions.tiles"), tileDefs,
                         Path.Combine(stageTd, "newtiledefinitions.tiles"));
-                    MergeChunkedBinary("tdef", Path.Combine(stockTd, "tiledefinitions_overlays.tiles"), tileDefs,
-                        Path.Combine(stageTd, "tiledefinitions_overlays.tiles"));
+                    MergeTileDefinitionsText(Path.Combine(stockTd, "newtiledefinitions.tiles.txt"), tileDefs,
+                        Path.Combine(stageTd, "newtiledefinitions.tiles.txt"));
                 }
 
                 if (hasCustomTilePacks)
@@ -660,6 +796,7 @@ namespace PzreWorkshopBridge
                     }
                 }
                 MergeWorldMapXml(Path.Combine(muldraugh, "worldmap.xml"), maps);
+                MergeObjectsLua(Path.Combine(muldraugh, "objects.lua"), maps);
 
                 Directory.CreateDirectory(cacheRoot);
                 string pzreDir = Path.Combine(forkRoot, "pzre");
@@ -808,7 +945,7 @@ namespace PzreWorkshopBridge
             List<string> tileDefs, List<string> tilePacks)
         {
             var sb = new StringBuilder();
-            sb.Append("mapbake-v6\n");
+            sb.Append("mapbake-v7\n");
             if (File.Exists(pzrbak))
             {
                 var fi = new FileInfo(pzrbak);
