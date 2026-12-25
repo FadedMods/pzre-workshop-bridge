@@ -72,7 +72,7 @@ T readVal(const void* address) noexcept
     F(CreateBuffer) F(DestroyBuffer) F(GetBufferMemoryRequirements) F(BindBufferMemory) \
     F(AllocateMemory) F(FreeMemory) F(MapMemory) F(UnmapMemory) \
     F(CreateImage) F(DestroyImage) F(GetImageMemoryRequirements) F(BindImageMemory) \
-    F(CmdPipelineBarrier) F(CmdCopyBufferToImage) F(CmdBlitImage)
+    F(CmdPipelineBarrier) F(CmdCopyBufferToImage) F(CmdBlitImage) F(DeviceWaitIdle)
 
 struct VkApi {
     VkDevice device = VK_NULL_HANDLE;
@@ -135,6 +135,8 @@ struct StagingSlot {
 
     void release(const VkApi& api) noexcept
     {
+        if ((buffer || memory) && api.device && api.DeviceWaitIdle)
+            api.DeviceWaitIdle(api.device);
         if (mapped && memory)
             api.UnmapMemory(api.device, memory);
         if (buffer)
@@ -179,6 +181,8 @@ struct BlitSourceImage {
 
     void release(const VkApi& api) noexcept
     {
+        if ((image || memory) && api.device && api.DeviceWaitIdle)
+            api.DeviceWaitIdle(api.device);
         if (image)
             api.DestroyImage(api.device, image, nullptr);
         if (memory)

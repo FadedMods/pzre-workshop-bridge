@@ -157,6 +157,17 @@ public final class ViewpointRenderBridge {
                 } else {
                     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
                 }
+                // Reset pixel-pack state before glReadPixels: if Viewpoint left a PBO bound or
+                // changed pack row length, glReadPixels into a direct ByteBuffer segfaults the driver.
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+                glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+                glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+                glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+                int needed = fboWidth * fboHeight * 4;
+                if (readback.capacity() < needed) {
+                    readback = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder());
+                }
                 readback.clear();
                 glReadPixels(0, 0, fboWidth, fboHeight, GL_RGBA, GL_UNSIGNED_BYTE, readback);
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -212,19 +223,23 @@ public final class ViewpointRenderBridge {
                 System.err.println("[PZ:RE] ViewpointRenderBridge: glfwInit failed");
                 return false;
             }
-            glfwDefaultWindowHints();
-            glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-            glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, GLFW_TRUE);
-            glfwWindowHint(GLFW_ALPHA_BITS, 8);
-            glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-            glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
-            glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_COMPAT_PROFILE);
             int initW = Math.max(64, Core.getInstance().getScreenWidth());
             int initH = Math.max(64, Core.getInstance().getScreenHeight());
-            glfwWindow = glfwCreateWindow(initW, initH, "PZ:RE Viewpoint Offscreen", 0, 0);
+            int[][] glVersions = { {4, 6}, {4, 5}, {4, 3}, {3, 3} };
+            for (int[] ver : glVersions) {
+                glfwDefaultWindowHints();
+                glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+                glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, GLFW_TRUE);
+                glfwWindowHint(GLFW_ALPHA_BITS, 8);
+                glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, ver[0]);
+                glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, ver[1]);
+                glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_COMPAT_PROFILE);
+                glfwWindow = glfwCreateWindow(initW, initH, "PZ:RE Viewpoint Offscreen", 0, 0);
+                if (glfwWindow != 0) break;
+            }
             if (glfwWindow == 0) {
                 glFailed = true;
-                System.err.println("[PZ:RE] ViewpointRenderBridge: glfwCreateWindow failed");
+                System.err.println("[PZ:RE] ViewpointRenderBridge: glfwCreateWindow failed (tried GL 4.6/4.5/4.3/3.3)");
                 return false;
             }
             glfwMakeContextCurrent(glfwWindow);
