@@ -6538,6 +6538,15 @@ end
 if ItemBindingHandler == nil then
   ItemBindingHandler = { toggleLight = function() end }
 end
+if CCampfireSystem == nil then
+  CCampfireSystem = {
+    instance = {
+      getLuaObjectOnSquare = function() return nil end,
+      getLuaObjectAt = function() return nil end,
+      isValidIsoObject = function() return false end,
+    }
+  }
+end
 if WorldMapSettings == nil then
   local _wms = {
     _d = {}, _b = {},

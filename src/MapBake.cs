@@ -142,26 +142,37 @@ namespace PzreWorkshopBridge
             var order = new List<string>();
             foreach (var mod in resolved)
             {
+                int before = order.Count;
                 foreach (string media in ModMediaRoots(mod))
+                    CollectTileFilesInMedia(mod.Id, media, pattern, includeTileDefsSubdir, byKey, order);
+                if (order.Count == before)
                 {
-                    var dirs = new List<string> { media };
-                    if (includeTileDefsSubdir)
-                    {
-                        string td = Path.Combine(media, "tile_definitions");
-                        if (Directory.Exists(td)) dirs.Add(td);
-                    }
-                    foreach (string d in dirs)
-                    {
-                        foreach (string f in Directory.GetFiles(d, pattern))
-                        {
-                            string key = mod.Id + "|" + Path.GetFileName(f);
-                            if (!byKey.ContainsKey(key)) order.Add(key);
-                            byKey[key] = f;
-                        }
-                    }
+                    string legacyMedia = Path.Combine(mod.Folder, "media");
+                    if (Directory.Exists(legacyMedia))
+                        CollectTileFilesInMedia(mod.Id, legacyMedia, pattern, includeTileDefsSubdir, byKey, order);
                 }
             }
             return order.Select(k => byKey[k]).ToList();
+        }
+
+        private static void CollectTileFilesInMedia(string modId, string media, string pattern,
+            bool includeTileDefsSubdir, Dictionary<string, string> byKey, List<string> order)
+        {
+            var dirs = new List<string> { media };
+            if (includeTileDefsSubdir)
+            {
+                string td = Path.Combine(media, "tile_definitions");
+                if (Directory.Exists(td)) dirs.Add(td);
+            }
+            foreach (string d in dirs)
+            {
+                foreach (string f in Directory.GetFiles(d, pattern))
+                {
+                    string key = modId + "|" + Path.GetFileName(f);
+                    if (!byKey.ContainsKey(key)) order.Add(key);
+                    byKey[key] = f;
+                }
+            }
         }
 
         private static List<string> DiscoverModTilePacks(WorkshopMod[] resolved)
@@ -171,30 +182,40 @@ namespace PzreWorkshopBridge
             {
                 var modPacks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (string media in ModMediaRoots(mod))
+                    CollectPacksInMedia(media, modPacks);
+                if (modPacks.Count == 0)
                 {
-                    string tp = Path.Combine(media, "texturepacks");
-                    if (!Directory.Exists(tp)) continue;
-                    foreach (string f in Directory.GetFiles(tp, "*.pack"))
-                    {
-                        string fn = Path.GetFileName(f);
-                        if (fn.StartsWith("UI", StringComparison.OrdinalIgnoreCase) ||
-                            fn.StartsWith("RadioIcons", StringComparison.OrdinalIgnoreCase) ||
-                            fn.StartsWith("WeatherFx", StringComparison.OrdinalIgnoreCase))
-                            continue;
-                        modPacks[fn] = f;
-                    }
+                    string legacyMedia = Path.Combine(mod.Folder, "media");
+                    if (Directory.Exists(legacyMedia))
+                        CollectPacksInMedia(legacyMedia, modPacks);
                 }
                 // If a mod provides both foo.pack (1x) and foo2x.pack (2x), keep only the 2x pack.
                 foreach (var kv in modPacks)
                 {
                     string stem = Path.GetFileNameWithoutExtension(kv.Key);
                     if (!stem.EndsWith("2x", StringComparison.OrdinalIgnoreCase) &&
-                        (modPacks.ContainsKey(stem + "2x.pack") || modPacks.ContainsKey(stem + "_2x.pack")))
+                        (modPacks.ContainsKey(stem + "2x.pack") || modPacks.ContainsKey(stem + "_2x.pack") ||
+                         modPacks.ContainsKey(stem + ".2x.pack")))
                         continue;
                     result.Add(kv.Value);
                 }
             }
             return result;
+        }
+
+        private static void CollectPacksInMedia(string media, Dictionary<string, string> modPacks)
+        {
+            string tp = Path.Combine(media, "texturepacks");
+            if (!Directory.Exists(tp)) return;
+            foreach (string f in Directory.GetFiles(tp, "*.pack", SearchOption.AllDirectories))
+            {
+                string fn = Path.GetFileName(f);
+                if (fn.StartsWith("UI", StringComparison.OrdinalIgnoreCase) ||
+                    fn.StartsWith("RadioIcons", StringComparison.OrdinalIgnoreCase) ||
+                    fn.StartsWith("WeatherFx", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                modPacks[fn] = f;
+            }
         }
 
         private static List<string> DiscoverModDepthMaps(WorkshopMod[] resolved)
@@ -213,7 +234,195 @@ namespace PzreWorkshopBridge
             return byName.Values.ToList();
         }
 
-        // Merges binary tdef (.tiles) or PZPK (.pack) files: [4-byte magic][uint32 ver][uint32 count][records...].
+        // Merges both modern PZPK v1 and legacy v0 (no-magic, 0xDEADBEEF-terminated) .pack files into a single
+        // canonical PZPK v1 file, deduplicating page names so B41/legacy community tile packs work cleanly.
+        private static void MergeTexturePacks(string baseFile, List<string> extras, string outFile)
+        {
+            const uint PackMagic = 0x4b505a50; // "PZPK"
+            const uint PackPageEnd = 0xdeadbeef;
+            var sources = new List<string>();
+            if (File.Exists(baseFile)) sources.Add(baseFile);
+            sources.AddRange(extras);
+            if (sources.Count == 0) return;
+
+            Directory.CreateDirectory(Path.GetDirectoryName(outFile));
+            var seenPages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            uint totalPages = 0;
+
+            using (var outFs = new FileStream(outFile, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+            using (var bw = new BinaryWriter(outFs, Encoding.UTF8, true))
+            {
+                bw.Write(PackMagic);
+                bw.Write((uint)1);
+                bw.Write((uint)0); // placeholder for totalPages
+
+                foreach (string src in sources)
+                {
+                    try
+                    {
+                        using (var inFs = File.OpenRead(src))
+                        using (var br = new BinaryReader(inFs, Encoding.UTF8, true))
+                        {
+                            if (inFs.Length < 8) continue;
+                            uint prefix = br.ReadUInt32();
+                            bool modern = prefix == PackMagic;
+                            if (modern)
+                            {
+                                if (br.ReadUInt32() != 1) continue;
+                                prefix = br.ReadUInt32();
+                            }
+                            if (prefix > 8192) continue;
+
+                            for (uint p = 0; p < prefix; p++)
+                            {
+                                int nameLen = br.ReadInt32();
+                                if (nameLen < 0 || nameLen > 4096) break;
+                                byte[] nameBytes = br.ReadBytes(nameLen);
+                                string pageName = Encoding.UTF8.GetString(nameBytes);
+                                int entries = br.ReadInt32();
+                                int mask = br.ReadInt32();
+                                if (entries < 0 || entries > 200000) break;
+
+                                long entriesStart = inFs.Position;
+                                for (int e = 0; e < entries; e++)
+                                {
+                                    int enLen = br.ReadInt32();
+                                    if (enLen < 0 || enLen > 4096) throw new InvalidDataException();
+                                    inFs.Seek(enLen + 32L, SeekOrigin.Current);
+                                }
+                                long entriesBytesLen = inFs.Position - entriesStart;
+
+                                long pngStart;
+                                int pngLen;
+                                if (modern)
+                                {
+                                    pngLen = br.ReadInt32();
+                                    if (pngLen < 33 || pngLen > 64 * 1024 * 1024) throw new InvalidDataException();
+                                    pngStart = inFs.Position;
+                                    inFs.Seek(pngLen, SeekOrigin.Current);
+                                }
+                                else
+                                {
+                                    pngStart = inFs.Position;
+                                    if (br.ReadUInt64() != 0x0a1a0a0d474e5089UL) throw new InvalidDataException();
+                                    while (true)
+                                    {
+                                        uint chunkLen = ReadBE32(br);
+                                        uint chunkType = br.ReadUInt32();
+                                        inFs.Seek((long)chunkLen + 4L, SeekOrigin.Current);
+                                        if (chunkType == 0x444e4549 && chunkLen == 0) break; // IEND
+                                    }
+                                    pngLen = checked((int)(inFs.Position - pngStart));
+                                    if (br.ReadUInt32() != PackPageEnd) throw new InvalidDataException();
+                                }
+
+                                if (!seenPages.Add(pageName))
+                                    continue;
+
+                                long afterPage = inFs.Position;
+                                bw.Write(nameBytes.Length);
+                                bw.Write(nameBytes);
+                                bw.Write(entries);
+                                bw.Write(mask);
+
+                                inFs.Seek(entriesStart, SeekOrigin.Begin);
+                                CopyExact(inFs, outFs, entriesBytesLen);
+                                bw.Write(pngLen);
+                                inFs.Seek(pngStart, SeekOrigin.Begin);
+                                CopyExact(inFs, outFs, pngLen);
+
+                                inFs.Seek(afterPage, SeekOrigin.Begin);
+                                totalPages++;
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                bw.Flush();
+                outFs.Seek(8, SeekOrigin.Begin);
+                bw.Write(totalPages);
+            }
+        }
+
+        private static uint ReadBE32(BinaryReader br)
+        {
+            byte[] b = br.ReadBytes(4);
+            if (b.Length != 4) throw new EndOfStreamException();
+            return ((uint)b[0] << 24) | ((uint)b[1] << 16) | ((uint)b[2] << 8) | b[3];
+        }
+
+        private static void CopyExact(Stream src, Stream dst, long count)
+        {
+            var buf = new byte[65536];
+            long left = count;
+            while (left > 0)
+            {
+                int n = src.Read(buf, 0, (int)Math.Min(buf.Length, left));
+                if (n <= 0) throw new EndOfStreamException();
+                dst.Write(buf, 0, n);
+                left -= n;
+            }
+        }
+
+        private static void MergeWorldMapXml(string stockXmlPath, List<DiscoveredMap> maps)
+        {
+            var modXmls = maps
+                .Select(m => Path.Combine(m.Folder, "worldmap.xml"))
+                .Where(File.Exists)
+                .ToList();
+            if (modXmls.Count == 0) return;
+
+            var cellRx = new Regex(@"<cell\s+x=""(-?\d+)""\s+y=""(-?\d+)""[^>]*>[\s\S]*?</cell>", RegexOptions.Compiled);
+            var modCells = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (string xmlPath in modXmls)
+            {
+                try
+                {
+                    string txt = File.ReadAllText(xmlPath, Encoding.UTF8);
+                    foreach (Match m in cellRx.Matches(txt))
+                        modCells[m.Groups[1].Value + "," + m.Groups[2].Value] = m.Value;
+                }
+                catch { }
+            }
+            if (modCells.Count == 0) return;
+
+            string baseText = File.Exists(stockXmlPath)
+                ? File.ReadAllText(stockXmlPath, Encoding.UTF8)
+                : "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<world version=\"1.0\">\n</world>\n";
+
+            var replaced = new HashSet<string>(StringComparer.Ordinal);
+            string merged = cellRx.Replace(baseText, m =>
+            {
+                string key = m.Groups[1].Value + "," + m.Groups[2].Value;
+                string rep;
+                if (modCells.TryGetValue(key, out rep))
+                {
+                    replaced.Add(key);
+                    return rep;
+                }
+                return m.Value;
+            });
+
+            var extras = new StringBuilder();
+            foreach (var kv in modCells)
+            {
+                if (!replaced.Contains(kv.Key))
+                    extras.AppendLine(" " + kv.Value);
+            }
+            if (extras.Length > 0)
+            {
+                int close = merged.LastIndexOf("</world>", StringComparison.OrdinalIgnoreCase);
+                if (close >= 0)
+                    merged = merged.Insert(close, extras.ToString());
+                else
+                    merged += extras.ToString();
+            }
+            if (File.Exists(stockXmlPath)) File.Delete(stockXmlPath);
+            File.WriteAllText(stockXmlPath, merged, new UTF8Encoding(false));
+        }
+
+        // Merges binary tdef (.tiles) files: [4-byte magic][uint32 ver][uint32 count][records...].
         private static void MergeChunkedBinary(string magic, string baseFile, List<string> extras, string outFile)
         {
             byte[] expected = Encoding.ASCII.GetBytes(magic);
@@ -394,7 +603,7 @@ namespace PzreWorkshopBridge
                                 LinkOrCopy(f, Path.Combine(stageTp, fn));
                         }
                     }
-                    MergeChunkedBinary("PZPK", Path.Combine(stockTp, "Tiles2x.pack"), tilePacks,
+                    MergeTexturePacks(Path.Combine(stockTp, "Tiles2x.pack"), tilePacks,
                         Path.Combine(stageTp, "Tiles2x.pack"));
                 }
 
@@ -448,6 +657,7 @@ namespace PzreWorkshopBridge
                         LinkOrCopy(cellFile, dest);
                     }
                 }
+                MergeWorldMapXml(Path.Combine(muldraugh, "worldmap.xml"), maps);
 
                 Directory.CreateDirectory(cacheRoot);
                 string pzreDir = Path.Combine(forkRoot, "pzre");
@@ -596,7 +806,7 @@ namespace PzreWorkshopBridge
             List<string> tileDefs, List<string> tilePacks)
         {
             var sb = new StringBuilder();
-            sb.Append("mapbake-v4\n");
+            sb.Append("mapbake-v5\n");
             if (File.Exists(pzrbak))
             {
                 var fi = new FileInfo(pzrbak);
