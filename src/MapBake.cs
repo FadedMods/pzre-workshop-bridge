@@ -50,8 +50,10 @@ namespace PzreWorkshopBridge
                 return rows;
 
             var tileDefs = DiscoverModTileFiles(resolved, "*.tiles", true);
+            var tileTextDefs = DiscoverModTileFiles(resolved, "*.tiles.txt", true);
             var tilePacks = DiscoverModTilePacks(resolved);
             var depthMaps = DiscoverModDepthMaps(resolved);
+            var tileGeoms = DiscoverModTileFiles(resolved, "tileGeometry*.txt", false);
 
             string pzrbak = Path.Combine(forkRoot, "pzrbak.exe");
             string stockMedia = catalog.StockFolders()
@@ -68,7 +70,7 @@ namespace PzreWorkshopBridge
             {
                 if (!File.Exists(doneStamp))
                 {
-                    bakedCells = RunPzrbakMapBake(forkRoot, pzrbak, stockMedia, maps, tileDefs, tilePacks, depthMaps, cacheRoot);
+                    bakedCells = RunPzrbakMapBake(forkRoot, pzrbak, stockMedia, maps, tileDefs, tileTextDefs, tilePacks, depthMaps, tileGeoms, cacheRoot);
                     if (bakedCells)
                         File.WriteAllText(doneStamp, "ok\r\n", new UTF8Encoding(false));
                 }
@@ -217,12 +219,22 @@ namespace PzreWorkshopBridge
             var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var mod in resolved)
             {
+                int before = byName.Count;
                 foreach (string media in ModMediaRoots(mod))
                 {
                     string dm = Path.Combine(media, "depthmaps");
                     if (!Directory.Exists(dm)) continue;
-                    foreach (string f in Directory.GetFiles(dm, "*.png"))
+                    foreach (string f in Directory.GetFiles(dm, "*.png", SearchOption.AllDirectories))
                         byName[Path.GetFileName(f)] = f;
+                }
+                if (byName.Count == before)
+                {
+                    string legacyDm = Path.Combine(mod.Folder, "media", "depthmaps");
+                    if (Directory.Exists(legacyDm))
+                    {
+                        foreach (string f in Directory.GetFiles(legacyDm, "*.png", SearchOption.AllDirectories))
+                            byName[Path.GetFileName(f)] = f;
+                    }
                 }
             }
             return byName.Values.ToList();
@@ -619,9 +631,9 @@ namespace PzreWorkshopBridge
             File.WriteAllText(stockObjectsPath, merged, new UTF8Encoding(false));
         }
 
-        // Appends binary tdef v1 (.tiles) sheets to newtiledefinitions.tiles.txt (the text file pzrbak reads),
-        // skipping tilesets already defined in stock so stock tiles/overlays are never corrupted.
-        private static void MergeTileDefinitionsText(string stockTxtPath, List<string> tileDefs, string outTxtPath)
+        // Appends binary tdef v1 (.tiles) AND text (.tiles.txt) sheets to newtiledefinitions.tiles.txt
+        // (the text file pzrbak reads), skipping tilesets already defined in stock.
+        private static void MergeTileDefinitionsText(string stockTxtPath, List<string> tileDefs, List<string> tileTextDefs, string outTxtPath)
         {
             if (!File.Exists(stockTxtPath)) return;
             string stockText = File.ReadAllText(stockTxtPath, Encoding.UTF8);
@@ -634,6 +646,30 @@ namespace PzreWorkshopBridge
             sb.Append(stockText);
             if (!stockText.EndsWith("\n", StringComparison.Ordinal))
                 sb.AppendLine();
+
+            // First append any mod text *.tiles.txt tilesets (e.g. Erikas_Tiles.tiles.txt).
+            var tsStartRx = new Regex(@"(?m)^\s*tileset\s*$");
+            var fileFieldRx = new Regex(@"(?m)^\s*file\s*=\s*(\S+)");
+            foreach (string txtPath in tileTextDefs)
+            {
+                try
+                {
+                    string content = File.ReadAllText(txtPath, Encoding.UTF8);
+                    var matches = tsStartRx.Matches(content);
+                    for (int i = 0; i < matches.Count; i++)
+                    {
+                        int start = matches[i].Index;
+                        int end = (i + 1 < matches.Count) ? matches[i + 1].Index : content.Length;
+                        string block = content.Substring(start, end - start).Trim();
+                        var fm = fileFieldRx.Match(block);
+                        if (!fm.Success) continue;
+                        string sheet = fm.Groups[1].Value.Trim();
+                        if (existingSheets.Add(sheet))
+                            sb.AppendLine(block);
+                    }
+                }
+                catch { }
+            }
 
             int nextId = 50000;
             foreach (string src in tileDefs)
@@ -703,6 +739,49 @@ namespace PzreWorkshopBridge
 
             if (File.Exists(outTxtPath)) File.Delete(outTxtPath);
             File.WriteAllText(outTxtPath, sb.ToString(), new UTF8Encoding(false));
+        }
+
+        private static void MergeTileGeometry(string stockGeomPath, List<string> modGeoms, string outGeomPath)
+        {
+            if (!File.Exists(stockGeomPath) || modGeoms.Count == 0) return;
+            string stockText = File.ReadAllText(stockGeomPath, Encoding.UTF8);
+            var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Match m in Regex.Matches(stockText, @"(?m)^\s*name\s*=\s*([^,\r\n]+)"))
+                existing.Add(m.Groups[1].Value.Trim());
+
+            var additions = new StringBuilder();
+            var tsRx = new Regex(@"(?m)^\s*tileset\s*$");
+            var nameRx = new Regex(@"(?m)^\s*name\s*=\s*([^,\r\n]+)");
+            foreach (string path in modGeoms)
+            {
+                try
+                {
+                    string txt = File.ReadAllText(path, Encoding.UTF8);
+                    int lastOuter = txt.LastIndexOf('}');
+                    if (lastOuter <= 0) continue;
+                    string inner = txt.Substring(0, lastOuter);
+                    var matches = tsRx.Matches(inner);
+                    for (int i = 0; i < matches.Count; i++)
+                    {
+                        int start = matches[i].Index;
+                        int end = (i + 1 < matches.Count) ? matches[i + 1].Index : inner.Length;
+                        string block = inner.Substring(start, end - start).Trim();
+                        var nm = nameRx.Match(block);
+                        if (!nm.Success) continue;
+                        string name = nm.Groups[1].Value.Trim();
+                        if (existing.Add(name))
+                            additions.AppendLine("    " + block);
+                    }
+                }
+                catch { }
+            }
+            if (additions.Length == 0) return;
+
+            int close = stockText.LastIndexOf('}');
+            if (close < 0) return;
+            string merged = stockText.Insert(close, "\n" + additions.ToString());
+            if (File.Exists(outGeomPath)) File.Delete(outGeomPath);
+            File.WriteAllText(outGeomPath, merged, new UTF8Encoding(false));
         }
 
         private static string ReadTdefLine(BinaryReader br, Encoding enc)
@@ -842,7 +921,8 @@ namespace PzreWorkshopBridge
         }
 
         private static bool RunPzrbakMapBake(string forkRoot, string pzrbak, string stockMedia,
-            List<DiscoveredMap> maps, List<string> tileDefs, List<string> tilePacks, List<string> depthMaps, string cacheRoot)
+            List<DiscoveredMap> maps, List<string> tileDefs, List<string> tileTextDefs, List<string> tilePacks,
+            List<string> depthMaps, List<string> tileGeoms, string cacheRoot)
         {
             string stage = Path.Combine(Path.GetDirectoryName(cacheRoot), "stage-" + Path.GetFileName(cacheRoot));
             try
@@ -850,7 +930,7 @@ namespace PzreWorkshopBridge
                 if (Directory.Exists(stage)) DeleteStaging(stage);
                 Directory.CreateDirectory(stage);
 
-                bool hasCustomTileDefs = tileDefs.Count > 0;
+                bool hasCustomTileDefs = tileDefs.Count > 0 || tileTextDefs.Count > 0;
                 bool hasCustomTilePacks = tilePacks.Count > 0;
                 bool hasCustomDepthMaps = depthMaps.Count > 0;
 
@@ -865,7 +945,14 @@ namespace PzreWorkshopBridge
                     CreateJunction(Path.Combine(stage, name), sub);
                 }
                 foreach (string f in Directory.GetFiles(stockMedia))
-                    LinkOrCopy(f, Path.Combine(stage, Path.GetFileName(f)));
+                {
+                    string fn = Path.GetFileName(f);
+                    if (tileGeoms.Count > 0 && fn.Equals("tileGeometry.txt", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    LinkOrCopy(f, Path.Combine(stage, fn));
+                }
+                if (tileGeoms.Count > 0)
+                    MergeTileGeometry(Path.Combine(stockMedia, "tileGeometry.txt"), tileGeoms, Path.Combine(stage, "tileGeometry.txt"));
 
                 if (hasCustomTileDefs)
                 {
@@ -882,11 +969,11 @@ namespace PzreWorkshopBridge
                                 LinkOrCopy(f, Path.Combine(stageTd, fn));
                         }
                     }
-                    // pzrbak reads newtiledefinitions.tiles.txt (text). Append mod binary *.tiles sheets there
+                    // pzrbak reads newtiledefinitions.tiles.txt (text). Append mod *.tiles + *.tiles.txt sheets there
                     // and keep tiledefinitions_overlays.tiles untouched so stock building/overlay cutaways stay intact.
                     MergeChunkedBinary("tdef", Path.Combine(stockTd, "newtiledefinitions.tiles"), tileDefs,
                         Path.Combine(stageTd, "newtiledefinitions.tiles"));
-                    MergeTileDefinitionsText(Path.Combine(stockTd, "newtiledefinitions.tiles.txt"), tileDefs,
+                    MergeTileDefinitionsText(Path.Combine(stockTd, "newtiledefinitions.tiles.txt"), tileDefs, tileTextDefs,
                         Path.Combine(stageTd, "newtiledefinitions.tiles.txt"));
                 }
 
@@ -1108,7 +1195,7 @@ namespace PzreWorkshopBridge
             List<string> tileDefs, List<string> tilePacks)
         {
             var sb = new StringBuilder();
-            sb.Append("mapbake-v8\n");
+            sb.Append("mapbake-v9\n");
             if (File.Exists(pzrbak))
             {
                 var fi = new FileInfo(pzrbak);
