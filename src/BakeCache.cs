@@ -58,6 +58,28 @@ namespace PzreWorkshopBridge
                 }
                 ForkInstall.WriteAtomic(Path.Combine(destination, Ready), new byte[] { 1 });
             }
+            PruneOldSiblings(destination);
+        }
+
+        private static void PruneOldSiblings(string current)
+        {
+            try
+            {
+                string parent = Path.GetDirectoryName(current);
+                if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent)) return;
+                string keepName = Path.GetFileName(current);
+                var siblings = Directory.GetDirectories(parent)
+                    .Where(d => !Path.GetFileName(d).Equals(keepName, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(d => Directory.GetLastWriteTimeUtc(d))
+                    .Skip(1) // keep at most 1 previous cache alongside current
+                    .ToList();
+                foreach (string old in siblings)
+                {
+                    try { Directory.Delete(ForkInstall.FileSystemPath(old), true); }
+                    catch { }
+                }
+            }
+            catch { }
         }
 
         private static FileStream Lock(string directory)

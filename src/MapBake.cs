@@ -45,9 +45,13 @@ namespace PzreWorkshopBridge
         {
             summary = null;
             var rows = new List<string>();
+            string mapsCacheDir = Path.Combine(runtimeFolder, "baked", "maps");
             var maps = DiscoverMaps(resolved);
             if (maps.Count == 0)
+            {
+                PruneOldMapCaches(mapsCacheDir, null);
                 return rows;
+            }
 
             var tileDefs = DiscoverModTileFiles(resolved, "*.tiles", true);
             var tileTextDefs = DiscoverModTileFiles(resolved, "*.tiles.txt", true);
@@ -61,7 +65,8 @@ namespace PzreWorkshopBridge
                 .FirstOrDefault(Directory.Exists);
 
             string cacheKey = ComputeCacheKey(pzrbak, forkRoot, maps, tileDefs, tilePacks);
-            string cacheRoot = Path.Combine(runtimeFolder, "baked", "maps", cacheKey);
+            PruneOldMapCaches(mapsCacheDir, cacheKey);
+            string cacheRoot = Path.Combine(mapsCacheDir, cacheKey);
             string doneStamp = Path.Combine(cacheRoot, ".done");
             bool hasCells = maps.Any(m => m.CellFiles.Count > 0);
             bool bakedCells = false;
@@ -1241,6 +1246,19 @@ namespace PzreWorkshopBridge
             };
             using (var p = Process.Start(psi))
                 if (p != null) p.WaitForExit(10000);
+        }
+
+        private static void PruneOldMapCaches(string mapsCacheDir, string keepKey)
+        {
+            if (!Directory.Exists(mapsCacheDir)) return;
+            foreach (string dir in Directory.GetDirectories(mapsCacheDir))
+            {
+                string name = Path.GetFileName(dir);
+                if (!string.IsNullOrEmpty(keepKey) && name.Equals(keepKey, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                try { DeleteStaging(dir); }
+                catch { }
+            }
         }
 
         private static void DeleteStaging(string stage)
