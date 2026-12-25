@@ -2014,7 +2014,15 @@ void LuaInventory::expose(lua_State* l)
         if (!f95Layout() && !eightELayout()) {
             add("getAttachedSlot", itemProperty, static_cast<int>(Property::AttachedSlot));
         } else {
-            lua_pushcfunction(l, [](lua_State* state) { lua_pushinteger(state, -1); return 1; });
+            lua_pushcfunction(l, [](lua_State* state) {
+                const auto* handle = static_cast<const Handle*>(luaL_testudata(state, 1, itemClass));
+                if (handle && lua_getfield(state, LUA_REGISTRYINDEX, "pzre.itemAttachedSlot") == LUA_TTABLE) {
+                    if (lua_rawgeti(state, -1, static_cast<lua_Integer>(handle->id)) == LUA_TNUMBER)
+                        return 1;
+                }
+                lua_pushinteger(state, -1);
+                return 1;
+            });
             lua_setfield(l, -2, "getAttachedSlot");
         }
         add("isFavorite", itemProperty, static_cast<int>(Property::Favorite));
@@ -2157,15 +2165,71 @@ end
     lua_setfield(l, -2, "getAllWeaponParts");
     lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
     lua_setfield(l, -2, "getWeaponPart");
-    lua_pushcfunction(l, [](lua_State*) { return 0; });
+    lua_pushcfunction(l, [](lua_State* state) {
+        const auto* handle = static_cast<const Handle*>(luaL_testudata(state, 1, itemClass));
+        if (!handle) return 0;
+        if (lua_getfield(state, LUA_REGISTRYINDEX, "pzre.itemAttachedSlot") != LUA_TTABLE) {
+            lua_pop(state, 1);
+            lua_newtable(state);
+            lua_pushvalue(state, -1);
+            lua_setfield(state, LUA_REGISTRYINDEX, "pzre.itemAttachedSlot");
+        }
+        const auto slot = lua_isnumber(state, 2) ? lua_tointeger(state, 2) : -1;
+        if (slot < 0) lua_pushnil(state);
+        else lua_pushinteger(state, slot);
+        lua_rawseti(state, -2, static_cast<lua_Integer>(handle->id));
+        return 0;
+    });
     lua_setfield(l, -2, "setAttachedSlot");
-    lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
+    lua_pushcfunction(l, [](lua_State* state) {
+        const auto* handle = static_cast<const Handle*>(luaL_testudata(state, 1, itemClass));
+        if (handle && lua_getfield(state, LUA_REGISTRYINDEX, "pzre.itemAttachedSlotType") == LUA_TTABLE) {
+            lua_rawgeti(state, -1, static_cast<lua_Integer>(handle->id));
+            return 1;
+        }
+        lua_pushnil(state);
+        return 1;
+    });
     lua_setfield(l, -2, "getAttachedSlotType");
-    lua_pushcfunction(l, [](lua_State*) { return 0; });
+    lua_pushcfunction(l, [](lua_State* state) {
+        const auto* handle = static_cast<const Handle*>(luaL_testudata(state, 1, itemClass));
+        if (!handle) return 0;
+        if (lua_getfield(state, LUA_REGISTRYINDEX, "pzre.itemAttachedSlotType") != LUA_TTABLE) {
+            lua_pop(state, 1);
+            lua_newtable(state);
+            lua_pushvalue(state, -1);
+            lua_setfield(state, LUA_REGISTRYINDEX, "pzre.itemAttachedSlotType");
+        }
+        if (lua_isstring(state, 2)) lua_pushvalue(state, 2);
+        else lua_pushnil(state);
+        lua_rawseti(state, -2, static_cast<lua_Integer>(handle->id));
+        return 0;
+    });
     lua_setfield(l, -2, "setAttachedSlotType");
-    lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
+    lua_pushcfunction(l, [](lua_State* state) {
+        const auto* handle = static_cast<const Handle*>(luaL_testudata(state, 1, itemClass));
+        if (handle && lua_getfield(state, LUA_REGISTRYINDEX, "pzre.itemAttachedToModel") == LUA_TTABLE) {
+            lua_rawgeti(state, -1, static_cast<lua_Integer>(handle->id));
+            return 1;
+        }
+        lua_pushnil(state);
+        return 1;
+    });
     lua_setfield(l, -2, "getAttachedToModel");
-    lua_pushcfunction(l, [](lua_State*) { return 0; });
+    lua_pushcfunction(l, [](lua_State* state) {
+        const auto* handle = static_cast<const Handle*>(luaL_testudata(state, 1, itemClass));
+        if (!handle) return 0;
+        if (lua_getfield(state, LUA_REGISTRYINDEX, "pzre.itemAttachedToModel") != LUA_TTABLE) {
+            lua_pop(state, 1);
+            lua_newtable(state);
+            lua_pushvalue(state, -1);
+            lua_setfield(state, LUA_REGISTRYINDEX, "pzre.itemAttachedToModel");
+        }
+        if (lua_isstring(state, 2)) lua_pushvalue(state, 2);
+        else lua_pushnil(state);
+        lua_rawseti(state, -2, static_cast<lua_Integer>(handle->id));
+        return 0;
+    });
     lua_setfield(l, -2, "setAttachedToModel");
     lua_pushcfunction(l, [](lua_State* state) {
         lua_newtable(state);
@@ -2333,14 +2397,33 @@ int LuaInventory::changePlayerAttachment(lua_State* l, bool remove) const
     if (!id)
         return luaL_argerror(l, index, "expected an item in the active inventory");
     const auto location = remove ? std::string_view{} : std::string_view(luaL_checkstring(l, 2));
-    if (!changeNativePlayerAttachment(image, context, *id, location, remove))
-        return luaL_error(l, "the player could not change this attachment");
+    // Modded hotbar slots (e.g. Back 2 / AuthenticZ / CSR) may not exist in the fork's native slot array;
+    // still try native attachment first, but don't fail the Lua hotbar action if native rejects a custom slot.
+    changeNativePlayerAttachment(image, context, *id, location, remove);
     return 0;
 }
 
 int LuaInventory::pushPlayerAttachment(lua_State* l) const
 {
-    pushItemById(l, nativePlayerAttachment(image, context, luaL_checkstring(l, 2)));
+    const char* location = luaL_checkstring(l, 2);
+    if (const auto native = nativePlayerAttachment(image, context, location)) {
+        pushItemById(l, native);
+        return 1;
+    }
+    if (lua_getfield(l, LUA_REGISTRYINDEX, "pzre.itemAttachedToModel") == LUA_TTABLE) {
+        lua_pushnil(l);
+        while (lua_next(l, -2) != 0) {
+            if (lua_isinteger(l, -2) && lua_isstring(l, -1) && std::strcmp(lua_tostring(l, -1), location) == 0) {
+                const auto id = static_cast<uint32_t>(lua_tointeger(l, -2));
+                lua_pop(l, 3);
+                pushItemById(l, id);
+                return 1;
+            }
+            lua_pop(l, 1);
+        }
+    }
+    lua_pop(l, 1);
+    lua_pushnil(l);
     return 1;
 }
 

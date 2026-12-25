@@ -907,7 +907,7 @@ end
                 lua_setfield(state, -2, "isEmpty");
                 lua_pushcfunction(state, [](lua_State* s) { lua_pushboolean(s, 0); return 1; });
                 lua_setfield(state, -2, "hasSoundsToStart");
-                for (const char* noop : {"stopSound", "stopSoundByName", "stopOrTriggerSound", "stopAll", "setPos", "setVolume", "setPitch"}) {
+                for (const char* noop : {"stopSound", "stopSoundByName", "stopOrTriggerSound", "stopAll", "setPos", "setVolume", "setPitch", "setParameterValueByName"}) {
                     lua_pushcfunction(state, [](lua_State*) { return 0; });
                     lua_setfield(state, -2, noop);
                 }

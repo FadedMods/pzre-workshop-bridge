@@ -217,6 +217,14 @@ local function advance(action, elapsed)
             action.elapsed = max(0, action.elapsed + elapsed)
             if action.maxTime ~= -1 then
                 action.delta = action.maxTime == 0 and 0 or min(1, action.elapsed / action.maxTime)
+            elseif not action.looped and action.elapsed >= 12 and not action.syntheticAnimSent then
+                -- Builds without native animation clip event hooks never emit attachConnect/detachConnect,
+                -- which would leave maxTime == -1 hotbar/equip actions permanently jamming ISTimedActionQueue.
+                action.syntheticAnimSent = true
+                call(action, "animEvent", "attachConnect", nil)
+                if current == action and not action.forced and not action.cancelled then
+                    call(action, "animEvent", "detachConnect", nil)
+                end
             end
             call(action, "update")
         end
