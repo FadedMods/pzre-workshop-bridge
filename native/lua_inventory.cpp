@@ -2264,6 +2264,16 @@ end
     lua_setfield(l, -2, "getCustomMenuOption");
     lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
     lua_setfield(l, -2, "getOpeningRecipe");
+    for (const char* zeroMethod : {"getWetness", "getDirtyness", "getBloodlevel", "getBloodLevel"}) {
+        lua_pushcfunction(l, [](lua_State* state) { lua_pushnumber(state, 0.0); return 1; });
+        lua_setfield(l, -2, zeroMethod);
+    }
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 0); return 1; });
+    lua_setfield(l, -2, "isActivated");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushnumber(state, 1.0); return 1; });
+    lua_setfield(l, -2, "getUsedDelta");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushnumber(state, 1.0); return 1; });
+    lua_setfield(l, -2, "getCurrentUsesFloat");
     if (inventoryOperationsAvailable()) {
         add("setCondition", itemSetCondition);
         add("setConditionNoSound", itemSetCondition);

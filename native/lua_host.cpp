@@ -6483,6 +6483,9 @@ if ItemPicker == nil then
     doRollItem = function() end,
   }
 end
+if ItemBindingHandler == nil then
+  ItemBindingHandler = { toggleLight = function() end }
+end
 if isBoolean == nil then function isBoolean(object) return type(object) == "boolean" end end
 if isNumber == nil then function isNumber(object) return type(object) == "number" end end
 if isString == nil then function isString(object) return type(object) == "string" end end

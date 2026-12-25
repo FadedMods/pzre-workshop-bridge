@@ -1228,7 +1228,8 @@ bool changeNativePlayerAttachment(const unsigned char* image, void* context, uin
         (!eightE && !de755InPlay()))
         return false;
     const auto owner = nativePlayerInventory(image);
-    if (!remove && (location.empty() || !belongsTo(image, item, owner)))
+    const bool owned = eightE ? nativeInventoryContains(image, owner, item) : belongsTo(image, item, owner);
+    if (!remove && (location.empty() || !owned))
         return false;
     const auto player = eightE ? familyPlayerRva.current() : f95PlayerRva;
     const auto slots = eightE ? eightEHotbarSlotOffset : hotbarSlotOffset;
