@@ -133,6 +133,7 @@ namespace PzreWorkshopBridge
             header.Paint += (sender, args) =>
             {
                 var r = header.ClientRectangle;
+                if (r.Width <= 0 || r.Height <= 0) return;
                 using (var brush = new LinearGradientBrush(r, Color.FromArgb(26, 29, 36), Color.FromArgb(15, 17, 21), LinearGradientMode.Vertical))
                     args.Graphics.FillRectangle(brush, r);
                 using (var topLine = new SolidBrush(Color.FromArgb(44, 50, 62)))
