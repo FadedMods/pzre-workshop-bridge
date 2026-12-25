@@ -897,12 +897,20 @@ end
                 lua_newtable(state);
                 lua_pushcfunction(state, [](lua_State* s) { lua_pushinteger(s, 0); return 1; });
                 lua_setfield(state, -2, "playSound");
+                lua_pushcfunction(state, [](lua_State* s) { lua_pushinteger(s, 0); return 1; });
+                lua_setfield(state, -2, "playSoundImpl");
+                lua_pushcfunction(state, [](lua_State* s) { lua_pushinteger(s, 0); return 1; });
+                lua_setfield(state, -2, "playAmbientSound");
                 lua_pushcfunction(state, [](lua_State* s) { lua_pushboolean(s, 0); return 1; });
                 lua_setfield(state, -2, "isPlaying");
-                lua_pushcfunction(state, [](lua_State*) { return 0; });
-                lua_setfield(state, -2, "stopSoundByName");
-                lua_pushcfunction(state, [](lua_State*) { return 0; });
-                lua_setfield(state, -2, "stopAll");
+                lua_pushcfunction(state, [](lua_State* s) { lua_pushboolean(s, 1); return 1; });
+                lua_setfield(state, -2, "isEmpty");
+                lua_pushcfunction(state, [](lua_State* s) { lua_pushboolean(s, 0); return 1; });
+                lua_setfield(state, -2, "hasSoundsToStart");
+                for (const char* noop : {"stopSound", "stopSoundByName", "stopOrTriggerSound", "stopAll", "setPos", "setVolume", "setPitch"}) {
+                    lua_pushcfunction(state, [](lua_State*) { return 0; });
+                    lua_setfield(state, -2, noop);
+                }
                 return 1;
             });
             method(l, "getSprite", [](lua_State* state) { checkedPlayer(state); lua_pushnil(state); return 1; });
@@ -936,7 +944,8 @@ end
             for (const char* falseMethod : {
                 "getNoDamage", "isInventive", "isBeingGrappled", "isGrappling", "isMeleePressed",
                 "isDoStomp", "isAttackButtonDown", "isIgnoreAutoVault", "isIgnoringAimingInput", "isRandXp",
-                "isDraggingCorpse", "isWearingAwkwardGloves", "isTurning", "shouldBeTurning", "pressedMovement"
+                "isDraggingCorpse", "isWearingAwkwardGloves", "isTurning", "shouldBeTurning", "pressedMovement",
+                "tooDarkToRead"
             }) {
                 method(l, falseMethod, [](lua_State* state) { checkedPlayer(state); lua_pushboolean(state, 0); return 1; });
             }

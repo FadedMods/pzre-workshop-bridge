@@ -2190,6 +2190,16 @@ end
     lua_setfield(l, -2, "isRemoteController");
     lua_pushcfunction(l, [](lua_State* state) { lua_pushinteger(state, -1); return 1; });
     lua_setfield(l, -2, "getRemoteControlID");
+    if (!fiveAcLayout()) {
+        lua_pushcfunction(l, [](lua_State* state) { lua_pushnumber(state, 0.0); return 1; });
+        lua_setfield(l, -2, "getHungChange");
+        lua_pushcfunction(l, [](lua_State* state) { lua_pushnumber(state, 0.0); return 1; });
+        lua_setfield(l, -2, "getBaseHunger");
+    }
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
+    lua_setfield(l, -2, "getCustomMenuOption");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
+    lua_setfield(l, -2, "getOpeningRecipe");
     if (inventoryOperationsAvailable()) {
         add("setCondition", itemSetCondition);
         add("setConditionNoSound", itemSetCondition);
