@@ -46,12 +46,16 @@ namespace PzreWorkshopBridge
             if (maps.Count == 0)
                 return rows;
 
+            var tileDefs = DiscoverModTileFiles(resolved, "*.tiles", true);
+            var tilePacks = DiscoverModTilePacks(resolved);
+            var depthMaps = DiscoverModDepthMaps(resolved);
+
             string pzrbak = Path.Combine(forkRoot, "pzrbak.exe");
             string stockMedia = catalog.StockFolders()
                 .Select(f => Path.Combine(f, "media"))
                 .FirstOrDefault(Directory.Exists);
 
-            string cacheKey = ComputeCacheKey(pzrbak, forkRoot, maps);
+            string cacheKey = ComputeCacheKey(pzrbak, forkRoot, maps, tileDefs, tilePacks);
             string cacheRoot = Path.Combine(runtimeFolder, "baked", "maps", cacheKey);
             string doneStamp = Path.Combine(cacheRoot, ".done");
             bool hasCells = maps.Any(m => m.CellFiles.Count > 0);
@@ -61,7 +65,7 @@ namespace PzreWorkshopBridge
             {
                 if (!File.Exists(doneStamp))
                 {
-                    bakedCells = RunPzrbakMapBake(forkRoot, pzrbak, stockMedia, maps, cacheRoot);
+                    bakedCells = RunPzrbakMapBake(forkRoot, pzrbak, stockMedia, maps, tileDefs, tilePacks, depthMaps, cacheRoot);
                     if (bakedCells)
                         File.WriteAllText(doneStamp, "ok\r\n", new UTF8Encoding(false));
                 }
@@ -101,11 +105,157 @@ namespace PzreWorkshopBridge
             var parts = new List<string>();
             if (bakedCells)
                 parts.Add(maps.Count + " map mod(s) baked");
+            if (tileDefs.Count > 0 || tilePacks.Count > 0)
+                parts.Add(tileDefs.Count + " tile def(s) / " + tilePacks.Count + " tile pack(s) merged");
             if (addedRegions > 0)
                 parts.Add(addedRegions + " spawn region(s) added");
             if (parts.Count > 0)
                 summary = "Maps: " + string.Join(", ", parts) + ".";
             return rows;
+        }
+
+        private static IEnumerable<string> ModMediaRoots(WorkshopMod mod)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string layer in new[] { "", "common", mod.ContentVersion })
+            {
+                string media = string.IsNullOrEmpty(layer)
+                    ? Path.Combine(mod.Folder, "media")
+                    : Path.Combine(mod.Folder, layer, "media");
+                if (Directory.Exists(media) && seen.Add(media))
+                    yield return media;
+            }
+        }
+
+        private static List<string> DiscoverModTileFiles(WorkshopMod[] resolved, string pattern, bool includeTileDefsSubdir)
+        {
+            var byKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var order = new List<string>();
+            foreach (var mod in resolved)
+            {
+                foreach (string media in ModMediaRoots(mod))
+                {
+                    var dirs = new List<string> { media };
+                    if (includeTileDefsSubdir)
+                    {
+                        string td = Path.Combine(media, "tile_definitions");
+                        if (Directory.Exists(td)) dirs.Add(td);
+                    }
+                    foreach (string d in dirs)
+                    {
+                        foreach (string f in Directory.GetFiles(d, pattern))
+                        {
+                            string key = mod.Id + "|" + Path.GetFileName(f);
+                            if (!byKey.ContainsKey(key)) order.Add(key);
+                            byKey[key] = f;
+                        }
+                    }
+                }
+            }
+            return order.Select(k => byKey[k]).ToList();
+        }
+
+        private static List<string> DiscoverModTilePacks(WorkshopMod[] resolved)
+        {
+            var result = new List<string>();
+            foreach (var mod in resolved)
+            {
+                var modPacks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string media in ModMediaRoots(mod))
+                {
+                    string tp = Path.Combine(media, "texturepacks");
+                    if (!Directory.Exists(tp)) continue;
+                    foreach (string f in Directory.GetFiles(tp, "*.pack"))
+                    {
+                        string fn = Path.GetFileName(f);
+                        if (fn.StartsWith("UI", StringComparison.OrdinalIgnoreCase) ||
+                            fn.StartsWith("RadioIcons", StringComparison.OrdinalIgnoreCase) ||
+                            fn.StartsWith("WeatherFx", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        modPacks[fn] = f;
+                    }
+                }
+                // If a mod provides both foo.pack (1x) and foo2x.pack (2x), keep only the 2x pack.
+                foreach (var kv in modPacks)
+                {
+                    string stem = Path.GetFileNameWithoutExtension(kv.Key);
+                    if (!stem.EndsWith("2x", StringComparison.OrdinalIgnoreCase) &&
+                        (modPacks.ContainsKey(stem + "2x.pack") || modPacks.ContainsKey(stem + "_2x.pack")))
+                        continue;
+                    result.Add(kv.Value);
+                }
+            }
+            return result;
+        }
+
+        private static List<string> DiscoverModDepthMaps(WorkshopMod[] resolved)
+        {
+            var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var mod in resolved)
+            {
+                foreach (string media in ModMediaRoots(mod))
+                {
+                    string dm = Path.Combine(media, "depthmaps");
+                    if (!Directory.Exists(dm)) continue;
+                    foreach (string f in Directory.GetFiles(dm, "*.png"))
+                        byName[Path.GetFileName(f)] = f;
+                }
+            }
+            return byName.Values.ToList();
+        }
+
+        // Merges binary tdef (.tiles) or PZPK (.pack) files: [4-byte magic][uint32 ver][uint32 count][records...].
+        private static void MergeChunkedBinary(string magic, string baseFile, List<string> extras, string outFile)
+        {
+            byte[] expected = Encoding.ASCII.GetBytes(magic);
+            uint version = 1;
+            uint totalCount = 0;
+            var sources = new List<string>();
+            if (File.Exists(baseFile)) sources.Add(baseFile);
+            sources.AddRange(extras);
+
+            var validSources = new List<string>();
+            foreach (string src in sources)
+            {
+                try
+                {
+                    using (var fs = File.OpenRead(src))
+                    {
+                        if (fs.Length < 12) continue;
+                        var hdr = new byte[12];
+                        if (fs.Read(hdr, 0, 12) != 12) continue;
+                        if (hdr[0] != expected[0] || hdr[1] != expected[1] || hdr[2] != expected[2] || hdr[3] != expected[3])
+                            continue;
+                        uint v = BitConverter.ToUInt32(hdr, 4);
+                        uint c = BitConverter.ToUInt32(hdr, 8);
+                        if (validSources.Count == 0) version = v;
+                        else if (v != version) continue;
+                        totalCount += c;
+                        validSources.Add(src);
+                    }
+                }
+                catch { }
+            }
+
+            if (validSources.Count == 0) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(outFile));
+            using (var outFs = new FileStream(outFile, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+            {
+                outFs.Write(expected, 0, 4);
+                outFs.Write(BitConverter.GetBytes(version), 0, 4);
+                outFs.Write(BitConverter.GetBytes(totalCount), 0, 4);
+                var buf = new byte[1 << 20];
+                foreach (string src in validSources)
+                {
+                    using (var inFs = File.OpenRead(src))
+                    {
+                        inFs.Seek(12, SeekOrigin.Begin);
+                        int read;
+                        while ((read = inFs.Read(buf, 0, buf.Length)) > 0)
+                            outFs.Write(buf, 0, read);
+                    }
+                }
+            }
         }
 
         private static List<DiscoveredMap> DiscoverMaps(WorkshopMod[] resolved)
@@ -114,10 +264,9 @@ namespace PzreWorkshopBridge
             foreach (var mod in resolved)
             {
                 var byName = new Dictionary<string, DiscoveredMap>(StringComparer.OrdinalIgnoreCase);
-                foreach (string layer in new[] { "common", mod.ContentVersion }.Distinct(StringComparer.OrdinalIgnoreCase))
+                foreach (string media in ModMediaRoots(mod))
                 {
-                    if (string.IsNullOrEmpty(layer)) continue;
-                    string mapsRoot = Path.Combine(mod.Folder, layer, "media", "maps");
+                    string mapsRoot = Path.Combine(media, "maps");
                     if (!Directory.Exists(mapsRoot)) continue;
                     foreach (string mapDir in Directory.GetDirectories(mapsRoot))
                     {
@@ -130,7 +279,7 @@ namespace PzreWorkshopBridge
                             Folder = mapDir,
                             Title = dirName.Replace('_', ' '),
                             Description = "",
-                            IsB42 = layer.StartsWith("42", StringComparison.OrdinalIgnoreCase) ||
+                            IsB42 = media.IndexOf("\\42\\", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                     (mod.ContentVersion != null && mod.ContentVersion.StartsWith("42", StringComparison.OrdinalIgnoreCase))
                         };
                         ParseMapInfo(infoPath, dm);
@@ -179,7 +328,7 @@ namespace PzreWorkshopBridge
         }
 
         private static bool RunPzrbakMapBake(string forkRoot, string pzrbak, string stockMedia,
-            List<DiscoveredMap> maps, string cacheRoot)
+            List<DiscoveredMap> maps, List<string> tileDefs, List<string> tilePacks, List<string> depthMaps, string cacheRoot)
         {
             string stage = Path.Combine(Path.GetDirectoryName(cacheRoot), "stage-" + Path.GetFileName(cacheRoot));
             try
@@ -187,15 +336,72 @@ namespace PzreWorkshopBridge
                 if (Directory.Exists(stage)) DeleteStaging(stage);
                 Directory.CreateDirectory(stage);
 
-                // Junction every stock media subfolder except maps/ so staging is nearly instant.
+                bool hasCustomTileDefs = tileDefs.Count > 0;
+                bool hasCustomTilePacks = tilePacks.Count > 0;
+                bool hasCustomDepthMaps = depthMaps.Count > 0;
+
+                // Junction every stock media subfolder except maps/ (and tile dirs when merging custom tiles).
                 foreach (string sub in Directory.GetDirectories(stockMedia))
                 {
                     string name = Path.GetFileName(sub);
                     if (name.Equals("maps", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (hasCustomTileDefs && name.Equals("tile_definitions", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (hasCustomTilePacks && name.Equals("texturepacks", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (hasCustomDepthMaps && name.Equals("depthmaps", StringComparison.OrdinalIgnoreCase)) continue;
                     CreateJunction(Path.Combine(stage, name), sub);
                 }
                 foreach (string f in Directory.GetFiles(stockMedia))
                     LinkOrCopy(f, Path.Combine(stage, Path.GetFileName(f)));
+
+                if (hasCustomTileDefs)
+                {
+                    string stockTd = Path.Combine(stockMedia, "tile_definitions");
+                    string stageTd = Path.Combine(stage, "tile_definitions");
+                    Directory.CreateDirectory(stageTd);
+                    if (Directory.Exists(stockTd))
+                    {
+                        foreach (string f in Directory.GetFiles(stockTd))
+                        {
+                            string fn = Path.GetFileName(f);
+                            if (!fn.Equals("newtiledefinitions.tiles", StringComparison.OrdinalIgnoreCase))
+                                LinkOrCopy(f, Path.Combine(stageTd, fn));
+                        }
+                    }
+                    MergeChunkedBinary("tdef", Path.Combine(stockTd, "newtiledefinitions.tiles"), tileDefs,
+                        Path.Combine(stageTd, "newtiledefinitions.tiles"));
+                }
+
+                if (hasCustomTilePacks)
+                {
+                    string stockTp = Path.Combine(stockMedia, "texturepacks");
+                    string stageTp = Path.Combine(stage, "texturepacks");
+                    Directory.CreateDirectory(stageTp);
+                    if (Directory.Exists(stockTp))
+                    {
+                        foreach (string f in Directory.GetFiles(stockTp))
+                        {
+                            string fn = Path.GetFileName(f);
+                            if (!fn.Equals("Tiles2x.pack", StringComparison.OrdinalIgnoreCase))
+                                LinkOrCopy(f, Path.Combine(stageTp, fn));
+                        }
+                    }
+                    MergeChunkedBinary("PZPK", Path.Combine(stockTp, "Tiles2x.pack"), tilePacks,
+                        Path.Combine(stageTp, "Tiles2x.pack"));
+                }
+
+                if (hasCustomDepthMaps)
+                {
+                    string stockDm = Path.Combine(stockMedia, "depthmaps");
+                    string stageDm = Path.Combine(stage, "depthmaps");
+                    Directory.CreateDirectory(stageDm);
+                    if (Directory.Exists(stockDm))
+                    {
+                        foreach (string f in Directory.GetFiles(stockDm))
+                            LinkOrCopy(f, Path.Combine(stageDm, Path.GetFileName(f)));
+                    }
+                    foreach (string f in depthMaps)
+                        LinkOrCopy(f, Path.Combine(stageDm, Path.GetFileName(f)));
+                }
 
                 // Mirror stock maps/Muldraugh, KY with hardlinks and overlay checked map mod cells in load order.
                 string stockMaps = Path.Combine(stockMedia, "maps");
@@ -236,9 +442,11 @@ namespace PzreWorkshopBridge
 
                 Directory.CreateDirectory(cacheRoot);
                 string pzreDir = Path.Combine(forkRoot, "pzre");
+                // Bake town_bc7 + tree_bands + zombie_nav + sprite_model alongside town/basement/worldmap so the
+                // GPU BC7 tile atlas matches the re-indexed sprites from custom map cells and custom tile packs.
                 var psi = new ProcessStartInfo(pzrbak) {
                     Arguments = "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +
-                        "\" -domain:town,basement,worldmap -yes -progress:none",
+                        "\" -domain:town,basement,worldmap,town_bc7,tree_bands,zombie_nav,sprite_model -yes -progress:none",
                     WorkingDirectory = forkRoot,
                     UseShellExecute = false,
                     CreateNoWindow = true,
@@ -250,7 +458,7 @@ namespace PzreWorkshopBridge
                     if (proc == null) return false;
                     proc.StandardOutput.ReadToEnd();
                     proc.StandardError.ReadToEnd();
-                    proc.WaitForExit(300000);
+                    proc.WaitForExit(900000);
                     return proc.HasExited && proc.ExitCode == 0;
                 }
             }
@@ -358,9 +566,11 @@ namespace PzreWorkshopBridge
         private static string CleanLine(string s) { return (s ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim(); }
         private static string CleanToken(string s) { return Regex.Replace((s ?? "unemployed").Trim(), @"[^A-Za-z0-9_]", ""); }
 
-        private static string ComputeCacheKey(string pzrbak, string forkRoot, List<DiscoveredMap> maps)
+        private static string ComputeCacheKey(string pzrbak, string forkRoot, List<DiscoveredMap> maps,
+            List<string> tileDefs, List<string> tilePacks)
         {
             var sb = new StringBuilder();
+            sb.Append("mapbake-v2\n");
             if (File.Exists(pzrbak))
             {
                 var fi = new FileInfo(pzrbak);
@@ -379,6 +589,11 @@ namespace PzreWorkshopBridge
                     var fi = new FileInfo(dm.SpawnPointsLua);
                     sb.Append("spawns:").Append(fi.Length).Append(':').Append(fi.LastWriteTimeUtc.Ticks).Append('\n');
                 }
+            }
+            foreach (string f in tileDefs.Concat(tilePacks))
+            {
+                var fi = new FileInfo(f);
+                sb.Append("tile:").Append(Path.GetFileName(f)).Append(':').Append(fi.Length).Append(':').Append(fi.LastWriteTimeUtc.Ticks).Append('\n');
             }
             using (var sha = SHA256.Create())
             {
