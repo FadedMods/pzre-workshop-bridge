@@ -1031,7 +1031,7 @@ function pzre.renderMods()
     currentRoot = nil
     if replaceNativeUi then
       paintedRoots[root] = {first = first, last = #pzre.drawList}
-      if sceneReplacements[root] then markReplacement(root) end
+      if sceneReplacements[root] or (classicVanillaUi and liveUi == uiScenes.world) then markReplacement(root) end
     end
   end
   local rootCount = #liveUi

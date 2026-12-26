@@ -22,6 +22,7 @@ namespace PzreWorkshopBridge
         internal string Name;
         internal string StockVersion;
         internal bool ReplaceForkUi;
+        internal bool ClassicVanillaUi;
         internal List<ModListEntry> Mods = new List<ModListEntry>();
     }
 
@@ -95,6 +96,7 @@ namespace PzreWorkshopBridge
             sb.AppendLine("  \"name\": \"" + JsonEscape(preset.Name ?? "") + "\",");
             sb.AppendLine("  \"stockVersion\": \"" + JsonEscape(preset.StockVersion ?? ForkInstall.DefaultStockVersion) + "\",");
             sb.AppendLine("  \"replaceForkUi\": " + (preset.ReplaceForkUi ? "true" : "false") + ",");
+            sb.AppendLine("  \"classicVanillaUi\": " + (preset.ClassicVanillaUi ? "true" : "false") + ",");
             sb.AppendLine("  \"exportedAt\": \"" + DateTime.UtcNow.ToString("o") + "\",");
             sb.AppendLine("  \"mods\": [");
             for (int i = 0; i < preset.Mods.Count; i++)
@@ -117,7 +119,8 @@ namespace PzreWorkshopBridge
                 "# Format: order<TAB>modId<TAB>workshopId<TAB>name",
                 "# Name: " + (preset.Name ?? ""),
                 "# StockVersion: " + (preset.StockVersion ?? ForkInstall.DefaultStockVersion),
-                "# ReplaceForkUi: " + (preset.ReplaceForkUi ? "true" : "false")
+                "# ReplaceForkUi: " + (preset.ReplaceForkUi ? "true" : "false"),
+                "# ClassicVanillaUi: " + (preset.ClassicVanillaUi ? "true" : "false")
             };
             for (int i = 0; i < preset.Mods.Count; i++)
             {
@@ -146,6 +149,8 @@ namespace PzreWorkshopBridge
             if (svMatch.Success) preset.StockVersion = UnescapeJson(svMatch.Groups[1].Value);
             var uiMatch = Regex.Match(json, @"""replaceForkUi""\s*:\s*(true|false)", RegexOptions.IgnoreCase);
             if (uiMatch.Success) preset.ReplaceForkUi = uiMatch.Groups[1].Value.Equals("true", StringComparison.OrdinalIgnoreCase);
+            var classicMatch = Regex.Match(json, @"""classicVanillaUi""\s*:\s*(true|false)", RegexOptions.IgnoreCase);
+            if (classicMatch.Success) preset.ClassicVanillaUi = classicMatch.Groups[1].Value.Equals("true", StringComparison.OrdinalIgnoreCase);
 
             var modObjects = Regex.Matches(json, @"\{[^{}]*""modId""\s*:\s*""((?:\\.|[^""])*)""[^{}]*\}");
             foreach (Match m in modObjects)
@@ -175,6 +180,8 @@ namespace PzreWorkshopBridge
                 {
                     if (line.StartsWith("# ReplaceForkUi:", StringComparison.OrdinalIgnoreCase))
                         preset.ReplaceForkUi = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (line.StartsWith("# ClassicVanillaUi:", StringComparison.OrdinalIgnoreCase))
+                        preset.ClassicVanillaUi = line.IndexOf("true", StringComparison.OrdinalIgnoreCase) >= 0;
                     continue;
                 }
                 string[] tabs = line.Split('\t');

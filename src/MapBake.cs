@@ -1404,8 +1404,56 @@ namespace PzreWorkshopBridge
                 string pzreDir = Path.Combine(forkRoot, "pzre");
                 string bakeLogPath = Path.Combine(cacheRoot, "pzrbak.log");
                 int bakeCellFiles = maps.Sum(m => m.CellFiles.Count);
-                string threadArg = bakeCellFiles > 1000 ? " -threads:4" : "";
-                // Pass 1: required map domains (town, basement, worldmap, worldgen, tree_bands, zombie_nav, sprite_model).
+                // Adaptive thread cap: mega-maps (>5k / >50k cell files) use fewer worker threads
+                // to dramatically reduce peak virtual memory / pagefile spikes during town & zombie_nav.
+                string threadArg = bakeCellFiles > 50000 ? " -threads:1"
+                    : bakeCellFiles > 5000 ? " -threads:2"
+                    : bakeCellFiles > 1000 ? " -threads:4"
+                    : "";
+
+                if (bakeCellFiles > 500)
+                {
+                    // Incremental, checkpointed 5-stage bake for large maps:
+                    // Each stage runs in its own pzrbak.exe process so Windows immediately reclaims
+                    // 100% of RAM/pagefile between stages, and completed stages are skipped on resume.
+                    var stages = new[]
+                    {
+                        new { Name = "town", Args = "-domain:town" + threadArg, Timeout = 5400000, BestEffort = false },
+                        new { Name = "core", Args = "-domain:sprite_model,worldgen,tree_bands -skip:town", Timeout = 600000, BestEffort = false },
+                        new { Name = "world", Args = "-domain:basement,worldmap -skip:town", Timeout = 1800000, BestEffort = false },
+                        new { Name = "nav", Args = "-domain:zombie_nav -skip:town" + threadArg, Timeout = 3600000, BestEffort = false },
+                        new { Name = "bc7", Args = "-domain:town_bc7 -skip:town" + threadArg, Timeout = 1800000, BestEffort = true }
+                    };
+                    var logHeader = "=== STAGED BAKE (cells=" + bakeCellFiles + ", standalone=" + standalone + ", threads='" + threadArg.Trim() + "') ===\r\n";
+                    try { File.AppendAllText(bakeLogPath, logHeader, new UTF8Encoding(false)); } catch { }
+                    for (int si = 0; si < stages.Length; si++)
+                    {
+                        var st = stages[si];
+                        string marker = Path.Combine(cacheRoot, ".stage-" + st.Name + ".done");
+                        if (File.Exists(marker))
+                        {
+                            try { File.AppendAllText(bakeLogPath, "=== STAGE " + (si + 1) + "/" + stages.Length + " " + st.Name + " (resumed: already done) ===\r\n", new UTF8Encoding(false)); } catch { }
+                            continue;
+                        }
+                        string stageLog;
+                        bool stOk = RunPzrbakCommand(forkRoot, pzrbak,
+                            "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +
+                            "\" " + st.Args + " -yes -progress:none",
+                            st.Timeout, out stageLog);
+                        try { File.AppendAllText(bakeLogPath, "=== STAGE " + (si + 1) + "/" + stages.Length + " " + st.Name + " (ok=" + stOk + ") ===\r\n" + stageLog + "\r\n", new UTF8Encoding(false)); } catch { }
+                        if (stOk)
+                        {
+                            try { File.WriteAllText(marker, DateTime.UtcNow.ToString("O")); } catch { }
+                        }
+                        else if (!st.BestEffort)
+                        {
+                            return false;
+                        }
+                    }
+                    return true;
+                }
+
+                // Small/medium maps (<= 500 cell files): fast 2-pass bake.
                 string pass1Log;
                 bool ok = RunPzrbakCommand(forkRoot, pzrbak,
                     "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +

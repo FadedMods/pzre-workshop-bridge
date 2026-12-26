@@ -149,14 +149,14 @@ namespace PzreWorkshopBridge
         }
 
         internal string Configure(Catalog catalog, string[] ids, IEnumerable<string> scripts, IEnumerable<string> archives,
-            string javaHome, bool replaceNativeUi = false, string language = "EN")
+            string javaHome, bool replaceNativeUi = false, string language = "EN", bool classicVanillaUi = false)
         {
             byte[] contents;
-            return Configure(catalog, ids, scripts, archives, javaHome, out contents, replaceNativeUi, language);
+            return Configure(catalog, ids, scripts, archives, javaHome, out contents, replaceNativeUi, language, null, classicVanillaUi);
         }
 
         internal string Configure(Catalog catalog, string[] ids, IEnumerable<string> scripts, IEnumerable<string> archives,
-            string javaHome, out byte[] contents, bool replaceNativeUi = false, string language = "EN", Func<WorkshopMod, bool> compatible = null)
+            string javaHome, out byte[] contents, bool replaceNativeUi = false, string language = "EN", Func<WorkshopMod, bool> compatible = null, bool classicVanillaUi = false)
         {
             EnsureInstalled();
             Install();
@@ -226,16 +226,16 @@ namespace PzreWorkshopBridge
             bool decemberBuild = layout == "8e26fe268" || layout == "d4f04ee7b" || layout == "a56fb6516" || layout == "1b6561cfb";
             bool mappedUi = layout == "deb8f98f7" || layout == "5ac21e1a8" || layout == "f95f254a1" || decemberBuild;
             if (decemberBuild) rows.AddRange(WardrobeBake.ScriptOutfits(resolved));
-            if (replaceNativeUi && !mappedUi)
+            if ((replaceNativeUi || classicVanillaUi) && !mappedUi)
                 throw new InvalidOperationException("Replacing the native interface requires a mapped UI build (deb8f98f7, 5ac21e1a8, f95f254a1, 8e26fe268, d4f04ee7b, a56fb6516, or 1b6561cfb).");
             if (mappedUi)
-                rows.Add(replaceNativeUi ? "ui\tmod" : "ui\tfork");
+                rows.Add(classicVanillaUi ? "ui\tclassic" : (replaceNativeUi ? "ui\tmod" : "ui\tfork"));
             if (!StockTranslations.Codes.Contains(language))
                 throw new ArgumentException("Use EN, RU, PL, CN, DE or ES for language.");
             if (language != "EN") rows.Add("language\t" + language);
             Dictionary<string, string> labels = null;
             bool stockAnimals = layout == "de755460d";
-            if (lua.Count > 0 || stockAnimals || language != "EN")
+            if (lua.Count > 0 || stockAnimals || language != "EN" || classicVanillaUi)
             {
                 string stockLua = catalog.StockFolders().Select(folder => Path.Combine(folder, "media", "lua"))
                     .FirstOrDefault(path => File.Exists(Path.Combine(path, "shared", "ISBaseObject.lua")));
@@ -248,7 +248,7 @@ namespace PzreWorkshopBridge
                 if (translations != null)
                     rows.Add("translations\t" + ProfileValue(translations));
             }
-            if (lua.Count > 0 || legacy.Count > 0 || stockAnimals)
+            if (lua.Count > 0 || legacy.Count > 0 || stockAnimals || classicVanillaUi)
                 rows.Add("stock\t" + ProfileValue(catalog.StockVersion));
             if (jars.Count > 0 || legacy.Count > 0)
             {
@@ -395,9 +395,9 @@ namespace PzreWorkshopBridge
             if (!File.Exists(profileFile))
                 return false;
             string[] settings = File.ReadAllLines(profileFile);
-            string ui = settings.LastOrDefault(line => line == "ui\tmod" || line == "ui\tfork");
+            string ui = settings.LastOrDefault(line => line == "ui\tmod" || line == "ui\tclassic" || line == "ui\tfork");
             if (ui != null)
-                return ui == "ui\tmod";
+                return ui == "ui\tmod" || ui == "ui\tclassic";
 
             // Older profiles recorded only the checked state. Prefer replacement for the
             // f95 interfaces that are intended to take over the game HUD.
@@ -405,6 +405,15 @@ namespace PzreWorkshopBridge
             return File.Exists(layout) && File.ReadAllText(layout).Trim() == "f95f254a1" &&
                 settings.Any(line => string.Equals(line, "mod\tCommonSenseRebornTest", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(line, "mod\tFadedsClearViewUI", StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal bool SelectedClassicUi()
+        {
+            if (!File.Exists(profileFile))
+                return false;
+            string[] settings = File.ReadAllLines(profileFile);
+            string ui = settings.LastOrDefault(line => line == "ui\tmod" || line == "ui\tclassic" || line == "ui\tfork");
+            return ui == "ui\tclassic";
         }
 
         internal void ClearProfile()

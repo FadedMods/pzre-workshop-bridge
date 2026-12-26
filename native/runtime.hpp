@@ -73,6 +73,7 @@ struct Config {
     bool legacyJava = false;
     bool viewpoint = false;
     bool replaceNativeUi = false;
+    bool classicVanillaUi = false;
 };
 
 class ItemEdits {

@@ -50,6 +50,9 @@ namespace PzreWorkshopBridge
         private readonly CheckBox replaceNativeUi = new BridgeCheckBox {
             Text = "Replace fork UI", AutoSize = true
         };
+        private readonly CheckBox classicVanillaUi = new BridgeCheckBox {
+            Text = "Classic PZ UI", AutoSize = true
+        };
         private readonly CheckBox safeVulkan = new BridgeCheckBox {
             Text = "Safe Vulkan", AutoSize = true
         };
@@ -240,6 +243,7 @@ namespace PzreWorkshopBridge
             selectedOnly.ForeColor = Paper;
             includeLocal.ForeColor = Paper;
             replaceNativeUi.ForeColor = Paper;
+            classicVanillaUi.ForeColor = Paper;
             safeVulkan.ForeColor = Paper;
             devDebug.ForeColor = Paper;
             tips.SetToolTip(language, "Game and mod translations where available. Missing text stays in English. Save with Load mods or Launch.");
@@ -376,13 +380,24 @@ namespace PzreWorkshopBridge
             infoFrame.Controls.Add(infoAccent);
             body.Controls.Add(infoFrame, 0, 4);
 
-            var actions = Toolbar(4, includeLocal, replaceNativeUi, safeVulkan, devDebug, new Panel { Height = 1 }, restore, load, launch);
+            var actions = Toolbar(5, includeLocal, replaceNativeUi, classicVanillaUi, safeVulkan, devDebug, new Panel { Height = 1 }, restore, load, launch);
             actions.Margin = new Padding(0, 12, 0, 0);
+            classicVanillaUi.CheckedChanged += (sender, args) =>
+            {
+                if (classicVanillaUi.Checked && !replaceNativeUi.Checked)
+                    replaceNativeUi.Checked = true;
+            };
+            replaceNativeUi.CheckedChanged += (sender, args) =>
+            {
+                if (!replaceNativeUi.Checked && classicVanillaUi.Checked)
+                    classicVanillaUi.Checked = false;
+            };
             launch.Click += async (sender, args) => await PrepareSelection(true);
             load.Click += async (sender, args) => await PrepareSelection(false);
             restore.Click += async (sender, args) => await Restore();
             tips.SetToolTip(restore, "Clear the saved runtime profile. The next launch will start without these mods.");
             tips.SetToolTip(replaceNativeUi, "Use the selected mods' interface during play and on the title and pause screens on supported builds. The fork UI returns when mods have nothing to draw.");
+            tips.SetToolTip(classicVanillaUi, "Inject stock Project Zomboid's classic Lua HUD, inventory, hotbar, sidebar, and skills UI in place of PZ:RE's fork UI — even with no UI mods enabled.");
             tips.SetToolTip(safeVulkan, "Disable implicit third-party Vulkan overlay layers (helps AMD Vega / Ryzen 4000-5000 iGPUs that crash on startup).");
             tips.SetToolTip(devDebug, "Opt-in verbose Dev Debug logging: writes timestamped Lua tracebacks, API fallback callers, UI events, and world position heartbeats to dev-debug.log.");
             body.Controls.Add(actions, 0, 5);
@@ -469,7 +484,8 @@ namespace PzreWorkshopBridge
             var preset = new ModPreset {
                 Name = name,
                 StockVersion = version.Text.Trim(),
-                ReplaceForkUi = replaceNativeUi.Checked
+                ReplaceForkUi = replaceNativeUi.Checked,
+                ClassicVanillaUi = classicVanillaUi.Checked
             };
             foreach (string id in selectionOrder)
             {
@@ -644,6 +660,7 @@ namespace PzreWorkshopBridge
                 : matched.ToArray();
             if (!merge)
                 replaceNativeUi.Checked = preset.ReplaceForkUi;
+            classicVanillaUi.Checked = preset.ClassicVanillaUi;
             Fill(catalog, combined, selectionRoot, true);
             SetStatus((merge ? "Merged " : "Loaded ") + matched.Count + " mods from " + sourceLabel +
                 (missing.Count > 0 ? " (" + missing.Count + " missing)." : "."));
@@ -1083,12 +1100,13 @@ namespace PzreWorkshopBridge
                 SetStatus("Preparing " + ids.Length + " selected mod(s). New asset bakes can take several minutes.");
                 byte[] profile = null;
                 bool useModUi = replaceNativeUi.Checked;
+                bool useClassicUi = classicVanillaUi.Checked;
                 string locale = StockTranslations.Codes[language.SelectedIndex];
                 string bake = await Task.Run(() =>
                 {
                     runtime.Install();
                     installation.Install();
-                    return runtime.Configure(catalog, ids, new string[0], new string[0], null, out profile, useModUi, locale, TryMod);
+                    return runtime.Configure(catalog, ids, new string[0], new string[0], null, out profile, useModUi || useClassicUi, locale, TryMod, useClassicUi);
                 });
                 Fill(catalog, ids, root);
                 tips.SetToolTip(status, string.Join(Environment.NewLine,
@@ -1477,12 +1495,14 @@ namespace PzreWorkshopBridge
                     {
                         selected = new string[0];
                         replaceNativeUi.Checked = false;
+                        classicVanillaUi.Checked = false;
                     }
                     else
                     {
                         var runtime = new ForkRuntime(new ForkInstall(root));
                         selected = await Task.Run(() => runtime.SelectedMods());
                         replaceNativeUi.Checked = await Task.Run(() => runtime.SelectedModUi());
+                        classicVanillaUi.Checked = await Task.Run(() => runtime.SelectedClassicUi());
                         language.SelectedIndex = Array.IndexOf(StockTranslations.Codes, await Task.Run(() => runtime.SelectedLanguage()));
                     }
                 }
@@ -1605,6 +1625,7 @@ namespace PzreWorkshopBridge
             viewProfile.Enabled = !value;
             includeLocal.Enabled = !value;
             replaceNativeUi.Enabled = !value;
+            classicVanillaUi.Enabled = !value;
             safeVulkan.Enabled = !value;
             version.Enabled = !value;
             fork.ReadOnly = value;

@@ -196,6 +196,7 @@ public:
         if (!state)
             throw std::runtime_error("Cannot create Lua state");
         replaceNativeUi = config.replaceNativeUi;
+        classicVanillaUi = config.classicVanillaUi;
         userLuaRoot = config.userLuaRoot;
         for (const auto& source : plan) {
             sources.emplace(source.module, &source);
@@ -7089,7 +7090,7 @@ if Hook == nil then
     return created
   end })
 end
-local nativeModelPreview, stockWidgets, replaceNativeUi, textureUsesLinearSampling, setTextInputActive, movableHotbar = ...
+local nativeModelPreview, stockWidgets, replaceNativeUi, textureUsesLinearSampling, setTextInputActive, movableHotbar, classicVanillaUi = ...
 pzre = pzre or {}
 pzre.drawList = pzre.drawList or {}
 local function numberOrZero(value) return tonumber(value) or 0 end
@@ -7255,6 +7256,13 @@ function pzre.ensureStockHotbar()
   if replaceNativeUi and UIManager.setSceneReplacement then
     UIManager.setSceneReplacement(data.playerHotbar, true)
     if movableHotbar then installHotbarGrip(data.playerHotbar) end
+    if classicVanillaUi then
+      if data.playerInventory then UIManager.setSceneReplacement(data.playerInventory, true) end
+      if data.lootInventory then UIManager.setSceneReplacement(data.lootInventory, true) end
+      if data.equipped then UIManager.setSceneReplacement(data.equipped, true) end
+      if data.characterInfo then UIManager.setSceneReplacement(data.characterInfo, true) end
+      if ISClock and ISClock.instance then UIManager.setSceneReplacement(ISClock.instance, true) end
+    end
   end
 end
 UIElement = UIElement or {}
@@ -7579,7 +7587,8 @@ end
                 return 0;
             });
             lua_pushboolean(l, eightELayout());
-            uiStatus = lua_pcall(l, 6, 0, 0);
+            lua_pushboolean(l, classicVanillaUi);
+            uiStatus = lua_pcall(l, 7, 0, 0);
         }
         lua_getglobal(l, "pzre");
         if (lua_istable(l, -1)) {
@@ -9112,6 +9121,7 @@ private:
     int lastUiMouseX = 0;
     int lastUiMouseY = 0;
     bool replaceNativeUi = false;
+    bool classicVanillaUi = false;
     volatile char* nightVision = nullptr;
     bool ownsNightVision = false;
     bool refreshClothes = false;
@@ -9294,7 +9304,7 @@ std::pair<int, int> checkLuaCardinal(lua_State* l, int argument)
 void runLua(const Config& config, std::shared_ptr<ItemEdits> items, std::shared_ptr<LootEdits> loot,
     const fs::path& wardrobe, std::shared_ptr<const SandboxView> sandbox)
 {
-    if (!config.lua.empty() || ((f95Layout() || eightELayout()) && config.legacyJava) ||
+    if (!config.lua.empty() || config.classicVanillaUi || ((f95Layout() || eightELayout()) && config.legacyJava) ||
         (townWorldLayout() && !config.stockLuaRoot.empty()) ||
         (sandbox && !sandbox->defaults.empty())) {
         const std::lock_guard guard(sessionLock);

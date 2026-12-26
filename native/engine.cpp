@@ -715,8 +715,10 @@ Config readConfig(const fs::path& path)
         else if (kind == "stock-jar" && !value.empty() && value.find('\t') == std::string::npos) {
             // LegacyBoot reads reference JAR metadata without putting the stock JAR on the game classpath.
         }
-        else if (kind == "ui" && (value == "fork" || value == "mod"))
-            config.replaceNativeUi = value == "mod";
+        else if (kind == "ui" && (value == "fork" || value == "mod" || value == "classic")) {
+            config.replaceNativeUi = value == "mod" || value == "classic";
+            config.classicVanillaUi = value == "classic";
+        }
         else if (kind == "java-skip") {
             const auto tab = value.find('\t');
             if (tab == std::string::npos || tab == 0 || tab == value.size() - 1 ||
