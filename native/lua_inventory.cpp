@@ -2352,7 +2352,22 @@ end
     }
     lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
     lua_setfield(l, -2, "getCustomMenuOption");
-    lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
+    lua_pushcfunction(l, [](lua_State* state) {
+        lua_getfield(state, 1, "getScriptItem");
+        if (lua_isfunction(state, -1)) {
+            lua_pushvalue(state, 1);
+            if (lua_pcall(state, 1, 1, 0) == LUA_OK && !lua_isnil(state, -1)) {
+                lua_getfield(state, -1, "getOpeningRecipe");
+                if (lua_isfunction(state, -1)) {
+                    lua_pushvalue(state, -2);
+                    if (lua_pcall(state, 1, 1, 0) == LUA_OK)
+                        return 1;
+                }
+            }
+        }
+        lua_pushnil(state);
+        return 1;
+    });
     lua_setfield(l, -2, "getOpeningRecipe");
     lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
     lua_setfield(l, -2, "getClothingExtraSubmenu");

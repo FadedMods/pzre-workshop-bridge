@@ -1293,6 +1293,12 @@ end
             method(l, "getReplaceOnDeplete", [](lua_State* state) { return pushScriptTextProperty(state, "replaceondeplete"); });
             method(l, "getReplaceOnUse", [](lua_State* state) { return pushScriptTextProperty(state, "replaceonuse"); });
             method(l, "getReplaceOnUseOn", [](lua_State* state) { return pushScriptTextProperty(state, "replaceonuseon"); });
+            method(l, "getOpeningRecipe", [](lua_State* state) { return pushScriptTextProperty(state, "openingrecipe"); });
+            method(l, "isCantEat", [](lua_State* state) {
+                const auto text = host(state).items.scriptProperty(itemId(state), "canteat");
+                lua_pushboolean(state, text == "true" || text == "TRUE" || text == "True" || text == "1");
+                return 1;
+            });
             numberProperty(l, "setWeightEmpty", "weightempty", writeScriptNumberProperty);
             numberProperty(l, "getDiscomfortModifier", "discomfortmodifier", readScriptNumberProperty);
             numberProperty(l, "getInsulation", "insulation", readScriptNumberProperty);
@@ -3778,11 +3784,34 @@ private:
         const bool portal = actual == "IsoObject" && host(l).grid.isWindowObjectType(l, 1, expected);
         const bool containerItem = actual == "InventoryItem" && expected == "InventoryContainer" &&
             host(l).inventory.isContainerItem(l, 1);
-        bool weaponItem = false;
-        if (actual == "InventoryItem" && (expected == "HandWeapon" || expected == "WeaponPart")) {
+        bool itemSubclass = false;
+        if (actual == "InventoryItem") {
             const auto kind = luaL_testudata(l, 1, detachedItemClass)
                 ? host(l).items.itemType(detachedItemType(l)) : host(l).inventory.itemKind(l, 1);
-            weaponItem = kind == (expected == "HandWeapon" ? "base:weapon" : "base:weaponpart");
+            if (expected == "HandWeapon")
+                itemSubclass = kind == "base:weapon";
+            else if (expected == "WeaponPart")
+                itemSubclass = kind == "base:weaponpart";
+            else if (expected == "Food")
+                itemSubclass = kind == "base:food";
+            else if (expected == "Clothing")
+                itemSubclass = kind == "base:clothing" || kind == "base:alarmclockclothing";
+            else if (expected == "DrainableComboItem")
+                itemSubclass = kind == "base:drainable";
+            else if (expected == "Literature")
+                itemSubclass = kind == "base:literature" || kind == "base:map";
+            else if (expected == "MapItem")
+                itemSubclass = kind == "base:map";
+            else if (expected == "Key")
+                itemSubclass = kind == "base:key" || kind == "base:key_ring";
+            else if (expected == "Radio")
+                itemSubclass = kind == "base:radio";
+            else if (expected == "Moveable")
+                itemSubclass = kind == "base:moveable";
+            else if (expected == "AlarmClock")
+                itemSubclass = kind == "base:alarmclock";
+            else if (expected == "AlarmClockClothing")
+                itemSubclass = kind == "base:alarmclockclothing";
         }
         const bool worldItem = actual == "IsoWorldInventoryObject" && expected == "IsoObject";
         const bool corpseBase = actual == "IsoDeadBody" && (expected == "IsoMovingObject" || expected == "IsoObject");
@@ -3792,7 +3821,7 @@ private:
         const bool setBase = actual == "HashSet" && (expected == "Set" || expected == "Collection");
         const bool listBase = actual == "ArrayList" && (expected == "List" || expected == "Collection");
         lua_pushboolean(l, actual == expected || playerBase || zombieBase || portal || containerItem || worldItem || corpseBase ||
-            vehicleBase || animalBase || setBase || listBase || weaponItem);
+            vehicleBase || animalBase || setBase || listBase || itemSubclass);
         return 1;
     }
 
@@ -6835,6 +6864,47 @@ do
   if BuildLogic == nil then
     BuildLogic = { new = function(player, craftBench, isoObject) return makeCraftLogic(player, craftBench, isoObject) end }
   end
+  local function patchEntityWindows()
+    if type(ISEntityUI) == "table" and not ISEntityUI._pzreWindowSizePatched then
+      for _, fnName in ipairs({"OpenHandcraftWindow", "OpenBuildWindow"}) do
+        local orig = ISEntityUI[fnName]
+        if type(orig) == "function" then
+          ISEntityUI[fnName] = function(...)
+            local res = orig(...)
+            local core = getCore and getCore()
+            local sw = core and core:getScreenWidth() or 1280
+            local sh = core and core:getScreenHeight() or 720
+            local targetW = math.min(960, math.max(640, sw - 80))
+            local targetH = math.min(640, math.max(460, sh - 100))
+            if type(ISEntityUI.players) == "table" then
+              for _, pdata in pairs(ISEntityUI.players) do
+                if type(pdata) == "table" and type(pdata.windows) == "table" then
+                  for _, win in pairs(pdata.windows) do
+                    local inst = win and win.instance
+                    if inst and type(inst.getWidth) == "function" and (inst:getWidth() < 200 or inst:getHeight() < 150) then
+                      if inst.setWidth then inst:setWidth(targetW) end
+                      if inst.setHeight then inst:setHeight(targetH) end
+                      if inst.setX then inst:setX(math.floor((sw - targetW) / 2)) end
+                      if inst.setY then inst:setY(math.floor((sh - targetH) / 2)) end
+                      if inst.calculateLayout then pcall(inst.calculateLayout, inst, targetW, targetH) end
+                      if inst.setVisible then inst:setVisible(true) end
+                      if inst.bringToTop then inst:bringToTop() end
+                    end
+                  end
+                end
+              end
+            end
+            return res
+          end
+        end
+      end
+      ISEntityUI._pzreWindowSizePatched = true
+    end
+  end
+  if Events and Events.OnGameStart and Events.OnGameStart.Add then
+    Events.OnGameStart.Add(patchEntityWindows)
+  end
+  patchEntityWindows()
 end
 if isBoolean == nil then function isBoolean(object) return type(object) == "boolean" end end
 if isNumber == nil then function isNumber(object) return type(object) == "number" end end
