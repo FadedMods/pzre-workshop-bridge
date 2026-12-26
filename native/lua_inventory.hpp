@@ -210,6 +210,7 @@ private:
     static int containerProperty(lua_State* l);
     static int containerSetCapacity(lua_State* l);
     static int containerAddItem(lua_State* l);
+    static int containerAddItems(lua_State* l);
     static int containerRemoveItem(lua_State* l);
     static int containerHasItems(lua_State* l);
     static int containerSelect(lua_State* l);

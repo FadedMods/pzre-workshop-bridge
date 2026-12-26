@@ -20,6 +20,7 @@ public final class IsoMarkers {
     public IsoMarker addIsoMarker(String sprite, IsoGridSquare sq, float r, float g, float b, float a) { return new IsoMarker(); }
     public IsoMarker addIsoMarker(KahluaTable table, IsoGridSquare sq, float r, float g, float b, float a) { return new IsoMarker(); }
     public IsoMarker addIsoMarker(InventoryItem item, IsoGridSquare sq, float r, float g, float b, float a, float scale) { return new IsoMarker(); }
+    public void renderIsoMarkers(IsoCell.PerPlayerRender perPlayerRender, int z, int playerIndex) {}
     public void renderIsoMarkers(int a, int b) {}
     public void render() {}
 }

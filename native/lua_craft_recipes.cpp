@@ -670,6 +670,62 @@ void exposeCraftRecipe(lua_State* l, LuaInventory& inventory)
     lua_pushliteral(l, "CraftRecipe");
     lua_setfield(l, -2, "__metatable");
     lua_pop(l, 1);
+
+    // Expose CraftRecipeManager so ISInventoryPaneContextMenu can list B42 handcraft recipes (e.g. Open Box of Ammo).
+    lua_newtable(l);
+    lua_pushcfunction(l, [](lua_State* state) {
+        pushArrayList(state);
+        auto* recipes = activeCraftRecipes();
+        if (!recipes || lua_isnoneornil(state, 1))
+            return 1;
+        std::string fullType;
+        std::string shortType;
+        if (lua_isstring(state, 1)) {
+            fullType = lua_tostring(state, 1);
+        } else {
+            lua_getfield(state, 1, "getFullType");
+            if (lua_isfunction(state, -1)) {
+                lua_pushvalue(state, 1);
+                if (lua_pcall(state, 1, 1, 0) == LUA_OK && lua_isstring(state, -1))
+                    fullType = lua_tostring(state, -1);
+                lua_pop(state, 1);
+            } else {
+                lua_pop(state, 1);
+            }
+        }
+        if (fullType.empty())
+            return 1;
+        const auto dot = fullType.find('.');
+        shortType = dot != std::string::npos ? fullType.substr(dot + 1) : fullType;
+        for (const auto& name : recipes->names()) {
+            const auto info = recipes->find(name);
+            if (!info || info->inputCount <= 0)
+                continue;
+            bool matched = false;
+            for (int i = 0; i < info->inputCount && !matched; ++i) {
+                const auto r = recipes->rule(name, CraftRecipeSide::Inputs, static_cast<size_t>(i), true);
+                if (!r) continue;
+                for (const auto& cand : r->items) {
+                    if (cand == fullType || cand == shortType) {
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            if (matched) {
+                pushRecipe(state, name);
+                appendArrayList(state, -2, -1);
+                lua_pop(state, 1);
+            }
+        }
+        return 1;
+    });
+    lua_setfield(l, -2, "getUniqueRecipeItems");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 1); return 1; });
+    lua_setfield(l, -2, "isValidRecipeForCharacter");
+    lua_pushcfunction(l, [](lua_State* state) { lua_pushboolean(state, 1); return 1; });
+    lua_setfield(l, -2, "hasPlayerLearned");
+    lua_setglobal(l, "CraftRecipeManager");
 }
 
 void addCraftRecipeLookup(lua_State* l)

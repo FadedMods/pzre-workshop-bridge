@@ -167,6 +167,9 @@ public abstract class IsoGameCharacter extends IsoMovingObject implements IAnima
     public boolean isAnimal() { return false; }
     public boolean isAsleep() { return state().asleep(); }
     public BaseVehicle getVehicle() { return NativeActors.vehicleFor(this); }
+    public void setVehicle(BaseVehicle vehicle) { }
+    public void ProcessSay(String line, float r, float g, float b, float a, int font, String preset) { }
+    public float calculateSneakLimpSpeedScale() { return 1.0f; }
     public BaseVisual getVisual() { throw new RuntimeException("subclasses must implement this"); }
     public void resetModelNextFrame() {
         throw new UnsupportedOperationException("This character has no native model reset binding");

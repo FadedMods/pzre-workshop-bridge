@@ -317,4 +317,8 @@ public final class IsoCell {
     public int getSnowTarget() { return 0; }
     public java.util.ArrayList getStaticUpdaterObjectList() { return new java.util.ArrayList(); }
     public boolean gridSquareIsSnow(int p0, int p1, int p2) { return false; }
+
+    public static class PerPlayerRender {
+        public int minX, minY, maxX, maxY;
+    }
 }

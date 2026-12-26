@@ -1768,6 +1768,7 @@ void LuaInventory::expose(lua_State* l)
     if (inventoryOperationsAvailable()) {
         add("setCapacity", containerSetCapacity);
         add("AddItem", containerAddItem);
+        add("AddItems", containerAddItems);
         add("Remove", containerRemoveItem);
         add("isDrawDirty", containerDrawDirty);
         add("setDrawDirty", containerDrawDirty, 1);
@@ -2483,12 +2484,36 @@ void LuaInventory::pushPlayerHand(lua_State* l, bool secondary) const
 void LuaInventory::pushPlayerWorn(lua_State* l) const
 {
     int index = 1;
+    std::vector<uint32_t> seen;
+    seen.reserve(32);
     for (const auto item : nativePlayerWornItems(image)) {
         if (!item)
             break;
+        seen.push_back(item);
         pushItemById(l, item);
         lua_rawseti(l, -2, index++);
     }
+    if (lua_getfield(l, LUA_REGISTRYINDEX, "pzre.luaWornItems") == LUA_TTABLE) {
+        const auto owner = playerContainer(image);
+        lua_pushnil(l);
+        while (lua_next(l, -2) != 0) {
+            if (lua_isinteger(l, -1)) {
+                const auto id = static_cast<uint32_t>(lua_tointeger(l, -1));
+                if (id && owner && entry<uint32_t>(image, layout().itemOwners, (id & 0xffffffu) - 1).value_or(0) == owner &&
+                    std::find(seen.begin(), seen.end(), id) == seen.end()) {
+                    seen.push_back(id);
+                    pushItemById(l, id);
+                    if (!lua_isnil(l, -1)) {
+                        lua_rawseti(l, -5, index++);
+                    } else {
+                        lua_pop(l, 1);
+                    }
+                }
+            }
+            lua_pop(l, 1);
+        }
+    }
+    lua_pop(l, 1);
 }
 
 int LuaInventory::changePlayerEquipment(lua_State* l, PlayerEquipment slot) const
@@ -2497,6 +2522,64 @@ int LuaInventory::changePlayerEquipment(lua_State* l, PlayerEquipment slot) cons
     const auto id = liveItemId(l, index);
     if (!id && !lua_isnoneornil(l, index))
         return luaL_argerror(l, index, "expected an item in the active inventory");
+    if (slot == PlayerEquipment::RemoveWorn) {
+        const uint32_t target = id.value_or(0);
+        setNativePlayerEquipment(image, context, target, slot);
+        if (target && lua_getfield(l, LUA_REGISTRYINDEX, "pzre.luaWornItems") == LUA_TTABLE) {
+            std::vector<std::string> removeKeys;
+            lua_pushnil(l);
+            while (lua_next(l, -2) != 0) {
+                if (lua_isstring(l, -2) && lua_isinteger(l, -1) &&
+                    static_cast<uint32_t>(lua_tointeger(l, -1)) == target) {
+                    removeKeys.emplace_back(lua_tostring(l, -2));
+                }
+                lua_pop(l, 1);
+            }
+            for (const auto& k : removeKeys) {
+                lua_pushlstring(l, k.data(), k.size());
+                lua_pushnil(l);
+                lua_rawset(l, -3);
+            }
+        }
+        lua_pop(l, 1);
+        return 0;
+    }
+    if (slot == PlayerEquipment::Worn) {
+        std::string locKey;
+        if (lua_isstring(l, 2)) {
+            locKey = lua_tostring(l, 2);
+        } else if (!lua_isnoneornil(l, 2)) {
+            const char* s = luaL_tolstring(l, 2, nullptr);
+            if (s) locKey = s;
+            lua_pop(l, 1);
+        }
+        if (!id) {
+            if (!locKey.empty() && lua_getfield(l, LUA_REGISTRYINDEX, "pzre.luaWornItems") == LUA_TTABLE) {
+                lua_pushlstring(l, locKey.data(), locKey.size());
+                lua_pushnil(l);
+                lua_rawset(l, -3);
+            }
+            lua_pop(l, 1);
+            return 0;
+        }
+        const bool nativeOk = setNativePlayerEquipment(image, context, *id, slot);
+        if (lua_getfield(l, LUA_REGISTRYINDEX, "pzre.luaWornItems") != LUA_TTABLE) {
+            lua_pop(l, 1);
+            lua_newtable(l);
+            lua_pushvalue(l, -1);
+            lua_setfield(l, LUA_REGISTRYINDEX, "pzre.luaWornItems");
+        }
+        if (!locKey.empty()) {
+            lua_pushlstring(l, locKey.data(), locKey.size());
+            if (nativeOk)
+                lua_pushnil(l);
+            else
+                lua_pushinteger(l, static_cast<lua_Integer>(*id));
+            lua_rawset(l, -3);
+        }
+        lua_pop(l, 1);
+        return 0;
+    }
     if (!setNativePlayerEquipment(image, context, id.value_or(0), slot))
         return luaL_error(l, "the player could not equip this item");
     return 0;
@@ -2509,9 +2592,39 @@ int LuaInventory::changePlayerAttachment(lua_State* l, bool remove) const
     if (!id)
         return luaL_argerror(l, index, "expected an item in the active inventory");
     const auto location = remove ? std::string_view{} : std::string_view(luaL_checkstring(l, 2));
-    // Modded hotbar slots (e.g. Back 2 / AuthenticZ / CSR) may not exist in the fork's native slot array;
-    // still try native attachment first, but don't fail the Lua hotbar action if native rejects a custom slot.
+    // Modded hotbar slots (e.g. Back 2 / AuthenticZ / CSR / Belt Right) may not exist in the fork's native slot array;
+    // always mirror in pzre.itemAttachedToModel so getAttachedItem() and getAttachedItems() stay consistent.
     changeNativePlayerAttachment(image, context, *id, location, remove);
+    if (lua_getfield(l, LUA_REGISTRYINDEX, "pzre.itemAttachedToModel") != LUA_TTABLE) {
+        lua_pop(l, 1);
+        lua_newtable(l);
+        lua_pushvalue(l, -1);
+        lua_setfield(l, LUA_REGISTRYINDEX, "pzre.itemAttachedToModel");
+    }
+    if (!remove && !location.empty()) {
+        std::vector<lua_Integer> clearIds;
+        lua_pushnil(l);
+        while (lua_next(l, -2) != 0) {
+            if (lua_isinteger(l, -2) && lua_isstring(l, -1) &&
+                std::string_view(lua_tostring(l, -1)) == location &&
+                static_cast<uint32_t>(lua_tointeger(l, -2)) != *id) {
+                clearIds.push_back(lua_tointeger(l, -2));
+            }
+            lua_pop(l, 1);
+        }
+        for (const auto oldId : clearIds) {
+            lua_pushinteger(l, oldId);
+            lua_pushnil(l);
+            lua_rawset(l, -3);
+        }
+    }
+    lua_pushinteger(l, static_cast<lua_Integer>(*id));
+    if (remove || location.empty())
+        lua_pushnil(l);
+    else
+        lua_pushlstring(l, location.data(), location.size());
+    lua_rawset(l, -3);
+    lua_pop(l, 1);
     return 0;
 }
 
@@ -2543,9 +2656,12 @@ int LuaInventory::pushPlayerAttachments(lua_State* l) const
 {
     lua_createtable(l, 10, 0);
     int index = 0;
+    std::vector<uint32_t> seen;
+    seen.reserve(16);
     const auto attached = nativePlayerAttachments(image, context);
     for (size_t slot = 0; slot < attached.size(); ++slot) {
         if (!attached[slot]) continue;
+        seen.push_back(attached[slot]);
         const auto location = nativeItemAttachmentText(image, context, attached[slot], static_cast<int>(slot + 1), true);
         lua_createtable(l, 0, 2);
         pushItemById(l, attached[slot]);
@@ -2556,6 +2672,33 @@ int LuaInventory::pushPlayerAttachments(lua_State* l) const
         }
         lua_rawseti(l, -2, ++index);
     }
+    if (lua_getfield(l, LUA_REGISTRYINDEX, "pzre.itemAttachedToModel") == LUA_TTABLE) {
+        const auto owner = playerContainer(image);
+        lua_pushnil(l);
+        while (lua_next(l, -2) != 0) {
+            if (lua_isinteger(l, -2) && lua_isstring(l, -1)) {
+                const auto id = static_cast<uint32_t>(lua_tointeger(l, -2));
+                const char* loc = lua_tostring(l, -1);
+                if (id && loc && loc[0] && owner &&
+                    entry<uint32_t>(image, layout().itemOwners, (id & 0xffffffu) - 1).value_or(0) == owner &&
+                    std::find(seen.begin(), seen.end(), id) == seen.end()) {
+                    seen.push_back(id);
+                    lua_createtable(l, 0, 2);
+                    pushItemById(l, id);
+                    if (!lua_isnil(l, -1)) {
+                        lua_setfield(l, -2, "item");
+                        lua_pushstring(l, loc);
+                        lua_setfield(l, -2, "location");
+                        lua_rawseti(l, -5, ++index);
+                    } else {
+                        lua_pop(l, 2);
+                    }
+                }
+            }
+            lua_pop(l, 1);
+        }
+    }
+    lua_pop(l, 1);
     return 1;
 }
 
@@ -3443,6 +3586,31 @@ int LuaInventory::containerAddItem(lua_State* l)
     return 1;
 }
 
+int LuaInventory::containerAddItems(lua_State* l)
+{
+    const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(l, lua_upvalueindex(1)));
+    const auto container = checked(l, containerClass, api.image, api.generation);
+    pushItemArgument(l, 2);
+    size_t length = 0;
+    const char* name = luaL_checklstring(l, -1, &length);
+    const int count = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(l, 3, 1), 0, 1000));
+    const auto type = api.items.name(std::string_view(name, length));
+    const auto definition = type ? nativeInventoryDefinition(api.image, *type) : std::nullopt;
+    const auto owner = definition ? containerForAdd(api.image, api.context, container.id) : 0;
+    pushArrayList(l);
+    if (definition && owner) {
+        for (int i = 0; i < count; ++i) {
+            const auto item = nativeInventoryAdd(api.image, api.context, owner, *definition);
+            if (!item) break;
+            api.pushItemById(l, item);
+            if (!lua_isnil(l, -1))
+                appendArrayList(l, -2, -1);
+            lua_pop(l, 1);
+        }
+    }
+    return 1;
+}
+
 int LuaInventory::containerRemoveItem(lua_State* l)
 {
     const auto& api = *static_cast<const LuaInventory*>(lua_touserdata(l, lua_upvalueindex(1)));
@@ -4071,7 +4239,7 @@ int LuaInventory::itemHotbarProperty(lua_State* l)
     if (operation < 0) {
         if (field == HotbarProperty::Slot)
             luaL_argcheck(l, lua_isinteger(l, 2) && lua_tointeger(l, 2) >= -1 &&
-                lua_tointeger(l, 2) <= 10, 2, "invalid hotbar slot");
+                lua_tointeger(l, 2) <= 64, 2, "invalid hotbar slot");
         else if (!lua_isnoneornil(l, 2))
             luaL_checktype(l, 2, LUA_TSTRING);
         if (lua_gettop(l) < 2)
@@ -4085,22 +4253,39 @@ int LuaInventory::itemHotbarProperty(lua_State* l)
     if (eightELayout()) {
         const auto value = nativeItemAttachmentText(api.image, api.context, item.id, nativeSlot, field == HotbarProperty::Model);
         if (field == HotbarProperty::Slot) {
-            // Stock ISHotbar can order its visible slots independently of native equipment.
-            if (!value.empty()) {
-                peekObjectModData(l, inventoryItemDataKey(item.id, info->type));
-                if (lua_istable(l, -1)) {
+            // Stock ISHotbar can order its visible slots independently of native equipment,
+            // and modded slots (e.g. Back 2 / Belt Right / AuthenticZ / CSR) may live only in Lua mod data.
+            peekObjectModData(l, inventoryItemDataKey(item.id, info->type));
+            if (lua_istable(l, -1)) {
+                if (!value.empty()) {
                     lua_getfield(l, -1, "__pzreHotbarSlotType");
                     const bool sameType = lua_type(l, -1) == LUA_TSTRING && value == lua_tostring(l, -1);
                     lua_pop(l, 1);
                     if (sameType && lua_getfield(l, -1, key) == LUA_TNUMBER && lua_isinteger(l, -1)) {
                         const auto visibleSlot = lua_tointeger(l, -1);
-                        if (visibleSlot > 0 && visibleSlot <= 10)
+                        if (visibleSlot > 0 && visibleSlot <= 64)
                             return 1;
                     }
+                    lua_pop(l, 1);
+                } else if (lua_getfield(l, -1, key) == LUA_TNUMBER && lua_isinteger(l, -1)) {
+                    const auto luaSlot = lua_tointeger(l, -1);
+                    if (luaSlot > 0 && luaSlot <= 64)
+                        return 1;
+                } else {
+                    lua_pop(l, 1);
                 }
             }
+            lua_pop(l, 1);
             lua_pushinteger(l, nativeSlot);
         } else if (value.empty()) {
+            peekObjectModData(l, inventoryItemDataKey(item.id, info->type));
+            if (lua_istable(l, -1)) {
+                lua_getfield(l, -1, "__pzreHotbarSlot");
+                const bool attached = lua_isinteger(l, -1) && lua_tointeger(l, -1) > 0;
+                lua_pop(l, 1);
+                if (attached && lua_getfield(l, -1, key) == LUA_TSTRING)
+                    return 1;
+            }
             lua_pushnil(l);
         } else {
             pushText(l, value);

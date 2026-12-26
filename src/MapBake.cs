@@ -542,6 +542,133 @@ namespace PzreWorkshopBridge
             }
         }
 
+        private static string TryExtractCellKey(string fileName)
+        {
+            if (fileName.EndsWith(".lotheader", StringComparison.OrdinalIgnoreCase))
+                return fileName.Substring(0, fileName.Length - ".lotheader".Length);
+            if (fileName.StartsWith("world_", StringComparison.OrdinalIgnoreCase) &&
+                fileName.EndsWith(".lotpack", StringComparison.OrdinalIgnoreCase))
+                return fileName.Substring("world_".Length, fileName.Length - "world_".Length - ".lotpack".Length);
+            return null;
+        }
+
+        private static void StageAndMergeCells(string stockMuldraugh, string stagedMuldraugh,
+            List<DiscoveredMap> maps, string cacheRoot)
+        {
+            // Group .lotheader / world_.lotpack pairs by cell key (e.g. "24_42") in mod load order.
+            var byCell = new Dictionary<string, List<CellMerger.CellLayerInput>>(StringComparer.OrdinalIgnoreCase);
+            var chunkDataFiles = new List<string>();
+
+            foreach (var dm in maps)
+            {
+                var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var packs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string f in dm.CellFiles)
+                {
+                    string fn = Path.GetFileName(f);
+                    if (fn.EndsWith(".lotheader", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string key = TryExtractCellKey(fn);
+                        if (!string.IsNullOrEmpty(key)) headers[key] = f;
+                    }
+                    else if (fn.EndsWith(".lotpack", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string key = TryExtractCellKey(fn);
+                        if (!string.IsNullOrEmpty(key)) packs[key] = f;
+                    }
+                    else
+                    {
+                        chunkDataFiles.Add(f);
+                    }
+                }
+
+                var allKeys = new HashSet<string>(headers.Keys, StringComparer.OrdinalIgnoreCase);
+                allKeys.UnionWith(packs.Keys);
+                foreach (string key in allKeys)
+                {
+                    List<CellMerger.CellLayerInput> list;
+                    if (!byCell.TryGetValue(key, out list))
+                    {
+                        list = new List<CellMerger.CellLayerInput>();
+                        byCell[key] = list;
+                    }
+                    string h, p;
+                    headers.TryGetValue(key, out h);
+                    packs.TryGetValue(key, out p);
+                    list.Add(new CellMerger.CellLayerInput
+                    {
+                        ModId = dm.ModId + "/" + dm.MapDirName,
+                        HeaderPath = h,
+                        PackPath = p
+                    });
+                }
+            }
+
+            var mergeLog = new StringBuilder();
+            int mergedCount = 0;
+
+            foreach (var kv in byCell)
+            {
+                string key = kv.Key;
+                var layers = kv.Value;
+                string outHeader = Path.Combine(stagedMuldraugh, key + ".lotheader");
+                string outPack = Path.Combine(stagedMuldraugh, "world_" + key + ".lotpack");
+
+                if (layers.Count >= 2 && layers.All(l => !string.IsNullOrEmpty(l.HeaderPath) && !string.IsNullOrEmpty(l.PackPath)))
+                {
+                    // Remove any stock hardlinks before writing newly merged binaries.
+                    if (File.Exists(outHeader)) File.Delete(outHeader);
+                    if (File.Exists(outPack)) File.Delete(outPack);
+
+                    string vanillaHeader = Path.Combine(stockMuldraugh, key + ".lotheader");
+                    string vanillaPack = Path.Combine(stockMuldraugh, "world_" + key + ".lotpack");
+                    CellMerger.MergeStats stats;
+                    if (CellMerger.MergeCell(vanillaHeader, vanillaPack, layers, outHeader, outPack, out stats))
+                    {
+                        mergedCount++;
+                        string perMod = string.Join(", ", stats.ChunksByMod.Select(x => x.Key + "=" + x.Value));
+                        mergeLog.AppendLine("Merged shared cell " + key + ": vanilla=" + stats.VanillaChunks +
+                            ", mod=" + stats.MergedModChunks + ", conflicts=" + stats.ConflictChunks +
+                            " [" + perMod + "]");
+                        continue;
+                    }
+                    mergeLog.AppendLine("Fallback last-mod-wins for cell " + key + " (incompatible grid/format)");
+                }
+
+                // Single-owner cell (or fallback): zero-cost hardlink/copy in load order.
+                foreach (var layer in layers)
+                {
+                    if (!string.IsNullOrEmpty(layer.HeaderPath))
+                    {
+                        if (File.Exists(outHeader)) File.Delete(outHeader);
+                        LinkOrCopy(layer.HeaderPath, outHeader);
+                    }
+                    if (!string.IsNullOrEmpty(layer.PackPath))
+                    {
+                        if (File.Exists(outPack)) File.Delete(outPack);
+                        LinkOrCopy(layer.PackPath, outPack);
+                    }
+                }
+            }
+
+            foreach (string cd in chunkDataFiles)
+            {
+                string dest = Path.Combine(stagedMuldraugh, Path.GetFileName(cd));
+                if (File.Exists(dest)) File.Delete(dest);
+                LinkOrCopy(cd, dest);
+            }
+
+            if (mergedCount > 0 || mergeLog.Length > 0)
+            {
+                try
+                {
+                    Directory.CreateDirectory(cacheRoot);
+                    File.WriteAllText(Path.Combine(cacheRoot, "cell-merge.log"), mergeLog.ToString(), new UTF8Encoding(false));
+                }
+                catch { }
+            }
+        }
+
         private static void MergeWorldMapXml(string stockXmlPath, List<DiscoveredMap> maps)
         {
             var modXmls = maps
@@ -1041,15 +1168,8 @@ namespace PzreWorkshopBridge
 
                 string muldraugh = Path.Combine(stageMaps, "Muldraugh, KY");
                 Directory.CreateDirectory(muldraugh);
-                foreach (var dm in maps)
-                {
-                    foreach (string cellFile in dm.CellFiles)
-                    {
-                        string dest = Path.Combine(muldraugh, Path.GetFileName(cellFile));
-                        if (File.Exists(dest)) File.Delete(dest);
-                        LinkOrCopy(cellFile, dest);
-                    }
-                }
+                string stockMuldraugh = Path.Combine(stockMedia, "maps", "Muldraugh, KY");
+                StageAndMergeCells(stockMuldraugh, muldraugh, maps, cacheRoot);
                 MergeWorldMapXml(Path.Combine(muldraugh, "worldmap.xml"), maps);
                 MergeObjectsLua(Path.Combine(muldraugh, "objects.lua"), maps);
 

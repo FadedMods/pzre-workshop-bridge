@@ -1438,11 +1438,13 @@ struct ModSurface {
 };
 }
 
+std::mutex modInputMutex;
 std::vector<ModHit> modHits;
 std::vector<ModInput> modClicks;
 unsigned modButtons = 0;
 static HWND modDrawWindow = nullptr;
 static HWND modInputOwner = nullptr;
+static WNDPROC origGameWndProc = nullptr;
 static bool modPointerActive = false;
 static POINT lastModPress{};
 static DWORD lastModPressTime = 0;
@@ -1451,6 +1453,7 @@ static int modWheelRemainder = 0;
 
 bool modHitAt(POINT point)
 {
+    const std::lock_guard<std::mutex> lock(modInputMutex);
     return std::any_of(modHits.begin(), modHits.end(), [&](const ModHit& hit) {
         return point.x >= hit.x && point.y >= hit.y &&
             point.x < hit.x + hit.width && point.y < hit.y + hit.height;
@@ -1459,6 +1462,7 @@ bool modHitAt(POINT point)
 
 void queueModInput(ModInput event)
 {
+    const std::lock_guard<std::mutex> lock(modInputMutex);
     if (event.kind == ModPointer::Move && !modClicks.empty() && modClicks.back().kind == ModPointer::Move)
         modClicks.back() = event;
     else if (modClicks.size() < 64)
@@ -1471,13 +1475,15 @@ void queueModInput(ModInput event)
 
 void cancelModPointer(HWND window)
 {
+    const bool sameThread = window && GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId();
     if (modButtons || modPointerActive) {
         POINT point{};
         GetCursorPos(&point);
-        ScreenToClient(window, &point);
+        if (window)
+            ScreenToClient(window, &point);
         queueModInput({modButtons ? ModPointer::Cancel : ModPointer::Leave, point.x, point.y});
     }
-    const bool ownedCapture = modButtons && GetCapture() == window;
+    const bool ownedCapture = sameThread && modButtons && GetCapture() == window;
     modButtons = 0;
     modPointerActive = false;
     hasModPress = false;
@@ -1592,34 +1598,45 @@ bool handleModPointer(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
     }
 }
 
-LRESULT CALLBACK gameModInputProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam,
-    UINT_PTR subclass, DWORD_PTR)
+LRESULT CALLBACK gameModWndProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
+    const WNDPROC next = origGameWndProc;
     if (message == WM_NCDESTROY) {
         modInputOwner = nullptr;
-        modHits.clear();
+        origGameWndProc = nullptr;
+        {
+            const std::lock_guard<std::mutex> lock(modInputMutex);
+            modHits.clear();
+        }
         cancelModPointer(window);
-        RemoveWindowSubclass(window, gameModInputProc, subclass);
+        if (next)
+            SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(next));
     } else if (handleModPointer(window, message, wparam, lparam)) {
         return 0;
     }
-    return DefSubclassProc(window, message, wparam, lparam);
+    return next ? CallWindowProcW(next, window, message, wparam, lparam)
+                : DefWindowProcW(window, message, wparam, lparam);
 }
 
 bool bindGameModInput(HWND window)
 {
-    constexpr UINT_PTR inputSubclass = 1;
+    if (!window || !IsWindow(window))
+        return false;
     if (window == modInputOwner)
         return true;
-    if (modInputOwner) {
+    if (modInputOwner && origGameWndProc) {
         cancelModPointer(modInputOwner);
-        RemoveWindowSubclass(modInputOwner, gameModInputProc, inputSubclass);
+        if (IsWindow(modInputOwner))
+            SetWindowLongPtrW(modInputOwner, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(origGameWndProc));
         modInputOwner = nullptr;
+        origGameWndProc = nullptr;
     }
-    if (GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId() ||
-        !SetWindowSubclass(window, gameModInputProc, inputSubclass, 0))
+    const LONG_PTR prev = SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(gameModWndProc));
+    if (!prev)
         return false;
+    origGameWndProc = reinterpret_cast<WNDPROC>(prev);
     modInputOwner = window;
+    noteLoad("ui", "game-input", true, "GWLP_WNDPROC bound");
     return true;
 }
 
@@ -1664,6 +1681,7 @@ void pumpModWindow()
 
 ModInput takeModInput()
 {
+    const std::lock_guard<std::mutex> lock(modInputMutex);
     if (modClicks.empty())
         return {};
     const auto event = modClicks.front();
@@ -1796,8 +1814,11 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
             EnumWindows(findGameWindow, reinterpret_cast<LPARAM>(&search));
     }
     if (!hasContent || (interactive && (!search.hwnd || IsIconic(search.hwnd)))) {
-        modHits.clear();
-        modClicks.clear();
+        {
+            const std::lock_guard<std::mutex> lock(modInputMutex);
+            modHits.clear();
+            modClicks.clear();
+        }
         if (const HWND input = modInputOwner ? modInputOwner : window)
             cancelModPointer(input);
         if (window && surface.shown)
@@ -1846,7 +1867,10 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
                 SetWindowLongPtrW(window, GWL_EXSTYLE, style);
         }
     }
-    modHits = hits;
+    {
+        const std::lock_guard<std::mutex> lock(modInputMutex);
+        modHits = hits;
+    }
     RECT client{0, 0, width > 8 ? width : 1920, height > 8 ? height : 1080};
     if (search.hwnd)
         GetClientRect(search.hwnd, &client);

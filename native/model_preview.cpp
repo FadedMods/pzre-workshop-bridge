@@ -491,7 +491,12 @@ bool drawModUi(NativeUiDraw original, void* command, void* draw, void* viewport,
     if (viewport && prepareVulkanModUiQuad(image, command, context, uiTexture, uiWidth, uiHeight)) {
         const auto size = read<NativeExtent>(viewport);
         const NativeRect window{0, 0, static_cast<float>(size.width), static_cast<float>(size.height)};
-        add(window, {window, {0, 0, uiWidth, uiHeight}, {1, 1, 1, 1}, uiTexture});
+        NativeRect uiDest = window;
+        if (forkUi) {
+            if (const auto wpic = worldPicture(*static_cast<const UiBatch*>(forkUi), window))
+                uiDest = wpic->image.destination;
+        }
+        add(uiDest, {uiDest, {0, 0, uiWidth, uiHeight}, {1, 1, 1, 1}, uiTexture});
     }
     if (count) {
         UiBatch batch{{clips.data(), count}, {commands.data(), 2 * count}, {}, {}, {images.data(), count}, {}, {}};

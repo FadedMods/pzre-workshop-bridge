@@ -1,0 +1,675 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace PzreWorkshopBridge
+{
+    /// <summary>
+    /// Chunk-level merger for overlapping Project Zomboid map cells (B42 LOTH/LOTP v1 and B41 v0).
+    /// When two or more map mods ship the same (cellX, cellY), diffs each mod's 8x8 (or 10x10)
+    /// chunks against the vanilla base cell so disjoint edits within the same cell coexist cleanly
+    /// while preserving unaffected vanilla terrain and whole building footprints.
+    /// </summary>
+    internal static class CellMerger
+    {
+        internal sealed class CellLayerInput
+        {
+            internal string ModId;
+            internal string HeaderPath;
+            internal string PackPath;
+        }
+
+        internal sealed class MergeStats
+        {
+            internal int TotalChunks;
+            internal int VanillaChunks;
+            internal int MergedModChunks;
+            internal int ConflictChunks;
+            internal Dictionary<string, int> ChunksByMod = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        private sealed class RoomRect
+        {
+            internal int X, Y, W, H;
+        }
+
+        private sealed class RoomMeta
+        {
+            internal int Type, X, Y;
+        }
+
+        private sealed class RoomDef
+        {
+            internal string Name;
+            internal int Level;
+            internal List<RoomRect> Rects = new List<RoomRect>();
+            internal List<RoomMeta> Meta = new List<RoomMeta>();
+        }
+
+        private sealed class SquareData
+        {
+            internal int RoomId = -1;
+            internal int[] Tiles;
+        }
+
+        private sealed class ChunkData
+        {
+            // Indexed by (z - MinZ) * ChunkW * ChunkH + x * ChunkH + y
+            internal SquareData[] Squares;
+            internal bool HasAnyTile;
+            internal ulong CanonicalHash;
+        }
+
+        private sealed class ParsedCell
+        {
+            internal string SourceId;
+            internal int Version;
+            internal int ChunkW;
+            internal int ChunkH;
+            internal int ChunksPerSide;
+            internal int MinZ;
+            internal int MaxZ;
+            internal List<string> Tiles = new List<string>();
+            internal List<RoomDef> Rooms = new List<RoomDef>();
+            internal List<int[]> Buildings = new List<int[]>();
+            internal byte[] ZombieIntensity;
+            internal ChunkData[] Chunks;
+
+            internal int Levels { get { return MaxZ - MinZ + 1; } }
+        }
+
+        internal static bool MergeCell(string vanillaHeaderPath, string vanillaPackPath,
+            List<CellLayerInput> modLayers, string outHeaderPath, string outPackPath, out MergeStats stats)
+        {
+            stats = null;
+            if (modLayers == null || modLayers.Count < 2)
+                return false;
+
+            try
+            {
+                ParsedCell vanilla = null;
+                if (!string.IsNullOrEmpty(vanillaHeaderPath) && !string.IsNullOrEmpty(vanillaPackPath) &&
+                    File.Exists(vanillaHeaderPath) && File.Exists(vanillaPackPath))
+                {
+                    vanilla = ParseCell("vanilla", vanillaHeaderPath, vanillaPackPath);
+                }
+
+                var parsedMods = new List<ParsedCell>();
+                foreach (var layer in modLayers)
+                {
+                    if (string.IsNullOrEmpty(layer.HeaderPath) || string.IsNullOrEmpty(layer.PackPath) ||
+                        !File.Exists(layer.HeaderPath) || !File.Exists(layer.PackPath))
+                        return false;
+                    var parsed = ParseCell(layer.ModId ?? "mod", layer.HeaderPath, layer.PackPath);
+                    if (parsed == null)
+                        return false;
+                    parsedMods.Add(parsed);
+                }
+
+                // All layers must share the same chunk grid (e.g. B42 8x8 / 32x32 or B41 10x10 / 30x30).
+                int chunkW = parsedMods[0].ChunkW;
+                int chunkH = parsedMods[0].ChunkH;
+                int chunksPerSide = parsedMods[0].ChunksPerSide;
+                int outVersion = parsedMods[0].Version;
+                foreach (var m in parsedMods)
+                {
+                    if (m.ChunkW != chunkW || m.ChunkH != chunkH || m.ChunksPerSide != chunksPerSide)
+                        return false;
+                    if (m.Version > outVersion)
+                        outVersion = m.Version;
+                }
+                if (vanilla != null && (vanilla.ChunkW != chunkW || vanilla.ChunkH != chunkH || vanilla.ChunksPerSide != chunksPerSide))
+                    vanilla = null;
+
+                int numChunks = chunksPerSide * chunksPerSide;
+                // Sources: 0 = vanilla (may be null), 1..parsedMods.Count = mod layers in load order.
+                var allSources = new ParsedCell[parsedMods.Count + 1];
+                allSources[0] = vanilla;
+                for (int i = 0; i < parsedMods.Count; i++)
+                    allSources[i + 1] = parsedMods[i];
+
+                // Compute per-mod dirty/occupied chunk masks.
+                var modTouched = new bool[parsedMods.Count][];
+                for (int m = 0; m < parsedMods.Count; m++)
+                {
+                    var cell = parsedMods[m];
+                    var touched = new bool[numChunks];
+                    for (int c = 0; c < numChunks; c++)
+                    {
+                        if (vanilla != null)
+                            touched[c] = cell.Chunks[c].CanonicalHash != vanilla.Chunks[c].CanonicalHash;
+                        else
+                            touched[c] = cell.Chunks[c].HasAnyTile;
+                    }
+
+                    // Keep whole building footprints together when any chunk of a building is touched.
+                    foreach (var bldg in cell.Buildings)
+                    {
+                        var bldgChunks = new HashSet<int>();
+                        bool anyTouched = false;
+                        foreach (int rIdx in bldg)
+                        {
+                            if (rIdx < 0 || rIdx >= cell.Rooms.Count) continue;
+                            foreach (var rect in cell.Rooms[rIdx].Rects)
+                            {
+                                int x0 = Math.Max(0, rect.X / chunkW);
+                                int y0 = Math.Max(0, rect.Y / chunkH);
+                                int x1 = Math.Min(chunksPerSide - 1, (rect.X + Math.Max(1, rect.W) - 1) / chunkW);
+                                int y1 = Math.Min(chunksPerSide - 1, (rect.Y + Math.Max(1, rect.H) - 1) / chunkH);
+                                for (int cx = x0; cx <= x1; cx++)
+                                    for (int cy = y0; cy <= y1; cy++)
+                                    {
+                                        int ci = cx * chunksPerSide + cy;
+                                        bldgChunks.Add(ci);
+                                        if (touched[ci]) anyTouched = true;
+                                    }
+                            }
+                        }
+                        if (anyTouched)
+                        {
+                            foreach (int ci in bldgChunks)
+                                touched[ci] = true;
+                        }
+                    }
+                    modTouched[m] = touched;
+                }
+
+                // Resolve winning source per chunk (later mod wins true chunk-level conflicts).
+                var owner = new int[numChunks];
+                stats = new MergeStats { TotalChunks = numChunks };
+                for (int c = 0; c < numChunks; c++)
+                {
+                    int win = vanilla != null ? 0 : parsedMods.Count; // default vanilla or last mod if no vanilla
+                    int touchCount = 0;
+                    for (int m = 0; m < parsedMods.Count; m++)
+                    {
+                        if (modTouched[m][c])
+                        {
+                            win = m + 1;
+                            touchCount++;
+                        }
+                    }
+                    owner[c] = win;
+                    if (win == 0)
+                    {
+                        stats.VanillaChunks++;
+                    }
+                    else
+                    {
+                        stats.MergedModChunks++;
+                        if (touchCount > 1)
+                            stats.ConflictChunks++;
+                        string id = allSources[win].SourceId;
+                        int prev;
+                        stats.ChunksByMod.TryGetValue(id, out prev);
+                        stats.ChunksByMod[id] = prev + 1;
+                    }
+                }
+
+                // Determine unified Z range across all winning sources.
+                int mergedMinZ = int.MaxValue;
+                int mergedMaxZ = int.MinValue;
+                var usedSources = new HashSet<int>(owner);
+                foreach (int sIdx in usedSources)
+                {
+                    var src = allSources[sIdx];
+                    if (src == null) continue;
+                    if (src.MinZ < mergedMinZ) mergedMinZ = src.MinZ;
+                    if (src.MaxZ > mergedMaxZ) mergedMaxZ = src.MaxZ;
+                }
+                if (mergedMinZ > mergedMaxZ)
+                {
+                    mergedMinZ = 0;
+                    mergedMaxZ = 7;
+                }
+                if (outVersion == 0 && mergedMinZ < 0)
+                    outVersion = 1;
+
+                // Build unified tile table, rooms, buildings, and zombie intensity.
+                var mergedTiles = new List<string>();
+                var tileLookup = new Dictionary<string, int>(StringComparer.Ordinal);
+                var tileRemap = new int[allSources.Length][];
+                for (int sIdx = 0; sIdx < allSources.Length; sIdx++)
+                {
+                    if (!usedSources.Contains(sIdx) || allSources[sIdx] == null) continue;
+                    var src = allSources[sIdx];
+                    var map = new int[src.Tiles.Count];
+                    for (int t = 0; t < src.Tiles.Count; t++)
+                    {
+                        string name = src.Tiles[t];
+                        int id;
+                        if (!tileLookup.TryGetValue(name, out id))
+                        {
+                            id = mergedTiles.Count;
+                            mergedTiles.Add(name);
+                            tileLookup[name] = id;
+                        }
+                        map[t] = id;
+                    }
+                    tileRemap[sIdx] = map;
+                }
+
+                // Collect rooms referenced by each winning source's chunks and rebuild buildings.
+                var mergedRooms = new List<RoomDef>();
+                var mergedBuildings = new List<int[]>();
+                var roomRemap = new Dictionary<int, int>[allSources.Length];
+                for (int sIdx = 0; sIdx < allSources.Length; sIdx++)
+                {
+                    if (!usedSources.Contains(sIdx) || allSources[sIdx] == null) continue;
+                    var src = allSources[sIdx];
+                    var usedRoomIds = new HashSet<int>();
+                    for (int c = 0; c < numChunks; c++)
+                    {
+                        if (owner[c] != sIdx) continue;
+                        var ch = src.Chunks[c];
+                        for (int i = 0; i < ch.Squares.Length; i++)
+                        {
+                            var sq = ch.Squares[i];
+                            if (sq != null && sq.RoomId >= 0 && sq.RoomId < src.Rooms.Count)
+                                usedRoomIds.Add(sq.RoomId);
+                        }
+                    }
+
+                    // Also include all sibling rooms of any kept building so building defs stay complete.
+                    foreach (var bldg in src.Buildings)
+                    {
+                        bool keepBldg = false;
+                        foreach (int rId in bldg)
+                            if (usedRoomIds.Contains(rId)) { keepBldg = true; break; }
+                        if (!keepBldg) continue;
+                        foreach (int rId in bldg)
+                            if (rId >= 0 && rId < src.Rooms.Count) usedRoomIds.Add(rId);
+                    }
+
+                    var rMap = new Dictionary<int, int>();
+                    foreach (int oldId in usedRoomIds.OrderBy(x => x))
+                    {
+                        rMap[oldId] = mergedRooms.Count;
+                        mergedRooms.Add(src.Rooms[oldId]);
+                    }
+                    roomRemap[sIdx] = rMap;
+
+                    foreach (var bldg in src.Buildings)
+                    {
+                        var newBldg = new List<int>();
+                        foreach (int oldId in bldg)
+                        {
+                            int newId;
+                            if (rMap.TryGetValue(oldId, out newId))
+                                newBldg.Add(newId);
+                        }
+                        if (newBldg.Count > 0)
+                            mergedBuildings.Add(newBldg.ToArray());
+                    }
+                }
+
+                // Merge zombie intensity grid per chunk.
+                var mergedZombie = new byte[numChunks];
+                for (int c = 0; c < numChunks; c++)
+                {
+                    var src = allSources[owner[c]];
+                    if (src != null && src.ZombieIntensity != null && c < src.ZombieIntensity.Length)
+                        mergedZombie[c] = src.ZombieIntensity[c];
+                }
+
+                // Write merged LOTH (.lotheader) and LOTP (.lotpack).
+                WriteLotHeader(outHeaderPath, outVersion, mergedTiles, chunkW, chunkH, mergedMinZ, mergedMaxZ,
+                    mergedRooms, mergedBuildings, mergedZombie);
+                WriteLotPack(outPackPath, outVersion, chunksPerSide, chunkW, chunkH, mergedMinZ, mergedMaxZ,
+                    allSources, owner, tileRemap, roomRemap);
+
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static ParsedCell ParseCell(string sourceId, string headerPath, string packPath)
+        {
+            var cell = new ParsedCell { SourceId = sourceId };
+            byte[] hBytes = File.ReadAllBytes(headerPath);
+            int pos = 0;
+
+            if (hBytes.Length < 12) return null;
+            if (hBytes[0] == 'L' && hBytes[1] == 'O' && hBytes[2] == 'T' && hBytes[3] == 'H')
+            {
+                pos = 4;
+                cell.Version = BitConverter.ToInt32(hBytes, pos); pos += 4;
+            }
+            else
+            {
+                cell.Version = BitConverter.ToInt32(hBytes, pos); pos += 4;
+            }
+
+            int tileCount = BitConverter.ToInt32(hBytes, pos); pos += 4;
+            if (tileCount < 0 || tileCount > 500000) return null;
+            cell.Tiles.Capacity = tileCount;
+            for (int i = 0; i < tileCount; i++)
+                cell.Tiles.Add(ReadLine(hBytes, ref pos));
+
+            if (cell.Version == 0)
+            {
+                pos += 1; // B41 unused byte
+                cell.ChunkW = BitConverter.ToInt32(hBytes, pos); pos += 4;
+                cell.ChunkH = BitConverter.ToInt32(hBytes, pos); pos += 4;
+                int levels = BitConverter.ToInt32(hBytes, pos); pos += 4;
+                cell.MinZ = 0;
+                cell.MaxZ = Math.Max(0, levels - 1);
+            }
+            else
+            {
+                cell.ChunkW = BitConverter.ToInt32(hBytes, pos); pos += 4;
+                cell.ChunkH = BitConverter.ToInt32(hBytes, pos); pos += 4;
+                cell.MinZ = BitConverter.ToInt32(hBytes, pos); pos += 4;
+                cell.MaxZ = BitConverter.ToInt32(hBytes, pos); pos += 4;
+            }
+
+            if (cell.ChunkW <= 0 || cell.ChunkH <= 0 || cell.MaxZ < cell.MinZ) return null;
+
+            int roomCount = BitConverter.ToInt32(hBytes, pos); pos += 4;
+            if (roomCount < 0 || roomCount > 200000) return null;
+            for (int r = 0; r < roomCount; r++)
+            {
+                var room = new RoomDef { Name = ReadLine(hBytes, ref pos) };
+                room.Level = BitConverter.ToInt32(hBytes, pos); pos += 4;
+                int rectCount = BitConverter.ToInt32(hBytes, pos); pos += 4;
+                for (int ri = 0; ri < rectCount; ri++)
+                {
+                    room.Rects.Add(new RoomRect
+                    {
+                        X = BitConverter.ToInt32(hBytes, pos),
+                        Y = BitConverter.ToInt32(hBytes, pos + 4),
+                        W = BitConverter.ToInt32(hBytes, pos + 8),
+                        H = BitConverter.ToInt32(hBytes, pos + 12)
+                    });
+                    pos += 16;
+                }
+                int metaCount = BitConverter.ToInt32(hBytes, pos); pos += 4;
+                for (int mi = 0; mi < metaCount; mi++)
+                {
+                    room.Meta.Add(new RoomMeta
+                    {
+                        Type = BitConverter.ToInt32(hBytes, pos),
+                        X = BitConverter.ToInt32(hBytes, pos + 4),
+                        Y = BitConverter.ToInt32(hBytes, pos + 8)
+                    });
+                    pos += 12;
+                }
+                cell.Rooms.Add(room);
+            }
+
+            int bldgCount = BitConverter.ToInt32(hBytes, pos); pos += 4;
+            if (bldgCount < 0 || bldgCount > 200000) return null;
+            for (int b = 0; b < bldgCount; b++)
+            {
+                int rc = BitConverter.ToInt32(hBytes, pos); pos += 4;
+                var arr = new int[rc];
+                for (int k = 0; k < rc; k++)
+                {
+                    arr[k] = BitConverter.ToInt32(hBytes, pos);
+                    pos += 4;
+                }
+                cell.Buildings.Add(arr);
+            }
+
+            int remaining = hBytes.Length - pos;
+            cell.ChunksPerSide = cell.ChunkW == 8 ? 32 : 30;
+            int expectedChunks = cell.ChunksPerSide * cell.ChunksPerSide;
+            cell.ZombieIntensity = new byte[expectedChunks];
+            if (remaining >= expectedChunks)
+                Buffer.BlockCopy(hBytes, pos, cell.ZombieIntensity, 0, expectedChunks);
+
+            // Parse LOTP (.lotpack)
+            byte[] pBytes = File.ReadAllBytes(packPath);
+            int pPos = 0;
+            if (pBytes.Length < 12) return null;
+            if (pBytes[0] == 'L' && pBytes[1] == 'O' && pBytes[2] == 'T' && pBytes[3] == 'P')
+            {
+                pPos = 4;
+                pPos += 4; // pack version
+            }
+            int numChunks = BitConverter.ToInt32(pBytes, pPos); pPos += 4;
+            if (numChunks != expectedChunks) return null;
+
+            var offsets = new long[numChunks];
+            for (int i = 0; i < numChunks; i++)
+            {
+                offsets[i] = BitConverter.ToInt64(pBytes, pPos);
+                pPos += 8;
+            }
+
+            int zLevels = cell.Levels;
+            int squaresPerChunk = zLevels * cell.ChunkW * cell.ChunkH;
+            cell.Chunks = new ChunkData[numChunks];
+
+            for (int c = 0; c < numChunks; c++)
+            {
+                var ch = new ChunkData { Squares = new SquareData[squaresPerChunk] };
+                long cPos = offsets[c];
+                long cEnd = (c + 1 < numChunks) ? offsets[c + 1] : pBytes.Length;
+                int skip = 0;
+                ulong hash = 14695981039346656037UL; // FNV-1a 64-bit
+                int sqIdx = 0;
+
+                for (int z = cell.MinZ; z <= cell.MaxZ; z++)
+                {
+                    for (int x = 0; x < cell.ChunkW; x++)
+                    {
+                        for (int y = 0; y < cell.ChunkH; y++, sqIdx++)
+                        {
+                            if (skip > 0)
+                            {
+                                skip--;
+                                continue;
+                            }
+                            if (cPos + 4 > cEnd) break;
+                            int cnt = BitConverter.ToInt32(pBytes, (int)cPos); cPos += 4;
+                            if (cnt == -1)
+                            {
+                                if (cPos + 4 > cEnd) break;
+                                skip = BitConverter.ToInt32(pBytes, (int)cPos); cPos += 4;
+                                skip--;
+                                continue;
+                            }
+                            if (cnt > 1)
+                            {
+                                if (cPos + 4 * cnt > cEnd) break;
+                                int roomId = BitConverter.ToInt32(pBytes, (int)cPos); cPos += 4;
+                                int nTiles = cnt - 1;
+                                var tiles = new int[nTiles];
+                                for (int t = 0; t < nTiles; t++)
+                                {
+                                    int tid = BitConverter.ToInt32(pBytes, (int)cPos); cPos += 4;
+                                    tiles[t] = tid;
+                                }
+                                ch.Squares[sqIdx] = new SquareData { RoomId = roomId, Tiles = tiles };
+                                if (nTiles > 0) ch.HasAnyTile = true;
+
+                                // Hash canonical (z, x, y, tile names) so different tile string tables compare equal!
+                                hash ^= (ulong)(uint)(z + 1024); hash *= 1099511628211UL;
+                                hash ^= (ulong)(uint)x; hash *= 1099511628211UL;
+                                hash ^= (ulong)(uint)y; hash *= 1099511628211UL;
+                                for (int t = 0; t < nTiles; t++)
+                                {
+                                    int tid = tiles[t];
+                                    string tName = (tid >= 0 && tid < cell.Tiles.Count) ? cell.Tiles[tid] : "";
+                                    for (int ci = 0; ci < tName.Length; ci++)
+                                    {
+                                        hash ^= tName[ci];
+                                        hash *= 1099511628211UL;
+                                    }
+                                    hash ^= 0xFF; hash *= 1099511628211UL;
+                                }
+                            }
+                        }
+                    }
+                }
+                ch.CanonicalHash = hash;
+                cell.Chunks[c] = ch;
+            }
+            return cell;
+        }
+
+        private static string ReadLine(byte[] data, ref int pos)
+        {
+            int start = pos;
+            while (pos < data.Length && data[pos] != (byte)'\n')
+                pos++;
+            int len = pos - start;
+            if (len > 0 && data[start + len - 1] == (byte)'\r')
+                len--;
+            if (pos < data.Length && data[pos] == (byte)'\n')
+                pos++;
+            return Encoding.UTF8.GetString(data, start, len);
+        }
+
+        private static void WriteLine(BinaryWriter bw, string value)
+        {
+            if (!string.IsNullOrEmpty(value))
+            {
+                byte[] b = Encoding.UTF8.GetBytes(value);
+                bw.Write(b);
+            }
+            bw.Write((byte)'\n');
+        }
+
+        private static void WriteLotHeader(string path, int version, List<string> tiles, int chunkW, int chunkH,
+            int minZ, int maxZ, List<RoomDef> rooms, List<int[]> buildings, byte[] zombieIntensity)
+        {
+            using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var bw = new BinaryWriter(fs, Encoding.UTF8, false))
+            {
+                if (version >= 1)
+                {
+                    bw.Write((byte)'L'); bw.Write((byte)'O'); bw.Write((byte)'T'); bw.Write((byte)'H');
+                }
+                bw.Write(version);
+                bw.Write(tiles.Count);
+                for (int i = 0; i < tiles.Count; i++)
+                    WriteLine(bw, tiles[i]);
+
+                if (version == 0)
+                {
+                    bw.Write((byte)0);
+                    bw.Write(chunkW);
+                    bw.Write(chunkH);
+                    bw.Write(maxZ - minZ + 1);
+                }
+                else
+                {
+                    bw.Write(chunkW);
+                    bw.Write(chunkH);
+                    bw.Write(minZ);
+                    bw.Write(maxZ);
+                }
+
+                bw.Write(rooms.Count);
+                foreach (var r in rooms)
+                {
+                    WriteLine(bw, r.Name);
+                    bw.Write(r.Level);
+                    bw.Write(r.Rects.Count);
+                    foreach (var rect in r.Rects)
+                    {
+                        bw.Write(rect.X); bw.Write(rect.Y); bw.Write(rect.W); bw.Write(rect.H);
+                    }
+                    bw.Write(r.Meta.Count);
+                    foreach (var m in r.Meta)
+                    {
+                        bw.Write(m.Type); bw.Write(m.X); bw.Write(m.Y);
+                    }
+                }
+
+                bw.Write(buildings.Count);
+                foreach (var b in buildings)
+                {
+                    bw.Write(b.Length);
+                    for (int i = 0; i < b.Length; i++)
+                        bw.Write(b[i]);
+                }
+
+                bw.Write(zombieIntensity);
+            }
+        }
+
+        private static void WriteLotPack(string path, int version, int chunksPerSide, int chunkW, int chunkH,
+            int minZ, int maxZ, ParsedCell[] allSources, int[] owner, int[][] tileRemap, Dictionary<int, int>[] roomRemap)
+        {
+            int numChunks = chunksPerSide * chunksPerSide;
+            var offsets = new long[numChunks];
+
+            using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var bw = new BinaryWriter(fs, Encoding.UTF8, false))
+            {
+                if (version >= 1)
+                {
+                    bw.Write((byte)'L'); bw.Write((byte)'O'); bw.Write((byte)'T'); bw.Write((byte)'P');
+                    bw.Write(version);
+                }
+                bw.Write(numChunks);
+                long tablePos = fs.Position;
+                for (int i = 0; i < numChunks; i++)
+                    bw.Write(0L);
+
+                for (int c = 0; c < numChunks; c++)
+                {
+                    offsets[c] = fs.Position;
+                    int sIdx = owner[c];
+                    var src = allSources[sIdx];
+                    var ch = src.Chunks[c];
+                    var tMap = tileRemap[sIdx];
+                    var rMap = roomRemap[sIdx];
+                    int skip = 0;
+
+                    for (int z = minZ; z <= maxZ; z++)
+                    {
+                        bool inSrcZ = z >= src.MinZ && z <= src.MaxZ;
+                        int zOff = inSrcZ ? (z - src.MinZ) * chunkW * chunkH : -1;
+                        for (int x = 0; x < chunkW; x++)
+                        {
+                            for (int y = 0; y < chunkH; y++)
+                            {
+                                SquareData sq = inSrcZ ? ch.Squares[zOff + x * chunkH + y] : null;
+                                if (sq == null || sq.Tiles == null || sq.Tiles.Length == 0)
+                                {
+                                    skip++;
+                                    continue;
+                                }
+                                if (skip > 0)
+                                {
+                                    bw.Write(-1);
+                                    bw.Write(skip);
+                                    skip = 0;
+                                }
+                                int newRoom = -1;
+                                if (sq.RoomId >= 0 && rMap != null)
+                                    rMap.TryGetValue(sq.RoomId, out newRoom);
+                                bw.Write(sq.Tiles.Length + 1);
+                                bw.Write(newRoom);
+                                for (int t = 0; t < sq.Tiles.Length; t++)
+                                {
+                                    int oldTid = sq.Tiles[t];
+                                    int newTid = (oldTid >= 0 && oldTid < tMap.Length) ? tMap[oldTid] : 0;
+                                    bw.Write(newTid);
+                                }
+                            }
+                        }
+                    }
+                    if (skip > 0)
+                    {
+                        bw.Write(-1);
+                        bw.Write(skip);
+                    }
+                }
+
+                fs.Seek(tablePos, SeekOrigin.Begin);
+                for (int i = 0; i < numChunks; i++)
+                    bw.Write(offsets[i]);
+            }
+        }
+    }
+}
