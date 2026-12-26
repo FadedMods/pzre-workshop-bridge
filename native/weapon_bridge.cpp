@@ -1,10 +1,13 @@
 #include "weapon_bridge.hpp"
+#include "dev_debug.hpp"
 #include "ui_sound.hpp"
 #include "fork_world.hpp"
 #include "java_values.hpp"
 #include "lua_body_damage.hpp"
+#include "lua_grid.hpp"
 #include "lua_inventory.hpp"
 #include "native_survivors.hpp"
+#include "runtime.hpp"
 #include "survivor_equipment.hpp"
 #include <algorithm>
 #include <array>
@@ -955,4 +958,157 @@ bool bindNativeWeapons(JNIEnv* env) noexcept
     env->DeleteLocalRef(owner);
     return result && bindHumanCombat(env);
 }
+
+namespace {
+// 1b6561cfb RVAs for firearm tracer hook and native window smash sequence.
+constexpr uintptr_t b1TracerStartRva = 0x47a040;
+constexpr uintptr_t b1WindowFlagsRva = 0x6c9c30;
+constexpr uintptr_t b1WindowSmashSoundRva = 0x320a10;
+constexpr uintptr_t b1WindowSetVariantRva = 0x6cb4c0;
+constexpr uintptr_t b1HouseAlarmWindowRva = 0x3b9020;
+constexpr uintptr_t b1EmitWorldSoundRva = 0x71c460;
+constexpr uintptr_t b1SpawnBrokenGlassRva = 0x572160;
+constexpr uint8_t b1WindowSmashedBit = 0x40; // variant 7 -> 1 << (7 - 1)
+constexpr uint8_t b1WindowSmashedVariant = 7;
+
+struct PackedVec2f {
+    float x;
+    float y;
+};
+static_assert(sizeof(PackedVec2f) == 8);
+
+void breakWindowsAlongBulletRay(const unsigned char* image, unsigned char* actor, float range, void* context) noexcept
+{
+    if (!image || !actor || !context || !b1Layout())
+        return;
+    float rawX = 0.f, rawY = 0.f, dirX = 0.f, dirY = 0.f;
+    int32_t tileZ = 0;
+    std::memcpy(&rawX, actor + 0x165c, sizeof(float));
+    std::memcpy(&rawY, actor + 0x1660, sizeof(float));
+    std::memcpy(&dirX, actor + 0x1674, sizeof(float));
+    std::memcpy(&dirY, actor + 0x1678, sizeof(float));
+    std::memcpy(&tileZ, actor + 0x167c, sizeof(int32_t));
+    if (!std::isfinite(rawX) || !std::isfinite(rawY) || !std::isfinite(dirX) || !std::isfinite(dirY))
+        return;
+    const float lenSq = dirX * dirX + dirY * dirY;
+    if (lenSq < 1e-4f)
+        return;
+    const float invLen = 1.0f / std::sqrt(lenSq);
+    dirX *= invLen;
+    dirY *= invLen;
+
+    const float startX = rawX / unitsPerTile;
+    const float startY = rawY / unitsPerTile;
+    const float maxDist = std::isfinite(range) ? std::clamp(range, 1.0f, 35.0f) : 15.0f;
+
+    using ReadFlagsFn = uint8_t (*)(int64_t, int64_t, int64_t, void*);
+    using SmashSoundFn = void (*)(int64_t, int64_t, int64_t, uint8_t, void*);
+    using SetVariantFn = void (*)(int64_t, int64_t, int64_t, uint8_t, void*);
+    using HouseAlarmFn = void (*)(int64_t, int64_t, int64_t, uint8_t, void*);
+    using EmitSoundFn = void (*)(const int32_t*, int32_t, int32_t, int32_t, float, float, void*);
+    using SpawnGlassFn = int64_t (*)(int64_t, int64_t, int64_t, uint8_t, PackedVec2f, int64_t*, void*);
+
+    const auto readFlags = reinterpret_cast<ReadFlagsFn>(image + b1WindowFlagsRva);
+    const auto smashSound = reinterpret_cast<SmashSoundFn>(image + b1WindowSmashSoundRva);
+    const auto setVariant = reinterpret_cast<SetVariantFn>(image + b1WindowSetVariantRva);
+    const auto houseAlarm = reinterpret_cast<HouseAlarmFn>(image + b1HouseAlarmWindowRva);
+    const auto emitSound = reinterpret_cast<EmitSoundFn>(image + b1EmitWorldSoundRva);
+    const auto spawnGlass = reinterpret_cast<SpawnGlassFn>(image + b1SpawnBrokenGlassRva);
+
+    int tx = static_cast<int>(std::floor(startX));
+    int ty = static_cast<int>(std::floor(startY));
+    const int stepX = dirX >= 0.f ? 1 : -1;
+    const int stepY = dirY >= 0.f ? 1 : -1;
+    const float deltaX = std::fabs(dirX) > 1e-6f ? std::fabs(1.0f / dirX) : 1e30f;
+    const float deltaY = std::fabs(dirY) > 1e-6f ? std::fabs(1.0f / dirY) : 1e30f;
+    float tMaxX = std::fabs(dirX) > 1e-6f
+        ? ((stepX > 0 ? (std::floor(startX) + 1.0f - startX) : (startX - std::floor(startX))) * deltaX)
+        : 1e30f;
+    float tMaxY = std::fabs(dirY) > 1e-6f
+        ? ((stepY > 0 ? (std::floor(startY) + 1.0f - startY) : (startY - std::floor(startY))) * deltaY)
+        : 1e30f;
+
+    std::vector<uint32_t> sprites;
+    sprites.reserve(16);
+    float dist = 0.0f;
+    for (int step = 0; step < 64 && dist <= maxDist; ++step) {
+        const bool stepHorizontal = tMaxX < tMaxY;
+        int nx = tx, ny = ty;
+        int ex = tx, ey = ty;
+        bool north = false;
+        if (stepHorizontal) {
+            dist = tMaxX;
+            tMaxX += deltaX;
+            nx = tx + stepX;
+            ex = std::max(tx, nx);
+            ey = ty;
+            north = false;
+        } else {
+            dist = tMaxY;
+            tMaxY += deltaY;
+            ny = ty + stepY;
+            ex = tx;
+            ey = std::max(ty, ny);
+            north = true;
+        }
+        if (dist > maxDist)
+            break;
+
+        sprites.clear();
+        readDe755TileSprites(image, ex, ey, tileZ, context, sprites);
+        bool hasWindow = false;
+        bool hasDoor = false;
+        bool hasSolidWall = false;
+        const std::string_view winKey = north ? "windowN" : "windowW";
+        const std::string_view doorKey = north ? "doorN" : "doorW";
+        const std::string_view wallKey = north ? "WallN" : "WallW";
+        for (uint32_t s : sprites) {
+            if (spriteHasTileProperty(image, s, winKey))
+                hasWindow = true;
+            if (spriteHasTileProperty(image, s, doorKey))
+                hasDoor = true;
+            if (spriteHasTileProperty(image, s, wallKey) || spriteHasTileProperty(image, s, "WallNW"))
+                hasSolidWall = true;
+        }
+
+        if (hasWindow) {
+            const uint8_t flags = readFlags(ex, ey, tileZ, context);
+            if ((flags & b1WindowSmashedBit) == 0) {
+                smashSound(ex, ey, tileZ, b1WindowSmashedVariant, context);
+                setVariant(ex, ey, tileZ, b1WindowSmashedVariant, context);
+                houseAlarm(ex, ey, tileZ, 1, context);
+                const int32_t soundPos[3] = {ex, ey, tileZ};
+                emitSound(soundPos, 20, 20, -1, 4.0f, 15.0f, context);
+                int64_t glassCount = 0;
+                spawnGlass(ex, ey, tileZ, north ? 1 : 0, PackedVec2f{startX, startY}, &glassCount, context);
+                if (devDebugEnabled()) {
+                    char msg[128];
+                    std::snprintf(msg, sizeof msg, "Smashed window at (%d, %d, %d) north=%d dist=%.1f",
+                        ex, ey, tileZ, north ? 1 : 0, dist);
+                    devDebugLog("GLASS", "bullet-break", msg);
+                }
+            }
+        } else if (hasSolidWall && !hasDoor) {
+            break;
+        }
+
+        tx = nx;
+        ty = ny;
+    }
+}
+}
+}
+
+extern "C" __declspec(dllexport) void PzreFirearmTracer(
+    unsigned char* actor, const void* gunDef, float range, uint64_t hitTarget, uint8_t hitFlag, void* context)
+{
+    const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    if (image && pzre::b1Layout()) {
+        using TracerStartFn = void (*)(unsigned char*, const void*, float, uint64_t, uint8_t, void*);
+        reinterpret_cast<TracerStartFn>(image + pzre::b1TracerStartRva)(actor, gunDef, range, hitTarget, hitFlag, context);
+        __try {
+            pzre::breakWindowsAlongBulletRay(image, actor, range, context);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
 }

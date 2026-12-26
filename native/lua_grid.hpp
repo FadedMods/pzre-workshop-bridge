@@ -229,4 +229,6 @@ private:
     static int modData(lua_State* l);
     static int coordinate(lua_State* l);
 };
+
+bool spriteHasTileProperty(const unsigned char* image, uint32_t sprite, std::string_view key);
 }

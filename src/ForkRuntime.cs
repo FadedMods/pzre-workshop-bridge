@@ -981,6 +981,7 @@ namespace PzreWorkshopBridge
                     imports.Add(new ImportHook("PzreSetLoadedWorldSave", 0x16e870, 0x17c774));
                     imports.Add(new ImportHook("PzreCaptureWorldSave", 0x16fc70, 0x17366f));
                     imports.Add(new ImportHook("PzreCommitWorldSave", 0x7d84e4, 0x172274));
+                    imports.Add(new ImportHook("PzreFirearmTracer", 0x47a040, 0x473479));
                 }
                 if (layout == "a56fb6516")
                 {

@@ -1655,6 +1655,15 @@ bool LuaGrid::tileHasSpriteProperty(int x, int y, int z, std::string_view key)
     return std::any_of(sprites.begin(), sprites.end(), [&](uint32_t sprite) { return tileProperty(sprite, key); });
 }
 
+bool spriteHasTileProperty(const unsigned char* image, uint32_t sprite, std::string_view key)
+{
+    const auto name = de755SpriteName(image, sprite);
+    if (name.empty())
+        return false;
+    const auto* properties = propertiesOf(name);
+    return properties && properties->find(key) != properties->end();
+}
+
 int LuaGrid::spriteSlope(lua_State* l)
 {
     auto& world = *static_cast<LuaGrid*>(lua_touserdata(l, lua_upvalueindex(1)));
