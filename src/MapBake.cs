@@ -1404,6 +1404,8 @@ namespace PzreWorkshopBridge
                 string pzreDir = Path.Combine(forkRoot, "pzre");
                 string bakeLogPath = Path.Combine(cacheRoot, "pzrbak.log");
                 int bakeCellFiles = maps.Sum(m => m.CellFiles.Count);
+                // Estimate unique cell count (~2 files per cell: .lotheader + .lotpack) for live town progress/ETA.
+                int estimatedCells = Math.Max(1, Directory.GetFiles(muldraugh, "*.lotheader").Length);
                 // Adaptive thread cap: mega-maps (>5k / >50k cell files) use fewer worker threads
                 // to dramatically reduce peak virtual memory / pagefile spikes during town & zombie_nav.
                 string threadArg = bakeCellFiles > 50000 ? " -threads:1"
@@ -1418,32 +1420,37 @@ namespace PzreWorkshopBridge
                     // 100% of RAM/pagefile between stages, and completed stages are skipped on resume.
                     var stages = new[]
                     {
-                        new { Name = "town", Args = "-domain:town" + threadArg, Timeout = 5400000, BestEffort = false },
-                        new { Name = "core", Args = "-domain:sprite_model,worldgen,tree_bands -skip:town", Timeout = 600000, BestEffort = false },
-                        new { Name = "world", Args = "-domain:basement,worldmap -skip:town", Timeout = 1800000, BestEffort = false },
-                        new { Name = "nav", Args = "-domain:zombie_nav -skip:town" + threadArg, Timeout = 3600000, BestEffort = false },
-                        new { Name = "bc7", Args = "-domain:town_bc7 -skip:town" + threadArg, Timeout = 1800000, BestEffort = true }
+                        new { Name = "town", Label = "Map tiles & cells", Args = "-domain:town" + threadArg, Timeout = 5400000, BestEffort = false, StartFrac = 0.08, EndFrac = 0.58, TrackCells = true },
+                        new { Name = "core", Label = "Worldgen & trees", Args = "-domain:sprite_model,worldgen,tree_bands -skip:town", Timeout = 600000, BestEffort = false, StartFrac = 0.58, EndFrac = 0.66, TrackCells = false },
+                        new { Name = "world", Label = "Basements & worldmap", Args = "-domain:basement,worldmap -skip:town", Timeout = 1800000, BestEffort = false, StartFrac = 0.66, EndFrac = 0.78, TrackCells = false },
+                        new { Name = "nav", Label = "Zombie pathfinding", Args = "-domain:zombie_nav -skip:town" + threadArg, Timeout = 3600000, BestEffort = false, StartFrac = 0.78, EndFrac = 0.90, TrackCells = false },
+                        new { Name = "bc7", Label = "BC7 texture atlas", Args = "-domain:town_bc7 -skip:town" + threadArg, Timeout = 1800000, BestEffort = true, StartFrac = 0.90, EndFrac = 0.99, TrackCells = false }
                     };
                     var logHeader = "=== STAGED BAKE (cells=" + bakeCellFiles + ", standalone=" + standalone + ", threads='" + threadArg.Trim() + "') ===\r\n";
                     try { File.AppendAllText(bakeLogPath, logHeader, new UTF8Encoding(false)); } catch { }
                     for (int si = 0; si < stages.Length; si++)
                     {
                         var st = stages[si];
+                        string stageTag = "Map [" + (si + 1) + "/" + stages.Length + ": " + st.Label + "]";
                         string marker = Path.Combine(cacheRoot, ".stage-" + st.Name + ".done");
                         if (File.Exists(marker))
                         {
                             try { File.AppendAllText(bakeLogPath, "=== STAGE " + (si + 1) + "/" + stages.Length + " " + st.Name + " (resumed: already done) ===\r\n", new UTF8Encoding(false)); } catch { }
+                            BakeProgress.Report(stageTag + " — already baked, skipping...", st.EndFrac);
                             continue;
                         }
+                        BakeProgress.Report("Baking " + stageTag + "...", st.StartFrac);
                         string stageLog;
                         bool stOk = RunPzrbakCommand(forkRoot, pzrbak,
                             "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +
-                            "\" " + st.Args + " -yes -progress:none",
-                            st.Timeout, out stageLog);
+                            "\" " + st.Args + " -yes -progress:lines",
+                            st.Timeout, out stageLog,
+                            stageTag, cacheRoot, st.TrackCells ? estimatedCells : 0, st.StartFrac, st.EndFrac);
                         try { File.AppendAllText(bakeLogPath, "=== STAGE " + (si + 1) + "/" + stages.Length + " " + st.Name + " (ok=" + stOk + ") ===\r\n" + stageLog + "\r\n", new UTF8Encoding(false)); } catch { }
                         if (stOk)
                         {
                             try { File.WriteAllText(marker, DateTime.UtcNow.ToString("O")); } catch { }
+                            BakeProgress.Report(stageTag + " — done", st.EndFrac);
                         }
                         else if (!st.BestEffort)
                         {
@@ -1454,21 +1461,25 @@ namespace PzreWorkshopBridge
                 }
 
                 // Small/medium maps (<= 500 cell files): fast 2-pass bake.
+                BakeProgress.Report("Baking map [1/2: world & tiles]...", 0.12);
                 string pass1Log;
                 bool ok = RunPzrbakCommand(forkRoot, pzrbak,
                     "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +
-                    "\" -domain:town,basement,worldmap,worldgen,tree_bands,zombie_nav,sprite_model" + threadArg + " -yes -progress:none",
-                    900000, out pass1Log);
+                    "\" -domain:town,basement,worldmap,worldgen,tree_bands,zombie_nav,sprite_model" + threadArg + " -yes -progress:lines",
+                    900000, out pass1Log,
+                    "Map [1/2: world & tiles]", cacheRoot, estimatedCells, 0.12, 0.80);
                 try { File.WriteAllText(bakeLogPath, "=== PASS 1 (ok=" + ok + ", standalone=" + standalone + ") ===\r\n" + pass1Log + "\r\n", new UTF8Encoding(false)); } catch { }
                 if (!ok) return false;
 
                 // Pass 2 (best-effort): BC7-compressed tile atlas. Some mod packs have >1024px pages that
                 // pzrbak's town_bc7 rejects; if this pass fails, pz.exe cleanly falls back to baked pages.twpg.cbor.
+                BakeProgress.Report("Baking map [2/2: BC7 texture atlas]...", 0.82);
                 string pass2Log;
                 bool ok2 = RunPzrbakCommand(forkRoot, pzrbak,
                     "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +
-                    "\" -domain:town_bc7 -skip:town" + threadArg + " -yes -progress:none",
-                    600000, out pass2Log);
+                    "\" -domain:town_bc7 -skip:town" + threadArg + " -yes -progress:lines",
+                    600000, out pass2Log,
+                    "Map [2/2: BC7 atlas]", cacheRoot, 0, 0.82, 0.98);
                 try { File.AppendAllText(bakeLogPath, "=== PASS 2 town_bc7 (ok=" + ok2 + ") ===\r\n" + pass2Log + "\r\n", new UTF8Encoding(false)); } catch { }
                 return true;
             }
@@ -1482,7 +1493,8 @@ namespace PzreWorkshopBridge
             }
         }
 
-        private static bool RunPzrbakCommand(string forkRoot, string pzrbak, string arguments, int timeoutMs, out string combinedLog)
+        private static bool RunPzrbakCommand(string forkRoot, string pzrbak, string arguments, int timeoutMs, out string combinedLog,
+            string progressLabel = null, string cacheRoot = null, int expectedCells = 0, double startFrac = 0.0, double endFrac = 1.0)
         {
             combinedLog = "";
             var psi = new ProcessStartInfo(pzrbak) {
@@ -1493,14 +1505,96 @@ namespace PzreWorkshopBridge
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
+            var stdoutBuf = new StringBuilder();
+            var stderrBuf = new StringBuilder();
+            string lastLine = "";
+            var sync = new object();
             using (var proc = Process.Start(psi))
             {
                 if (proc == null) return false;
-                var stderrTask = proc.StandardError.ReadToEndAsync();
-                string stdout = proc.StandardOutput.ReadToEnd();
-                stderrTask.Wait(5000);
-                proc.WaitForExit(timeoutMs);
-                string stderr = stderrTask.IsCompleted ? stderrTask.Result : "";
+                proc.OutputDataReceived += (s, e) =>
+                {
+                    if (e.Data == null) return;
+                    lock (sync)
+                    {
+                        stdoutBuf.AppendLine(e.Data);
+                        string trimmed = e.Data.Trim();
+                        if (trimmed.Length > 0)
+                            lastLine = trimmed.Replace('\t', ' ');
+                    }
+                };
+                proc.ErrorDataReceived += (s, e) =>
+                {
+                    if (e.Data == null) return;
+                    lock (sync) { stderrBuf.AppendLine(e.Data); }
+                };
+                proc.BeginOutputReadLine();
+                proc.BeginErrorReadLine();
+
+                var sw = Stopwatch.StartNew();
+                string stageTownDir = string.IsNullOrEmpty(cacheRoot) ? null : Path.Combine(cacheRoot + ".stage", "town");
+                string outTownDir = string.IsNullOrEmpty(cacheRoot) ? null : Path.Combine(cacheRoot, "town");
+                DateTime lastCellScan = DateTime.MinValue;
+                int bakedCells = 0;
+
+                while (!proc.WaitForExit(500))
+                {
+                    if (sw.ElapsedMilliseconds > timeoutMs)
+                    {
+                        try { proc.Kill(); } catch { }
+                        break;
+                    }
+                    if (!string.IsNullOrEmpty(progressLabel))
+                    {
+                        double? frac = null;
+                        string detail = null;
+                        if (expectedCells > 0 && (DateTime.UtcNow - lastCellScan).TotalMilliseconds >= 1500)
+                        {
+                            lastCellScan = DateTime.UtcNow;
+                            try
+                            {
+                                string dir = (stageTownDir != null && Directory.Exists(stageTownDir)) ? stageTownDir
+                                    : (outTownDir != null && Directory.Exists(outTownDir)) ? outTownDir : null;
+                                if (dir != null)
+                                    bakedCells = Directory.EnumerateFiles(dir, "c_*.twk4.cbor").Count();
+                            }
+                            catch { }
+                        }
+                        if (expectedCells > 0 && bakedCells > 0)
+                        {
+                            double sub = Math.Min(0.99, (double)bakedCells / expectedCells);
+                            frac = startFrac + (endFrac - startFrac) * sub;
+                            string etaText = "";
+                            if (sub >= 0.02 && sw.Elapsed.TotalSeconds >= 3)
+                            {
+                                double remainingSec = sw.Elapsed.TotalSeconds * (1.0 - sub) / sub;
+                                if (remainingSec > 1 && remainingSec < 86400)
+                                    etaText = " · ~" + BakeProgress.FormatDuration(TimeSpan.FromSeconds(remainingSec)) + " left";
+                            }
+                            detail = string.Format(CultureInfo.InvariantCulture,
+                                "{0} — {1:0}% ({2:N0}/{3:N0} cells) · {4}{5}",
+                                progressLabel, sub * 100.0, bakedCells, expectedCells,
+                                BakeProgress.FormatDuration(sw.Elapsed), etaText);
+                        }
+                        else
+                        {
+                            string lineCopy;
+                            lock (sync) { lineCopy = lastLine; }
+                            if (lineCopy.Length > 48) lineCopy = lineCopy.Substring(0, 48) + "...";
+                            frac = startFrac + (endFrac - startFrac) * Math.Min(0.85, sw.Elapsed.TotalSeconds / 60.0);
+                            detail = progressLabel + " · " + BakeProgress.FormatDuration(sw.Elapsed) +
+                                (lineCopy.Length > 0 ? " (" + lineCopy + ")" : "");
+                        }
+                        BakeProgress.Report(detail, frac);
+                    }
+                }
+                proc.WaitForExit();
+                string stdout, stderr;
+                lock (sync)
+                {
+                    stdout = stdoutBuf.ToString();
+                    stderr = stderrBuf.ToString();
+                }
                 combinedLog = "exit=" + (proc.HasExited ? proc.ExitCode.ToString() : "TIMEOUT") +
                     "\r\n--- stdout ---\r\n" + stdout + "\r\n--- stderr ---\r\n" + stderr;
                 return proc.HasExited && proc.ExitCode == 0;

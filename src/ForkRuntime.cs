@@ -334,9 +334,11 @@ namespace PzreWorkshopBridge
             string fluids = null;
             string maps = null;
             Dictionary<string, string> aliases;
+            BakeProgress.Report("Checking item bakes...", 0.03);
             rows.AddRange(ItemBake.Prepare(root, runtimeFolder, catalog, resolved, out items, out aliases));
             if (layout == "1b6561cfb" || layout == "a56fb6516" || layout == "d4f04ee7b" || layout == "8e26fe268" || layout == "5ac21e1a8")
                 rows.AddRange(ItemBake.ModelRows(resolved));
+            BakeProgress.Report("Checking crafting recipes...", 0.06);
             rows.AddRange(CraftingBake.Prepare(root, runtimeFolder, catalog, resolved, aliases, out crafting));
             if (layout == "ef4deb575")
             {
@@ -347,6 +349,7 @@ namespace PzreWorkshopBridge
             bool mapBakedTown = false;
             if (layout == "1b6561cfb" || layout == "a56fb6516" || layout == "d4f04ee7b")
             {
+                BakeProgress.Report("Checking map bakes...", 0.08);
                 var mapRows = MapBake.Prepare(root, runtimeFolder, catalog, resolved, out maps).ToList();
                 mapBakedTown = mapRows.Any(r => r.StartsWith("asset\tdata/town/catalog.twnc.cbor\t", StringComparison.OrdinalIgnoreCase));
                 rows.AddRange(mapRows);
@@ -354,22 +357,30 @@ namespace PzreWorkshopBridge
             // Only run standalone TownTileBake when MapBake did not already bake a unified town catalog/atlas/depth set.
             if (!mapBakedTown && (layout == "ef4deb575" || layout == "deb8f98f7" ||
                 layout == "d4f04ee7b" || layout == "a56fb6516" || layout == "1b6561cfb"))
+            {
+                BakeProgress.Report("Checking tile packs...", 0.88);
                 rows.AddRange(TownTileBake.Prepare(root, runtimeFolder, resolved, out tiles));
+            }
             // Both December builds have a pzrbak with the same zombie and grooming domains and data/zombie outputs.
             if (layout == "ef4deb575" || layout == "deb8f98f7" || decemberBuild)
+            {
+                BakeProgress.Report("Checking wardrobe & outfits...", 0.94);
                 rows.AddRange(WardrobeBake.Prepare(root, runtimeFolder, catalog, resolved, rows, aliases, out wardrobe));
+            }
             if (layout == "ef4deb575")
             {
                 rows.AddRange(AnimationBake.Prepare(root, runtimeFolder, catalog, resolved, rows, out animation));
             }
             if (layout == "5ac21e1a8")
                 rows.AddRange(WorldFluidBake.Prepare(root, runtimeFolder, resolved, out fluids, rows));
+            BakeProgress.Report("Finalizing runtime profile...", 0.99);
             if (language != "EN") StockTranslations.LocalizeAssets(root, rows, labels);
             rows.AddRange(SandboxOptionsStore.ProfileRows(root));
             contents = new UTF8Encoding(false).GetBytes(string.Join("\r\n", rows) + "\r\n");
             ForkInstall.WriteAtomic(profileFile, contents);
             // Stage game-libs.jar and FMOD/ImGui natives after profile.tsv exists so fresh installs work on first launch.
             StageGameLibraries(runtimeFolder, root);
+            BakeProgress.Clear();
             var summaries = new[] { crafting, items, sound, vehicles, tiles, wardrobe, animation, fluids, maps }
                 .Where(message => !string.IsNullOrEmpty(message)).ToArray();
             return summaries.Length == 0 ? null : string.Join(" ", summaries);

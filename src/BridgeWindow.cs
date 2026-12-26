@@ -62,6 +62,13 @@ namespace PzreWorkshopBridge
         private readonly Label status = new Label {
             Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(14, 0, 14, 0)
         };
+        private readonly Panel bakeProgressHost = new Panel {
+            Dock = DockStyle.Right, Width = 236, Padding = new Padding(8, 9, 14, 9), Visible = false
+        };
+        private readonly BridgeProgressBar bakeProgressBar = new BridgeProgressBar {
+            Dock = DockStyle.Fill
+        };
+        private Action<string, double?> bakeProgressHandler;
         private readonly ToolTip tips = new ToolTip { AutoPopDelay = 12000 };
         private readonly TextBox details = new TextBox {
             Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, TabStop = false, BorderStyle = BorderStyle.None
@@ -406,8 +413,34 @@ namespace PzreWorkshopBridge
             var statusTop = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Line };
             status.ForeColor = Paper;
             status.BackColor = statusBar.BackColor;
+            bakeProgressHost.BackColor = statusBar.BackColor;
+            bakeProgressHost.Controls.Add(bakeProgressBar);
             statusBar.Controls.Add(status);
+            statusBar.Controls.Add(bakeProgressHost);
             statusBar.Controls.Add(statusTop);
+            bakeProgressHandler = (msg, frac) =>
+            {
+                if (IsDisposed) return;
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (IsDisposed) return;
+                        if (msg == null)
+                        {
+                            bakeProgressHost.Visible = false;
+                            bakeProgressBar.SetProgress(null);
+                            return;
+                        }
+                        if (msg.Length > 0) status.Text = msg;
+                        bakeProgressBar.SetProgress(frac);
+                        if (!bakeProgressHost.Visible) bakeProgressHost.Visible = true;
+                    }));
+                }
+                catch { }
+            };
+            BakeProgress.Updated += bakeProgressHandler;
+            FormClosed += (s, e) => { if (bakeProgressHandler != null) BakeProgress.Updated -= bakeProgressHandler; };
 
             modsBodyPanel = body;
             tabModsBtn.FlatAppearance.BorderSize = 0;
@@ -1605,6 +1638,8 @@ namespace PzreWorkshopBridge
             }
             finally
             {
+                bakeProgressHost.Visible = false;
+                bakeProgressBar.SetProgress(null);
                 SetBusy(false);
                 busy = false;
             }
@@ -1767,6 +1802,89 @@ namespace PzreWorkshopBridge
                 ForeColor = !enabled ? Muted : Paper;
                 BackColor = !enabled ? Field : primary ? Accent : Raised;
                 FlatAppearance.BorderColor = !enabled ? Line : primary ? AccentBright : ControlEdge;
+            }
+        }
+
+        private sealed class BridgeProgressBar : Control
+        {
+            private double? fraction;
+            private int pulseOffset;
+            private readonly Timer pulseTimer;
+
+            internal BridgeProgressBar()
+            {
+                DoubleBuffered = true;
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+                pulseTimer = new Timer { Interval = 45 };
+                pulseTimer.Tick += (s, e) =>
+                {
+                    if (!Visible || fraction.HasValue) { pulseTimer.Stop(); return; }
+                    pulseOffset = (pulseOffset + 5) % Math.Max(1, Width + 80);
+                    Invalidate();
+                };
+            }
+
+            internal void SetProgress(double? value)
+            {
+                fraction = value.HasValue ? Math.Max(0.0, Math.Min(1.0, value.Value)) : (double?)null;
+                if (!fraction.HasValue && Visible)
+                {
+                    if (!pulseTimer.Enabled) pulseTimer.Start();
+                }
+                else
+                {
+                    if (pulseTimer.Enabled) pulseTimer.Stop();
+                }
+                Invalidate();
+            }
+
+            protected override void OnVisibleChanged(EventArgs e)
+            {
+                base.OnVisibleChanged(e);
+                if (Visible && !fraction.HasValue) pulseTimer.Start();
+                else if (!Visible && pulseTimer.Enabled) pulseTimer.Stop();
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) pulseTimer.Dispose();
+                base.Dispose(disposing);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+                using (var bg = new SolidBrush(Field))
+                    g.FillRectangle(bg, rect);
+
+                if (fraction.HasValue)
+                {
+                    int fillW = (int)Math.Round((rect.Width - 2) * fraction.Value);
+                    if (fillW > 0)
+                    {
+                        using (var fill = new SolidBrush(Accent))
+                            g.FillRectangle(fill, rect.X + 1, rect.Y + 1, fillW, Math.Max(1, rect.Height - 1));
+                    }
+                    string pct = ((int)Math.Round(fraction.Value * 100.0)) + "%";
+                    TextRenderer.DrawText(g, pct, Font, rect, Paper,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                }
+                else
+                {
+                    int barW = Math.Max(36, rect.Width / 3);
+                    int x = pulseOffset - barW;
+                    var seg = Rectangle.Intersect(new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 1)),
+                        new Rectangle(x, rect.Y + 1, barW, Math.Max(1, rect.Height - 1)));
+                    if (seg.Width > 0)
+                    {
+                        using (var fill = new SolidBrush(Accent))
+                            g.FillRectangle(fill, seg);
+                    }
+                }
+
+                using (var border = new Pen(Line))
+                    g.DrawRectangle(border, rect);
             }
         }
     }
