@@ -27,10 +27,39 @@ namespace PzreWorkshopBridge
             internal string Title;
             internal string Description;
             internal bool IsB42;
+            internal bool HasVanillaLots;
             internal List<string> CellFiles = new List<string>();
             internal string ObjectsLua;
             internal string SpawnPointsLua;
             internal string WorldMapXml;
+            internal string WorldMapAnnotationsLua;
+            internal string StreetsXml;
+            internal string WorldMapForestXml;
+            internal string BasementsLua;
+        }
+
+        internal static bool ShouldExcludeVanilla(List<DiscoveredMap> maps, out string standaloneTitle)
+        {
+            standaloneTitle = null;
+            if (maps == null || maps.Count == 0) return false;
+            var mode = CellMerger.LoadBaseWorldMode();
+            if (mode == CellMerger.BaseWorldMode.OverlayVanilla)
+                return false;
+            if (mode == CellMerger.BaseWorldMode.Standalone)
+            {
+                var first = maps.FirstOrDefault(m => m.CellFiles.Count > 0) ?? maps[0];
+                standaloneTitle = first.Title;
+                return true;
+            }
+            // Auto mode: a map with >=10 cell files and no "lots=Muldraugh, KY" in map.info
+            // is a standalone total-conversion map (e.g. Bryansk_Ultimate, Albacete KnoxMap).
+            var standalone = maps.FirstOrDefault(m => m.CellFiles.Count >= 10 && !m.HasVanillaLots);
+            if (standalone != null)
+            {
+                standaloneTitle = standalone.Title;
+                return true;
+            }
+            return false;
         }
 
         private sealed class SpawnPoint
@@ -67,8 +96,11 @@ namespace PzreWorkshopBridge
                 .Select(f => Path.Combine(f, "media"))
                 .FirstOrDefault(Directory.Exists);
 
+            string standaloneTitle;
+            bool standalone = ShouldExcludeVanilla(maps, out standaloneTitle);
+
             string cacheKey = ComputeCacheKey(pzrbak, forkRoot, maps, tileDefs, tileTextDefs, tilePacks,
-                depthMaps, tileGeoms, tileDepthAssigns, spriteModels);
+                depthMaps, tileGeoms, tileDepthAssigns, spriteModels, standalone);
             PruneOldMapCaches(mapsCacheDir, cacheKey);
             string cacheRoot = Path.Combine(mapsCacheDir, cacheKey);
             string doneStamp = Path.Combine(cacheRoot, ".done");
@@ -80,7 +112,7 @@ namespace PzreWorkshopBridge
                 if (!File.Exists(doneStamp))
                 {
                     bakedCells = RunPzrbakMapBake(forkRoot, pzrbak, stockMedia, maps, tileDefs, tileTextDefs,
-                        tilePacks, depthMaps, tileGeoms, tileDepthAssigns, spriteModels, cacheRoot);
+                        tilePacks, depthMaps, tileGeoms, tileDepthAssigns, spriteModels, standalone, cacheRoot);
                     if (bakedCells)
                         File.WriteAllText(doneStamp, "ok\r\n", new UTF8Encoding(false));
                 }
@@ -99,7 +131,7 @@ namespace PzreWorkshopBridge
             {
                 string outSpawns = Path.Combine(cacheRoot, "town", "spawns.txt");
                 Directory.CreateDirectory(Path.GetDirectoryName(outSpawns));
-                addedRegions = MergeSpawns(baseSpawns, outSpawns, maps);
+                addedRegions = MergeSpawns(baseSpawns, outSpawns, maps, standalone);
             }
 
             // Emit asset redirects for baked town/ and worldmap/ files (only when bake succeeded, plus merged spawns.txt).
@@ -624,7 +656,7 @@ namespace PzreWorkshopBridge
         }
 
         private static void StageAndMergeCells(string stockMuldraugh, string stagedMuldraugh,
-            List<DiscoveredMap> maps, string cacheRoot)
+            List<DiscoveredMap> maps, bool standalone, string cacheRoot)
         {
             List<string> chunkDataFiles;
             var byCell = GroupCellLayers(maps, out chunkDataFiles);
@@ -646,8 +678,8 @@ namespace PzreWorkshopBridge
                     if (File.Exists(outHeader)) File.Delete(outHeader);
                     if (File.Exists(outPack)) File.Delete(outPack);
 
-                    string vanillaHeader = Path.Combine(stockMuldraugh, key + ".lotheader");
-                    string vanillaPack = Path.Combine(stockMuldraugh, "world_" + key + ".lotpack");
+                    string vanillaHeader = standalone ? null : Path.Combine(stockMuldraugh, key + ".lotheader");
+                    string vanillaPack = standalone ? null : Path.Combine(stockMuldraugh, "world_" + key + ".lotpack");
                     CellMerger.MapOverlapPolicy policy;
                     policies.TryGetValue(key, out policy);
                     CellMerger.MergeStats stats;
@@ -1123,6 +1155,14 @@ namespace PzreWorkshopBridge
                         if (File.Exists(sp)) dm.SpawnPointsLua = sp;
                         string wm = Path.Combine(mapDir, "worldmap.xml");
                         if (File.Exists(wm)) dm.WorldMapXml = wm;
+                        string wma = Path.Combine(mapDir, "worldmap-annotations.lua");
+                        if (File.Exists(wma)) dm.WorldMapAnnotationsLua = wma;
+                        string str = Path.Combine(mapDir, "streets.xml");
+                        if (File.Exists(str)) dm.StreetsXml = str;
+                        string wmf = Path.Combine(mapDir, "worldmap-forest.xml");
+                        if (File.Exists(wmf)) dm.WorldMapForestXml = wmf;
+                        string bsm = Path.Combine(mapDir, "basements.lua");
+                        if (File.Exists(bsm)) dm.BasementsLua = bsm;
                     }
                 }
                 foreach (var kv in byName)
@@ -1151,6 +1191,9 @@ namespace PzreWorkshopBridge
                         dm.Title = v;
                     else if (k.Equals("description", StringComparison.OrdinalIgnoreCase) && v.Length > 0)
                         dm.Description = v;
+                    else if (k.Equals("lots", StringComparison.OrdinalIgnoreCase) &&
+                             v.IndexOf("Muldraugh, KY", StringComparison.OrdinalIgnoreCase) >= 0)
+                        dm.HasVanillaLots = true;
                 }
             }
             catch { }
@@ -1159,7 +1202,7 @@ namespace PzreWorkshopBridge
         private static bool RunPzrbakMapBake(string forkRoot, string pzrbak, string stockMedia,
             List<DiscoveredMap> maps, List<string> tileDefs, List<string> tileTextDefs, List<string> tilePacks,
             List<string> depthMaps, List<string> tileGeoms, List<string> tileDepthAssigns, List<string> spriteModels,
-            string cacheRoot)
+            bool standalone, string cacheRoot)
         {
             string stage = Path.Combine(Path.GetDirectoryName(cacheRoot), "stage-" + Path.GetFileName(cacheRoot));
             try
@@ -1278,6 +1321,9 @@ namespace PzreWorkshopBridge
                 }
 
                 // Mirror stock maps/Muldraugh, KY with hardlinks and overlay checked map mod cells in load order.
+                // In Standalone mode (e.g. Bryansk_Ultimate / Albacete KnoxMap), exclude all vanilla Kentucky cells,
+                // worldmap XML/annotations/streets/forest, objects.lua, and basements.lua so vanilla never collides
+                // and disk/RAM/VRAM footprint stays minimal.
                 string stockMaps = Path.Combine(stockMedia, "maps");
                 string stageMaps = Path.Combine(stage, "maps");
                 Directory.CreateDirectory(stageMaps);
@@ -1290,8 +1336,20 @@ namespace PzreWorkshopBridge
                         {
                             string target = Path.Combine(stageMaps, name);
                             Directory.CreateDirectory(target);
-                            foreach (string f in Directory.GetFiles(sub))
-                                LinkOrCopy(f, Path.Combine(target, Path.GetFileName(f)));
+                            if (standalone)
+                            {
+                                foreach (string keep in new[] { "map.info", "WorldGenOverride.lua", "regions.lua", "spawnpoints.lua" })
+                                {
+                                    string srcFile = Path.Combine(sub, keep);
+                                    if (File.Exists(srcFile))
+                                        LinkOrCopy(srcFile, Path.Combine(target, keep));
+                                }
+                            }
+                            else
+                            {
+                                foreach (string f in Directory.GetFiles(sub))
+                                    LinkOrCopy(f, Path.Combine(target, Path.GetFileName(f)));
+                            }
                             foreach (string d in Directory.GetDirectories(sub))
                                 CreateJunction(Path.Combine(target, Path.GetFileName(d)), d);
                         }
@@ -1305,20 +1363,44 @@ namespace PzreWorkshopBridge
                 string muldraugh = Path.Combine(stageMaps, "Muldraugh, KY");
                 Directory.CreateDirectory(muldraugh);
                 string stockMuldraugh = Path.Combine(stockMedia, "maps", "Muldraugh, KY");
-                StageAndMergeCells(stockMuldraugh, muldraugh, maps, cacheRoot);
+                if (standalone)
+                {
+                    // Seed minimal empty files so pzrbak never inherits vanilla Kentucky zones, basements,
+                    // town labels ("LOUISVILLE", "WEST POINT"), or street lines.
+                    File.WriteAllText(Path.Combine(muldraugh, "objects.lua"), "objects = {\n}\n", new UTF8Encoding(false));
+                    File.WriteAllText(Path.Combine(muldraugh, "basements.lua"), "basements = {\n}\n", new UTF8Encoding(false));
+                    File.WriteAllText(Path.Combine(muldraugh, "worldmap-annotations.lua"), "-- standalone map\n", new UTF8Encoding(false));
+                    File.WriteAllText(Path.Combine(muldraugh, "streets.xml"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<streets version=\"1.0\">\n</streets>\n", new UTF8Encoding(false));
+                    File.WriteAllText(Path.Combine(muldraugh, "worldmap.xml"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<world version=\"1.0\">\n</world>\n", new UTF8Encoding(false));
+
+                    foreach (var dm in maps)
+                    {
+                        if (!string.IsNullOrEmpty(dm.WorldMapAnnotationsLua) && File.Exists(dm.WorldMapAnnotationsLua))
+                            LinkOrCopy(dm.WorldMapAnnotationsLua, Path.Combine(muldraugh, "worldmap-annotations.lua"));
+                        if (!string.IsNullOrEmpty(dm.StreetsXml) && File.Exists(dm.StreetsXml))
+                            LinkOrCopy(dm.StreetsXml, Path.Combine(muldraugh, "streets.xml"));
+                        if (!string.IsNullOrEmpty(dm.WorldMapForestXml) && File.Exists(dm.WorldMapForestXml))
+                            LinkOrCopy(dm.WorldMapForestXml, Path.Combine(muldraugh, "worldmap-forest.xml"));
+                        if (!string.IsNullOrEmpty(dm.BasementsLua) && File.Exists(dm.BasementsLua))
+                            LinkOrCopy(dm.BasementsLua, Path.Combine(muldraugh, "basements.lua"));
+                    }
+                }
+                StageAndMergeCells(stockMuldraugh, muldraugh, maps, standalone, cacheRoot);
                 MergeWorldMapXml(Path.Combine(muldraugh, "worldmap.xml"), maps);
                 MergeObjectsLua(Path.Combine(muldraugh, "objects.lua"), maps);
 
                 Directory.CreateDirectory(cacheRoot);
                 string pzreDir = Path.Combine(forkRoot, "pzre");
                 string bakeLogPath = Path.Combine(cacheRoot, "pzrbak.log");
+                int bakeCellFiles = maps.Sum(m => m.CellFiles.Count);
+                string threadArg = bakeCellFiles > 1000 ? " -threads:4" : "";
                 // Pass 1: required map domains (town, basement, worldmap, tree_bands, zombie_nav, sprite_model).
                 string pass1Log;
                 bool ok = RunPzrbakCommand(forkRoot, pzrbak,
                     "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +
-                    "\" -domain:town,basement,worldmap,tree_bands,zombie_nav,sprite_model -yes -progress:none",
+                    "\" -domain:town,basement,worldmap,tree_bands,zombie_nav,sprite_model" + threadArg + " -yes -progress:none",
                     900000, out pass1Log);
-                try { File.WriteAllText(bakeLogPath, "=== PASS 1 (ok=" + ok + ") ===\r\n" + pass1Log + "\r\n", new UTF8Encoding(false)); } catch { }
+                try { File.WriteAllText(bakeLogPath, "=== PASS 1 (ok=" + ok + ", standalone=" + standalone + ") ===\r\n" + pass1Log + "\r\n", new UTF8Encoding(false)); } catch { }
                 if (!ok) return false;
 
                 // Pass 2 (best-effort): BC7-compressed tile atlas. Some mod packs have >1024px pages that
@@ -1326,7 +1408,7 @@ namespace PzreWorkshopBridge
                 string pass2Log;
                 bool ok2 = RunPzrbakCommand(forkRoot, pzrbak,
                     "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +
-                    "\" -domain:town_bc7 -skip:town -yes -progress:none",
+                    "\" -domain:town_bc7 -skip:town" + threadArg + " -yes -progress:none",
                     600000, out pass2Log);
                 try { File.AppendAllText(bakeLogPath, "=== PASS 2 town_bc7 (ok=" + ok2 + ") ===\r\n" + pass2Log + "\r\n", new UTF8Encoding(false)); } catch { }
                 return true;
@@ -1366,15 +1448,17 @@ namespace PzreWorkshopBridge
             }
         }
 
-        private static int MergeSpawns(string baseSpawnsPath, string outSpawnsPath, List<DiscoveredMap> maps)
+        private static int MergeSpawns(string baseSpawnsPath, string outSpawnsPath, List<DiscoveredMap> maps, bool standalone)
         {
-            string existing = File.ReadAllText(baseSpawnsPath, Encoding.UTF8);
+            bool hasModSpawns = maps.Any(m => !string.IsNullOrEmpty(m.SpawnPointsLua) && File.Exists(m.SpawnPointsLua) &&
+                ParseSpawnPointsLua(m.SpawnPointsLua, m.IsB42 ? 256 : 300).Count > 0);
+            string existing = (standalone && hasModSpawns) ? "" : File.ReadAllText(baseSpawnsPath, Encoding.UTF8);
             var existingRegions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (Match m in Regex.Matches(existing, @"(?m)^region\s+(\S+)"))
                 existingRegions.Add(m.Groups[1].Value.Trim());
 
             var sb = new StringBuilder(existing);
-            if (!existing.EndsWith("\n", StringComparison.Ordinal))
+            if (existing.Length > 0 && !existing.EndsWith("\n", StringComparison.Ordinal))
                 sb.AppendLine();
 
             int added = 0;
@@ -1463,10 +1547,11 @@ namespace PzreWorkshopBridge
 
         private static string ComputeCacheKey(string pzrbak, string forkRoot, List<DiscoveredMap> maps,
             List<string> tileDefs, List<string> tileTextDefs, List<string> tilePacks,
-            List<string> depthMaps, List<string> tileGeoms, List<string> tileDepthAssigns, List<string> spriteModels)
+            List<string> depthMaps, List<string> tileGeoms, List<string> tileDepthAssigns, List<string> spriteModels,
+            bool standalone)
         {
             var sb = new StringBuilder();
-            sb.Append("mapbake-v10\n");
+            sb.Append("mapbake-v11|standalone=").Append(standalone ? "1" : "0").Append('\n');
             if (File.Exists(pzrbak))
             {
                 var fi = new FileInfo(pzrbak);

@@ -18,6 +18,44 @@ namespace PzreWorkshopBridge
     /// </summary>
     internal static class CellMerger
     {
+        internal enum BaseWorldMode
+        {
+            Auto = 0,
+            OverlayVanilla = 1,
+            Standalone = 2
+        }
+
+        internal static string BaseWorldFilePath()
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PZRE-Workshop-Bridge");
+            return Path.Combine(dir, "map-base-world.txt");
+        }
+
+        internal static BaseWorldMode LoadBaseWorldMode()
+        {
+            try
+            {
+                string path = BaseWorldFilePath();
+                if (!File.Exists(path)) return BaseWorldMode.Auto;
+                string txt = File.ReadAllText(path, Encoding.UTF8).Trim();
+                if (txt.Equals("OverlayVanilla", StringComparison.OrdinalIgnoreCase)) return BaseWorldMode.OverlayVanilla;
+                if (txt.Equals("Standalone", StringComparison.OrdinalIgnoreCase)) return BaseWorldMode.Standalone;
+            }
+            catch { }
+            return BaseWorldMode.Auto;
+        }
+
+        internal static void SaveBaseWorldMode(BaseWorldMode mode)
+        {
+            try
+            {
+                string path = BaseWorldFilePath();
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllText(path, mode.ToString(), new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
         internal enum OverlapMode
         {
             AutoMerge = 0,

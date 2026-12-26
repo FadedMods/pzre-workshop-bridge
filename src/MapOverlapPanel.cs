@@ -64,6 +64,11 @@ namespace PzreWorkshopBridge
         {
             Text = "Shared cells only", AutoSize = true, ForeColor = Paper, Anchor = AnchorStyles.Left
         };
+        private readonly ComboBox baseWorldCombo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = 205,
+            BackColor = FieldBg, ForeColor = Paper, Anchor = AnchorStyles.Left
+        };
         private readonly Button rescanBtn = new Button
         {
             Text = "Rescan", FlatStyle = FlatStyle.Flat, Width = 86, Height = 28,
@@ -134,19 +139,33 @@ namespace PzreWorkshopBridge
             resetPoliciesBtn.FlatAppearance.BorderColor = Line;
 
             // Top bar
+            baseWorldCombo.Items.AddRange(new object[] {
+                "Base: Auto (from map.info)",
+                "Base: Overlay on Vanilla KY",
+                "Base: Standalone (Hide Vanilla)"
+            });
+            baseWorldCombo.SelectedIndex = (int)CellMerger.LoadBaseWorldMode();
+            baseWorldCombo.SelectedIndexChanged += (s, e) =>
+            {
+                if (baseWorldCombo.SelectedIndex >= 0 && baseWorldCombo.SelectedIndex <= 2)
+                    CellMerger.SaveBaseWorldMode((CellMerger.BaseWorldMode)baseWorldCombo.SelectedIndex);
+            };
+
             var topBar = new TableLayoutPanel
             {
-                Dock = DockStyle.Top, Height = 38, ColumnCount = 4, BackColor = PanelBg,
+                Dock = DockStyle.Top, Height = 38, ColumnCount = 5, BackColor = PanelBg,
                 Padding = new Padding(10, 4, 10, 4)
             };
             topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             topBar.Controls.Add(summaryLabel, 0, 0);
-            topBar.Controls.Add(sharedOnlyCheck, 1, 0);
-            topBar.Controls.Add(resetPoliciesBtn, 2, 0);
-            topBar.Controls.Add(rescanBtn, 3, 0);
+            topBar.Controls.Add(baseWorldCombo, 1, 0);
+            topBar.Controls.Add(sharedOnlyCheck, 2, 0);
+            topBar.Controls.Add(resetPoliciesBtn, 3, 0);
+            topBar.Controls.Add(rescanBtn, 4, 0);
 
             // Split workspace: Left = Cell Grid, Right = Pre-Rendered Chunk Inspector
             var split = new SplitContainer
