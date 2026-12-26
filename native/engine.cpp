@@ -708,7 +708,7 @@ Config readConfig(const fs::path& path)
             if (redirect.rfind("workshop-bridge/runtime/baked/", 0) != 0 ||
                 redirect.find_first_of("\\:\t") != std::string::npos || redirect.find("..") != std::string::npos)
                 throw std::runtime_error("Invalid baked asset path");
-            config.bakedAssets.emplace(value.substr(0, tab), std::move(redirect));
+            config.bakedAssets.insert_or_assign(value.substr(0, tab), std::move(redirect));
         }
         else if (kind == "stock")
             config.stockVersion = value;
@@ -1386,7 +1386,9 @@ void rememberRedirect(const std::wstring& key)
     std::lock_guard<std::mutex> lock(gate);
     const bool important = key.find(L"items.txt") != std::wstring::npos || key.find(L"crafting/") != std::wstring::npos ||
         key == L"data/town/catalog.twnc.cbor" || key == L"data/town/pages.twpg.cbor" ||
-        key == L"data/town/depth.twnd.cbor" || key == L"data/zombie/wardrobe.zmsh.cbor";
+        key == L"data/town/pages_bc7.twpb.cbor" || key == L"data/town/depth.twnd.cbor" ||
+        key == L"data/zombie/wardrobe.zmsh.cbor" ||
+        (devDebugEnabled() && key.rfind(L"data/town/c_", 0) == 0);
     if (!important && recorded >= 40)
         return;
     ++recorded;

@@ -344,9 +344,16 @@ namespace PzreWorkshopBridge
                 rows.AddRange(VehicleBake.Prepare(root, runtimeFolder, catalog, resolved, out vehicles));
             }
             // These builds load the TWNC 6 / TWPG 1 / TWND 2 trio through the asset redirects.
-            // Always extend the selected fork's own bake, including any pre-baked map sprites.
-            if (layout == "ef4deb575" || layout == "deb8f98f7" ||
-                layout == "d4f04ee7b" || layout == "a56fb6516" || layout == "1b6561cfb")
+            bool mapBakedTown = false;
+            if (layout == "1b6561cfb" || layout == "a56fb6516" || layout == "d4f04ee7b")
+            {
+                var mapRows = MapBake.Prepare(root, runtimeFolder, catalog, resolved, out maps).ToList();
+                mapBakedTown = mapRows.Any(r => r.StartsWith("asset\tdata/town/catalog.twnc.cbor\t", StringComparison.OrdinalIgnoreCase));
+                rows.AddRange(mapRows);
+            }
+            // Only run standalone TownTileBake when MapBake did not already bake a unified town catalog/atlas/depth set.
+            if (!mapBakedTown && (layout == "ef4deb575" || layout == "deb8f98f7" ||
+                layout == "d4f04ee7b" || layout == "a56fb6516" || layout == "1b6561cfb"))
                 rows.AddRange(TownTileBake.Prepare(root, runtimeFolder, resolved, out tiles));
             // Both December builds have a pzrbak with the same zombie and grooming domains and data/zombie outputs.
             if (layout == "ef4deb575" || layout == "deb8f98f7" || decemberBuild)
@@ -357,8 +364,6 @@ namespace PzreWorkshopBridge
             }
             if (layout == "5ac21e1a8")
                 rows.AddRange(WorldFluidBake.Prepare(root, runtimeFolder, resolved, out fluids, rows));
-            if (layout == "1b6561cfb" || layout == "a56fb6516" || layout == "d4f04ee7b")
-                rows.AddRange(MapBake.Prepare(root, runtimeFolder, catalog, resolved, out maps));
             if (language != "EN") StockTranslations.LocalizeAssets(root, rows, labels);
             rows.AddRange(SandboxOptionsStore.ProfileRows(root));
             contents = new UTF8Encoding(false).GetBytes(string.Join("\r\n", rows) + "\r\n");

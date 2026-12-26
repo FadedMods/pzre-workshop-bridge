@@ -6621,6 +6621,18 @@ if MapUtils == nil then
     revealKnownArea = _noop,
   }, { __index = function() return _noop end })
 end
+if MapSpawnSelect == nil then
+  local _noop = function() end
+  MapSpawnSelect = setmetatable({
+    instance = setmetatable({
+      fillList = _noop,
+      useDefaultSpawnRegion = _noop,
+      hasChoices = function() return false end,
+      getSpawnRegions = function() return {} end,
+      getFixedSpawnRegion = function() return nil end,
+    }, { __index = function() return _noop end }),
+  }, { __index = function() return _noop end })
+end
 if isBoolean == nil then function isBoolean(object) return type(object) == "boolean" end end
 if isNumber == nil then function isNumber(object) return type(object) == "number" end end
 if isString == nil then function isString(object) return type(object) == "string" end end

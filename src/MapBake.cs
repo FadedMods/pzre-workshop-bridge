@@ -1365,13 +1365,19 @@ namespace PzreWorkshopBridge
                 string stockMuldraugh = Path.Combine(stockMedia, "maps", "Muldraugh, KY");
                 if (standalone)
                 {
-                    // Seed minimal empty files so pzrbak never inherits vanilla Kentucky zones, basements,
-                    // town labels ("LOUISVILLE", "WEST POINT"), or street lines.
+                    // Seed minimal valid files so pzrbak never inherits vanilla Kentucky zones, basements,
+                    // town labels ("LOUISVILLE", "WEST POINT"), forest polygons, or street lines.
                     File.WriteAllText(Path.Combine(muldraugh, "objects.lua"), "objects = {\n}\n", new UTF8Encoding(false));
-                    File.WriteAllText(Path.Combine(muldraugh, "basements.lua"), "basements = {\n}\n", new UTF8Encoding(false));
+                    File.WriteAllText(Path.Combine(muldraugh, "basements.lua"),
+                        "local api = Basements.getAPIv1()\n" +
+                        "api:addAccessDefinitions('Muldraugh, KY', {})\n" +
+                        "api:addBasementDefinitions('Muldraugh, KY', {})\n" +
+                        "api:addSpawnLocations('Muldraugh, KY', {})\n",
+                        new UTF8Encoding(false));
                     File.WriteAllText(Path.Combine(muldraugh, "worldmap-annotations.lua"), "-- standalone map\n", new UTF8Encoding(false));
                     File.WriteAllText(Path.Combine(muldraugh, "streets.xml"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<streets version=\"1.0\">\n</streets>\n", new UTF8Encoding(false));
                     File.WriteAllText(Path.Combine(muldraugh, "worldmap.xml"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<world version=\"1.0\">\n</world>\n", new UTF8Encoding(false));
+                    File.WriteAllText(Path.Combine(muldraugh, "worldmap-forest.xml"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<world version=\"1.0\">\n</world>\n", new UTF8Encoding(false));
 
                     foreach (var dm in maps)
                     {
@@ -1450,9 +1456,16 @@ namespace PzreWorkshopBridge
 
         private static int MergeSpawns(string baseSpawnsPath, string outSpawnsPath, List<DiscoveredMap> maps, bool standalone)
         {
+            string baseText = File.ReadAllText(baseSpawnsPath, Encoding.UTF8);
             bool hasModSpawns = maps.Any(m => !string.IsNullOrEmpty(m.SpawnPointsLua) && File.Exists(m.SpawnPointsLua) &&
                 ParseSpawnPointsLua(m.SpawnPointsLua, m.IsB42 ? 256 : 300).Count > 0);
-            string existing = (standalone && hasModSpawns) ? "" : File.ReadAllText(baseSpawnsPath, Encoding.UTF8);
+            string headerLine = "# the map's spawn regions (pzrbak's town domain): region DIR, title, desc, point TABLE X Y Z, profession NAME TABLES\n";
+            if (baseText.StartsWith("#", StringComparison.Ordinal))
+            {
+                int nl = baseText.IndexOf('\n');
+                headerLine = nl >= 0 ? baseText.Substring(0, nl + 1) : baseText + "\n";
+            }
+            string existing = (standalone && hasModSpawns) ? headerLine : baseText;
             var existingRegions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (Match m in Regex.Matches(existing, @"(?m)^region\s+(\S+)"))
                 existingRegions.Add(m.Groups[1].Value.Trim());
@@ -1551,7 +1564,7 @@ namespace PzreWorkshopBridge
             bool standalone)
         {
             var sb = new StringBuilder();
-            sb.Append("mapbake-v11|standalone=").Append(standalone ? "1" : "0").Append('\n');
+            sb.Append("mapbake-v12|standalone=").Append(standalone ? "1" : "0").Append('\n');
             if (File.Exists(pzrbak))
             {
                 var fi = new FileInfo(pzrbak);
