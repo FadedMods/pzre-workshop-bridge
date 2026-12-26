@@ -339,7 +339,7 @@ int loadRecipe(lua_State* l)
         return luaL_error(l, "Craft recipe registry is unavailable");
     bool hasUnsupportedAmounts = false;
     if (const auto failure = recipes->loadPatch(name, source, &hasUnsupportedAmounts)) {
-        if (fiveAcLayout()) {
+        if (fiveAcLayout() || eightELayout()) {
             const std::string label(name);
             const char* caller = label.c_str();
             lua_Debug frame{};
@@ -350,10 +350,10 @@ int loadRecipe(lua_State* l)
                 }
             }
             const std::string detail = "Could not apply " + label + ". " + failure;
-            noteLoad("recipe", caller, false, detail.c_str());
+            const std::string tag = "CraftRecipe:Load(" + label + ")";
+            noteLoad("api-fallback", tag.c_str(), true, failure);
             log("Unapplied Lua craft edit", detail.c_str());
-            if (hasUnsupportedAmounts)
-                return 0;
+            return 0;
         }
         return luaL_error(l, "%s", failure);
     }

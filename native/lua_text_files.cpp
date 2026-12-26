@@ -626,6 +626,28 @@ void exposeLuaTextFiles(lua_State* l, const std::filesystem::path& cacheRoot, co
     lua_pushlightuserdata(l, const_cast<fs::path*>(&cacheRoot));
     lua_pushcclosure(l, openTextFile<true>, 1);
     lua_setglobal(l, "getFileWriter");
+    lua_pushlightuserdata(l, const_cast<fs::path*>(&cacheRoot));
+    lua_pushcclosure(l, [](lua_State* state) {
+        size_t size = 0;
+        const char* name = luaL_optlstring(state, 1, "", &size);
+        bool exists = false;
+        if (size > 0) {
+            try {
+                const std::string_view sv(name, size);
+                const auto path = cachePath(textCache(state), sv, false);
+                if (!path.empty() && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                    exists = true;
+                } else if (!gameFileFallback.empty()) {
+                    const auto fb = cachePath(gameFileFallback, sv, false);
+                    if (!fb.empty() && GetFileAttributesW(fb.c_str()) != INVALID_FILE_ATTRIBUTES)
+                        exists = true;
+                }
+            } catch (const std::exception&) { }
+        }
+        lua_pushboolean(state, exists);
+        return 1;
+    }, 1);
+    lua_setglobal(l, "fileExists");
 
     const luaL_Reg gameFileMethods[] = {{"lines", gameFileLines}, {"writer", gameFileWriter},
         {"exists", gameFileExists}, {nullptr, nullptr}};

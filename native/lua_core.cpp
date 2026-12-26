@@ -1104,6 +1104,22 @@ void exposeCore(lua_State* l, const std::string& stockVersion)
         {"getKeyBinding", getKey},
         {"getGoodHighlitedColor", highlightColor<true>},
         {"getBadHighlitedColor", highlightColor<false>},
+        {"getObjectHighlitedColor", highlightColor<true>},
+        {"getOptionCycleContainerKey", [](lua_State* state) {
+            lua_getfield(state, LUA_REGISTRYINDEX, "pzre.cycleContainerKey");
+            if (!lua_isstring(state, -1)) {
+                lua_pop(state, 1);
+                lua_pushliteral(state, "shift");
+            }
+            return 1;
+        }},
+        {"setOptionCycleContainerKey", [](lua_State* state) {
+            if (lua_isstring(state, 2)) {
+                lua_pushvalue(state, 2);
+                lua_setfield(state, LUA_REGISTRYINDEX, "pzre.cycleContainerKey");
+            }
+            return 0;
+        }},
         {"getOptionSoundVolume", [](lua_State* state) { lua_pushinteger(state, coreVolumeOption(0)); return 1; }},
         {"setOptionSoundVolume", [](lua_State* state) { setCoreVolumeOption(0, luaL_checknumber(state, 2)); return 0; }},
         {"getOptionAmbientVolume", [](lua_State* state) { lua_pushinteger(state, coreVolumeOption(1)); return 1; }},

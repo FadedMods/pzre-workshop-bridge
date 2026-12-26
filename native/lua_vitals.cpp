@@ -248,7 +248,12 @@ int LuaVitals::moodleText(lua_State* l)
 int LuaVitals::statGet(lua_State* l)
 {
     const auto& binding = checked(l, statsClass);
-    const int field = *static_cast<const int*>(luaL_checkudata(l, 2, statClass));
+    const auto* fieldPtr = static_cast<const int*>(luaL_testudata(l, 2, statClass));
+    if (!fieldPtr) {
+        lua_pushnumber(l, 0);
+        return 1;
+    }
+    const int field = *fieldPtr;
     if (std::string_view(stats[field].field) == "SICKNESS") {
         lua_pushnumber(l, 0);
         return 1;
@@ -263,7 +268,12 @@ int LuaVitals::statGet(lua_State* l)
 int LuaVitals::statSet(lua_State* l)
 {
     const auto& binding = checked(l, statsClass);
-    const int field = *static_cast<const int*>(luaL_checkudata(l, 2, statClass));
+    const auto* fieldPtr = static_cast<const int*>(luaL_testudata(l, 2, statClass));
+    if (!fieldPtr) {
+        lua_pushboolean(l, 0);
+        return 1;
+    }
+    const int field = *fieldPtr;
     if (std::string_view(stats[field].field) == "SICKNESS") {
         lua_pushboolean(l, 0);
         return 1;

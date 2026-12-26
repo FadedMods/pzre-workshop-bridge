@@ -84,12 +84,42 @@ function pzre.editTextInput(text, keys)
 end
 
 local function textBoxRender(box)
+  local focused = box:isFocused()
+  local value = box:getText()
+  local placeholder = value == "" and not focused
+  if placeholder then value = box.placeholder or "" end
+  local hasFrame = box.frame and box.frameAlpha > 0
+  if not focused and value == "" and not hasFrame then
+    return
+  end
   local manager = getTextManager()
   local height = manager:getFontHeight(box.font)
-  local value = box:getText()
-  local placeholder = value == "" and not box:isFocused()
   local color = placeholder and box.placeholderColor or box.textColor
-  if placeholder then value = box.placeholder or "" end
+  if hasFrame then
+    local a = box.frameAlpha
+    box:DrawTextureScaledColor(nil, 0, 0, box.width, 1, 0.45, 0.45, 0.45, a)
+    box:DrawTextureScaledColor(nil, 0, box.height - 1, box.width, 1, 0.45, 0.45, 0.45, a)
+    box:DrawTextureScaledColor(nil, 0, 0, 1, box.height, 0.45, 0.45, 0.45, a)
+    box:DrawTextureScaledColor(nil, box.width - 1, 0, 1, box.height, 0.45, 0.45, 0.45, a)
+  end
+  local inset = 4
+  local caretSpace = box.width - inset * 2 - (box.clearButton and height or 0)
+  -- Fast path for unfocused single-line textboxes (most UI labels/fields): no table allocations or cursor measure.
+  if not focused and not value:find("\n", 1, true) then
+    box.textScroll = 0
+    if value ~= "" then
+      box:setStencilRect(inset, 0, math.max(0, caretSpace), box.height)
+      local x = inset
+      if box.centered then x = math.max(x, (box.width - manager:MeasureStringX(box.font, value)) / 2) end
+      local y = math.max(0, (box.height - height) / 2)
+      box:DrawText(box.font, value, x, y, table.unpack(color))
+      box:clearStencilRect()
+    end
+    if box.clearButton and box.value ~= "" then
+      box:DrawText(box.font, "x", box.width - height, (box.height - height) / 2, table.unpack(box.textColor))
+    end
+    return
+  end
   local rows, offset = {}, 0
   for row in string.gmatch(value .. "\n", "([^\n]*)\n") do
     rows[#rows + 1] = { text = row, offset = offset }
@@ -100,28 +130,23 @@ local function textBoxRender(box)
     if rows[index].offset > box.cursor then break end
     cursorLine = index
   end
-  local inset = 4
   local visible = math.max(1, (box.height - inset * 2) // math.max(1, height))
   local firstLine = math.max(1, cursorLine - visible + 1)
-  local cursorText = rows[cursorLine]
-  local advance = manager:MeasureStringX(box.font, textPrefix(cursorText.text, math.max(0, box.cursor - cursorText.offset)))
-  local caretSpace = box.width - inset * 2 - (box.clearButton and height or 0)
-  local scroll = box:isFocused() and math.max(0, advance - caretSpace + 1) or 0
-  box.textScroll = scroll
-  if box.frame and box.frameAlpha > 0 then
-    local a = box.frameAlpha
-    box:DrawTextureScaledColor(nil, 0, 0, box.width, 1, 0.45, 0.45, 0.45, a)
-    box:DrawTextureScaledColor(nil, 0, box.height - 1, box.width, 1, 0.45, 0.45, 0.45, a)
-    box:DrawTextureScaledColor(nil, 0, 0, 1, box.height, 0.45, 0.45, 0.45, a)
-    box:DrawTextureScaledColor(nil, box.width - 1, 0, 1, box.height, 0.45, 0.45, 0.45, a)
+  local advance = 0
+  local scroll = 0
+  if focused then
+    local cursorText = rows[cursorLine]
+    advance = manager:MeasureStringX(box.font, textPrefix(cursorText.text, math.max(0, box.cursor - cursorText.offset)))
+    scroll = math.max(0, advance - caretSpace + 1)
   end
+  box.textScroll = scroll
   box:setStencilRect(inset, 0, math.max(0, caretSpace), box.height)
   for index = firstLine, math.min(#rows, firstLine + visible - 1) do
     local line = rows[index]
     local x = inset - scroll
     if box.centered then x = math.max(x, (box.width - manager:MeasureStringX(box.font, line.text)) / 2) end
     local y = (#rows == 1 and math.max(0, (box.height - height) / 2) or inset + (index - firstLine) * height)
-    if box:isFocused() then
+    if focused then
       local first = math.max(0, math.min(box.cursor, box.selection) - line.offset)
       local last = math.min(textLength(line.text), math.max(box.cursor, box.selection) - line.offset)
       if last > first then
@@ -131,7 +156,7 @@ local function textBoxRender(box)
       end
     end
     box:DrawText(box.font, line.text, x, y, table.unpack(color))
-    if index == cursorLine and box:isFocused() and box.editable then
+    if index == cursorLine and focused and box.editable then
       box:DrawTextureScaledColor(nil, x + advance, y, 1, height, table.unpack(box.textColor))
     end
   end

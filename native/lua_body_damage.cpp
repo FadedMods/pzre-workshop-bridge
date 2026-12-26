@@ -1136,7 +1136,7 @@ void LuaBodyDamage::expose(lua_State* l, const ItemEdits& itemDefinitions)
         {"SetBandaged", setBodyBandage}, {"getThermoregulator", thermoregulator},
         {nullptr, nullptr}};
     constexpr MethodField damageFields[] = {{"getHealth", OverallHealth}, {"getOverallBodyHealth", OverallHealth},
-        {"getInfectionLevel", InfectionLevel}, {"getFoodSicknessLevel", FoodSickness}};
+        {"getInfectionLevel", InfectionLevel}, {"getApparentInfectionLevel", InfectionLevel}, {"getFoodSicknessLevel", FoodSickness}};
     makeMetatable(l, damageClass, damageMethods);
     if (eightELayout()) {
         lua_pushcfunction(l, [](lua_State* l) {

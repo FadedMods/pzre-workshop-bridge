@@ -317,6 +317,8 @@ local function human(owner)
     function result:getBeardModel() return self.beard or "" end
     function result:setHairModel(name) self.hair=name or "" end
     function result:setBeardModel(name) self.beard=name or "" end
+    function result:getSkinTextureIndex() return self.skinTextureIndex or 0 end
+    function result:setSkinTextureIndex(idx) self.skinTextureIndex=tonumber(idx) or 0 end
     function result:copyFrom(other)
         if self==other then return end
         self.owner,self.hair,self.beard=other.owner,other:getHairModel(),other:getBeardModel()
@@ -835,6 +837,18 @@ end
             method(l, "getTimedActionTimeModifier", playerTimedActionTimeModifier);
             method(l, "IsRunning", playerHasStatus<ActorStatusFlag::Running>);
             method(l, "isLocal", [](lua_State* state) { checkedPlayer(state); lua_pushboolean(state, 1); return 1; });
+            method(l, "getIndex", [](lua_State* state) { checkedPlayer(state); lua_pushinteger(state, 0); return 1; });
+            method(l, "getID", [](lua_State* state) { checkedPlayer(state); lua_pushinteger(state, 0); return 1; });
+            method(l, "getVoicePrefix", [](lua_State* state) {
+                checkedPlayer(state);
+                lua_pushliteral(state, "VoiceMale");
+                return 1;
+            });
+            method(l, "getCurrentExeStiffnessTimer", [](lua_State* state) {
+                checkedPlayer(state);
+                lua_pushnumber(state, 0);
+                return 1;
+            });
             method(l, "getIsNPC", [](lua_State* state) { checkedPlayer(state); lua_pushboolean(state, 0); return 1; });
             method(l, "isExistInTheWorld", [](lua_State* state) { checkedPlayer(state); lua_pushboolean(state, 1); return 1; });
             method(l, "getSteamID", [](lua_State* state) { checkedPlayer(state); lua_pushinteger(state, 0); return 1; });
@@ -5338,6 +5352,33 @@ private:
         // nativeVehicleScriptNames reads 8e26fe268's vehicle definitions as well.
         if (fiveAcLayout() || eightELayout()) {
             method(l, "getAllVehicleScripts", allVehicleScripts);
+            method(l, "getVehicle", [](lua_State* state) {
+                if (!lua_isstring(state, 2)) { lua_pushnil(state); return 1; }
+                const std::string_view wanted = lua_tostring(state, 2);
+                const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+                for (const auto& [definition, name] : nativeVehicleScriptNames(image)) {
+                    const std::string full = name.find('.') == std::string_view::npos
+                        ? "Base." + std::string(name) : std::string(name);
+                    if (name == wanted || full == wanted) {
+                        lua_createtable(state, 0, 8);
+                        LuaGrid::addVehicleExtents(state, image, definition);
+                        lua_pushlstring(state, full.data(), full.size());
+                        lua_pushcclosure(state, [](lua_State* c) { lua_pushvalue(c, lua_upvalueindex(1)); return 1; }, 1);
+                        lua_setfield(state, -2, "getFullName");
+                        lua_pushcfunction(state, [](lua_State* c) { lua_pushnil(c); return 1; });
+                        lua_setfield(state, -2, "getPartById");
+                        lua_pushcfunction(state, [](lua_State* c) { lua_pushinteger(c, 0); return 1; });
+                        lua_setfield(state, -2, "getModelCount");
+                        lua_pushcfunction(state, [](lua_State* c) { lua_pushinteger(c, 0); return 1; });
+                        lua_setfield(state, -2, "getWheelCount");
+                        lua_pushcfunction(state, [](lua_State* c) { lua_newtable(c); return 1; });
+                        lua_setfield(state, -2, "getAttachmentById");
+                        return 1;
+                    }
+                }
+                lua_pushnil(state);
+                return 1;
+            });
             method(l, "getVehicleTemplate", [](lua_State* state) { lua_pushnil(state); return 1; });
             method(l, "getAllGameEntities", [](lua_State* state) { pushArrayList(state); return 1; });
         }
@@ -6111,8 +6152,14 @@ private:
             if (const char* stored = storeScriptParameter(l, parameter, value)) {
                 if (std::string_view(stored) == "rejected")
                     return luaL_error(l, "item cannot use this %s value", std::string(parameter).c_str());
-                lua_pushlstring(l, parameter.data(), parameter.size());
-                return luaL_error(l, "item parameter is outside the implemented API: %s", lua_tostring(l, -1));
+                // Non-fatal: accept valid vanilla B42 item parameters that the fork doesn't map yet
+                // instead of aborting the mod's init script.
+                static std::unordered_set<std::string> notedOutside;
+                const std::string keyName(parameter);
+                if (notedOutside.insert(keyName).second) {
+                    const std::string tag = "Item:Load(" + keyName + ")";
+                    noteLoad("api-fallback", tag.c_str(), true, "ignored");
+                }
             }
         }
         return 0;
@@ -6157,8 +6204,13 @@ private:
         const char* valueText = luaL_checklstring(l, valueIndex, &valueSize);
         if (const char* stored = storeScriptParameter(l, parameter, {valueText, valueSize})) {
             if (std::string_view(stored) != "rejected") {
-                lua_pushlstring(l, parameter.data(), parameter.size());
-                return luaL_error(l, "item parameter is outside the implemented API: %s", lua_tostring(l, -1));
+                static std::unordered_set<std::string> notedOutside;
+                const std::string keyName(parameter);
+                if (notedOutside.insert(keyName).second) {
+                    const std::string tag = "Item:DoParam(" + keyName + ")";
+                    noteLoad("api-fallback", tag.c_str(), true, "ignored");
+                }
+                return 0;
             }
             return luaL_error(l, "item cannot use this %s value", std::string(parameter).c_str());
         }
@@ -7606,6 +7658,16 @@ end
                 source = bridge.moduleSource("Vehicles/ISUI/ISVehicleMenu");
             if (!source && key == "timedactions/iswalktotimedaction")
                 source = bridge.moduleSource("TimedActions/WalkToTimedAction");
+            if (!source && key == "bodylocations")
+                source = bridge.moduleSource("NPCs/BodyLocations");
+            if (!source && safe && key == "recipecode") {
+                lua_getglobal(l, "RecipeCodeOnCreate");
+                if (lua_isnil(l, -1)) {
+                    lua_pop(l, 1);
+                    lua_newtable(l);
+                }
+                return 1;
+            }
             if (!source && safe) {
                 // Some packages require "Name" or "TimedActions/Name" from a deeper
                 // directory. Resolve only a unique suffix, then use the original
@@ -7630,7 +7692,10 @@ end
             }
             if (source)
                 ok = bridge.load(l, *source, source->path.u8string());
-            else if (safe && module.compare(0, 5, "ISUI/") == 0) {
+            else if (safe && (module.compare(0, 5, "ISUI/") == 0 ||
+                key == "serversettingsscreen" || key == "debuguis/isdebugmenu" ||
+                key == "optionscreens/bootstrapconnectpopup" || key == "optionscreens/creditsscreen" ||
+                key == "optionscreens/connecttoserver" || key == "isui/isscoreboard")) {
                 pushEngineStub(l);
                 const auto slash = module.rfind('/');
                 const std::string globalName = slash == std::string::npos ? module : module.substr(slash + 1);
@@ -8621,7 +8686,7 @@ private:
 
     void begin()
     {
-        budget = 20000;
+        budget = 80000;
         commandsAtStart = commands.size();
         setInstructionHook(state.get(), instructionLimit, 10000);
     }

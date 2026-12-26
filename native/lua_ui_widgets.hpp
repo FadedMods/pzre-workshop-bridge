@@ -673,6 +673,15 @@ function UIManager.getMoodleUI(number)
     if replaceNativeUi then
       addRoot(uiScenes.world, moodleUi)
     end
+    local moodleTexCache = {}
+    local function cachedTex(path)
+      local tex = moodleTexCache[path]
+      if tex == nil then
+        tex = getTexture(path) or false
+        moodleTexCache[path] = tex
+      end
+      return tex or nil
+    end
     function moodleUi:renderNative()
       local registry = Registries and Registries.MOODLE_TYPE
       if not replaceNativeUi or not registry then return end
@@ -689,12 +698,12 @@ function UIManager.getMoodleUI(number)
       local types = registry:values()
       local size, y = self:getWidth(), 0
       local base = "media/ui/moodle48_"
-      local plate = getTexture(base .. "_Moodles_BGsolid.png")
+      local plate = cachedTex(base .. "_Moodles_BGsolid.png")
       for i = 0, types:size() - 1 do
         local kind = types:get(i)
         if moodles:getMoodleLevel(kind) > 0 then
           local sprite = moodleSprites[kind:getTranslationName()]
-          local icon = sprite and getTexture(base .. sprite .. ".png")
+          local icon = sprite and cachedTex(base .. sprite .. ".png")
           if icon then
             if plate then self:DrawTextureScaled(plate, 0, y, size, size, 1) end
             self:DrawTextureScaled(icon, 0, y, size, size, 1)
@@ -744,14 +753,23 @@ function NewHealthPanel.new(x, y, character)
     end
     return getText("IGUI_health_Deceased")
   end
+  local healthTexCache = {}
+  local function cachedHealthTex(path)
+    local tex = healthTexCache[path]
+    if tex == nil then
+      tex = getTexture(path) or false
+      healthTexCache[path] = tex
+    end
+    return tex or nil
+  end
   function panel:renderNative()
     local body = damage()
     if not body then return end
     local male = not self.character:isFemale()
     local base = "media/ui/BodyDamage/" .. (male and "male_" or "female_")
     local function drawPart(name, alpha)
-      local image = getTexture(base .. name .. ".png")
-      self:DrawTexture(image, 0, 0, alpha or 1)
+      local image = cachedHealthTex(base .. name .. ".png")
+      if image then self:DrawTexture(image, 0, 0, alpha or 1) end
     end
     drawPart("base")
     local parts = body:getBodyParts()
@@ -773,11 +791,11 @@ function NewHealthPanel.new(x, y, character)
       if part:isSplint() then wound(part, "splint")
       elseif part:getFractureTime() > 0 then wound(part, "bones") end
     end
-    local bar = getTexture("media/ui/BodyDamage/DamageBar_Vert.png")
-    local fill = getTexture("media/ui/BodyDamage/DamageBar_Vert_Fill.png")
-    local icon = getTexture("media/ui/Heart_On.png")
-    self:DrawTexture(icon, 122, 10, 1)
-    self:DrawTexture(bar, 127, 38, 1)
+    local bar = cachedHealthTex("media/ui/BodyDamage/DamageBar_Vert.png")
+    local fill = cachedHealthTex("media/ui/BodyDamage/DamageBar_Vert_Fill.png")
+    local icon = cachedHealthTex("media/ui/Heart_On.png")
+    if icon then self:DrawTexture(icon, 122, 10, 1) end
+    if bar then self:DrawTexture(bar, 127, 38, 1) end
     if fill then
       local height = fill:getHeight()
       local visible = math.floor(height * math.max(0, math.min(1, body:getHealth() / 100)))
@@ -847,6 +865,21 @@ end
 
 local pausePanel
 function pzre.bindWorldScreen()
+  if ISPanel then
+    for _, name in ipairs({"BootstrapConnectPopup", "CreditsScreen", "ConnectToServer", "ISScoreboard"}) do
+      if rawget(_G, name) == nil then
+        local stub = ISPanel:derive(name)
+        function stub:new(x, y, w, h)
+          local o = ISPanel.new(self, x or 0, y or 0, w or 1, h or 1)
+          o.background, o.drawBorder = false, false
+          return o
+        end
+        function stub:initialise() ISPanel.initialise(self) end
+        function stub:instantiate() ISPanel.instantiate(self) end
+        _G[name] = stub
+      end
+    end
+  end
   if MainScreen.instance or not ISPanel then return end
   local core = getCore()
   local panel = ISPanel:new(0, 0, core:getScreenWidth(), core:getScreenHeight())
@@ -921,10 +954,12 @@ local function acceptsPointer(element, bounds, viewport)
 end
 
 local brandTexture = nil
+local childScratch = {}
+local rootScratch = {}
 function pzre.renderMods()
   local viewport = {x = 0, y = 0, w = getCore():getScreenWidth(), h = getCore():getScreenHeight()}
   if liveUi == uiScenes.world then UIManager.getMoodleUI(0) end
-  local function paint(element, inherited)
+  local function paint(element, inherited, depth)
     if not visibleForPlayer(element) then
       -- Inventory UI replacements (e.g. FadedsClearViewUI) hide vanilla ISInventoryPage
       -- while reading its .backpacks; keep update() running like stock UIManager.update().
@@ -962,11 +997,19 @@ function pzre.renderMods()
     end
     local childrenClip = pzre.drawClip
     if element.scrollChildren or rawget(element, "maxDrawHeight") then childrenClip = intersect(childrenClip, bounds) end
-    -- Copy before painting (callbacks may reparent), but most elements are leaves with nothing to copy.
+    -- Reuse a depth-indexed scratch array to snapshot children without per-frame table allocations.
     local childCount = #element.children
     if childCount > 0 then
-      local children = table.move(element.children, 1, childCount, 1, {})
-      for _, child in ipairs(children) do if child.parent == element then paint(child, childrenClip) end end
+      local children = childScratch[depth]
+      if not children then children = {} childScratch[depth] = children end
+      local rawChildren = element.children
+      for i = 1, childCount do children[i] = rawChildren[i] end
+      local nextDepth = depth + 1
+      for i = 1, childCount do
+        local child = children[i]
+        children[i] = nil
+        if child and child.parent == element then paint(child, childrenClip, nextDepth) end
+      end
     end
     parentClip = inherited
     pzre.drawOriginX, pzre.drawOriginY = x + element.scrollX, y + element.scrollY
@@ -984,18 +1027,22 @@ function pzre.renderMods()
   local function paintRoot(root)
     local first = #pzre.drawList + 1
     currentRoot = root
-    paint(root, viewport)
+    paint(root, viewport, 1)
     currentRoot = nil
     if replaceNativeUi then
       paintedRoots[root] = {first = first, last = #pzre.drawList}
       if sceneReplacements[root] then markReplacement(root) end
     end
   end
-  local roots = table.move(liveUi, 1, #liveUi, 1, {})
-  for _, root in ipairs(roots) do
+  local rootCount = #liveUi
+  for i = 1, rootCount do rootScratch[i] = liveUi[i] end
+  for i = 1, rootCount do
+    local root = rootScratch[i]
     if root ~= moodleUi and not rawget(root, "alwaysOnTop") then paintRoot(root) end
   end
-  for _, root in ipairs(roots) do
+  for i = 1, rootCount do
+    local root = rootScratch[i]
+    rootScratch[i] = nil
     if root ~= moodleUi and rawget(root, "alwaysOnTop") then paintRoot(root) end
   end
   if replaceNativeUi and liveUi == uiScenes.world and moodleUi then
@@ -1021,7 +1068,7 @@ function pzre.renderMods()
       end
     end
   end
-  if moodleUi and rootView:contains(moodleUi) then paint(moodleUi, viewport) end
+  if moodleUi and rootView:contains(moodleUi) then paint(moodleUi, viewport, 1) end
   pzre.drawOriginX, pzre.drawOriginY, pzre.drawClip = 0, 0, nil
   if replaceNativeUi and liveUi == uiScenes.world and visibleAllUi and showPausedMessage
       and isGamePaused() and not UIManager.isModalVisible() then

@@ -1285,7 +1285,10 @@ namespace PzreWorkshopBridge
                 {
                     try
                     {
-                        string zipPath = CompatibilityReport.ExportDebugBundle(root, preview.Text);
+                        string compatText = profiling
+                            ? (lastLaunch != null && lastLaunch.Matches(root) ? lastLaunch : CurrentReport(root)).Build()
+                            : preview.Text;
+                        string zipPath = CompatibilityReport.ExportDebugBundle(root, compatText);
                         heading.Text = "Saved " + Path.GetFileName(zipPath);
                         Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + zipPath + "\"") { UseShellExecute = true });
                     }

@@ -2646,7 +2646,11 @@ int LuaInventory::changePlayerAttachment(lua_State* l, bool remove) const
 
 int LuaInventory::pushPlayerAttachment(lua_State* l) const
 {
-    const char* location = luaL_checkstring(l, 2);
+    if (!lua_isstring(l, 2)) {
+        lua_pushnil(l);
+        return 1;
+    }
+    const char* location = lua_tostring(l, 2);
     if (const auto native = nativePlayerAttachment(image, context, location)) {
         pushItemById(l, native);
         return 1;
