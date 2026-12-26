@@ -109,6 +109,7 @@ public abstract class IsoGameCharacter extends IsoMovingObject implements IAnima
 
     public void preupdate() { publishAnimationVariables(); }
     public void debugRenderLast() {}
+    public void Kill(IsoGameCharacter killer, HandWeapon weapon, boolean b, CharacterDiedListener listener) {}
 
     @Override public IAnimationVariableSlot getVariable(AnimationVariableHandle handle) {
         return animationVariables().getVariable(handle);

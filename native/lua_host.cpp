@@ -301,17 +301,22 @@ function safety:getCooldown() return 0 end
 function safety:getToggle() return 0 end
 function pzre.playerSafety() return safety end
 local function human(owner)
-    local result = {owner=owner, layers=ArrayList.new()}
+    local result = {owner=owner, layers=ArrayList.new(), hair="", beard=""}
     function result:getBodyVisuals() return self.layers end
     result.blood={}
+    result.dirt={}
     function result:getBlood(part) return self.blood[BloodBodyPartType.ToIndex(part)] or 0 end
     function result:setBlood(part,amount)
         self.blood[BloodBodyPartType.ToIndex(part)]=math.min(1,math.max(0,amount))
     end
-    function result:getHairModel() return self.hair end
-    function result:getBeardModel() return self.beard end
-    function result:setHairModel(name) self.hair=name end
-    function result:setBeardModel(name) self.beard=name end
+    function result:getDirt(part) return self.dirt[BloodBodyPartType.ToIndex(part)] or 0 end
+    function result:setDirt(part,amount)
+        self.dirt[BloodBodyPartType.ToIndex(part)]=math.min(1,math.max(0,amount))
+    end
+    function result:getHairModel() return self.hair or "" end
+    function result:getBeardModel() return self.beard or "" end
+    function result:setHairModel(name) self.hair=name or "" end
+    function result:setBeardModel(name) self.beard=name or "" end
     function result:copyFrom(other)
         if self==other then return end
         self.owner,self.hair,self.beard=other.owner,other:getHairModel(),other:getBeardModel()
@@ -6651,6 +6656,119 @@ if MapSpawnSelect == nil then
       getFixedSpawnRegion = function() return nil end,
     }, { __index = function() return _noop end }),
   }, { __index = function() return _noop end })
+end
+do
+  local function makeRecipeData(recipe)
+    local d = { _recipe = recipe, _inputs = ArrayList.new(), _outputs = ArrayList.new() }
+    function d:getRecipe() return self._recipe end
+    function d:setRecipe(r) self._recipe = r end
+    function d:getAllInputItems() return self._inputs end
+    function d:getAllConsumedItems() return self._inputs end
+    function d:getAllKeepInputItems() return ArrayList.new() end
+    function d:getAllCreatedItems() return self._outputs end
+    function d:canPerform() return self._recipe ~= nil end
+    function d:isCanPerform() return self._recipe ~= nil end
+    function d:perform() return true end
+    return d
+  end
+  local function makeRecipeCollection(list)
+    local nodes = ArrayList.new()
+    if list and type(list.size) == "function" then
+      for i = 0, list:size() - 1 do
+        local r = list:get(i)
+        if r then
+          local node = {
+            _recipe = r,
+            getRecipe = function(self) return self._recipe end,
+            getChildren = function() return ArrayList.new() end,
+            getTitle = function(self) return (self._recipe.getTranslationName and self._recipe:getTranslationName()) or (self._recipe.getName and self._recipe:getName()) or "" end,
+            getType = function() return nil end,
+            getExpandedState = function() return 0 end,
+            setExpandedState = function() end,
+          }
+          nodes:add(node)
+        end
+      end
+    end
+    return {
+      getNodes = function() return nodes end,
+      getAllRecipes = function() return list or ArrayList.new() end,
+      isEmpty = function() return nodes:size() == 0 end,
+    }
+  end
+  local function makeCraftLogic(player, craftBench, isoObject)
+    local allRecipes = (ScriptManager and ScriptManager.instance and ScriptManager.instance.getAllCraftRecipes and ScriptManager.instance:getAllCraftRecipes()) or ArrayList.new()
+    local logic = {
+      _player = player,
+      _craftBench = craftBench,
+      _isoObject = isoObject,
+      _containers = ArrayList.new(),
+      _recipes = allRecipes,
+      _recipe = nil,
+      _recipeData = makeRecipeData(nil),
+      _sortMode = "RecipeName",
+      _style = "list",
+      _listeners = {},
+      _showAll = false,
+      _filter = "",
+      _category = nil,
+    }
+    function logic:getPlayer() return self._player end
+    function logic:getCraftBench() return self._craftBench end
+    function logic:getIsoObject() return self._isoObject end
+    function logic:setContainers(c) self._containers = c or ArrayList.new() end
+    function logic:getContainers() return self._containers end
+    function logic:setRecipes(r) self._recipes = r or ArrayList.new() end
+    function logic:getRecipes() return self._recipes end
+    function logic:getAllRecipes() return self._recipes end
+    function logic:setRecipe(r) self._recipe = r; self._recipeData = makeRecipeData(r) end
+    function logic:getRecipe() return self._recipe end
+    function logic:getRecipeData() return self._recipeData end
+    function logic:setRecipeFromContextClick(r, item) self:setRecipe(r); if item and self._recipeData and self._recipeData._inputs then self._recipeData._inputs:add(item) end end
+    function logic:getFilteredRecipeList() return makeRecipeCollection(self._recipes) end
+    function logic:getCategoryList() return ArrayList.new() end
+    function logic:filterRecipeList(filter, category) self._filter = filter or ""; self._category = category end
+    function logic:sortRecipeList() end
+    function logic:setRecipeSortMode(m) self._sortMode = m or "RecipeName" end
+    function logic:getRecipeSortMode() return self._sortMode end
+    function logic:setSelectedRecipeStyle(s) self._style = s or "list" end
+    function logic:getSelectedRecipeStyle() return self._style end
+    function logic:setShowManualSelectInputs() end
+    function logic:isShowManualSelectInputs() return false end
+    function logic:canPerformCurrentRecipe() return self._recipe ~= nil end
+    function logic:cachedCanPerformCurrentRecipe() return self._recipe ~= nil end
+    function logic:getPossibleCraftCount() return self._recipe and 1 or 0 end
+    function logic:isCraftActionInProgress() return false end
+    function logic:addEventListener(name, fn, target)
+      self._listeners[name] = self._listeners[name] or {}
+      table.insert(self._listeners[name], { fn = fn, target = target })
+    end
+    function logic:triggerEvent(name, ...)
+      local list = self._listeners[name]
+      if not list then return end
+      for _, h in ipairs(list) do
+        if type(h.fn) == "function" then
+          if h.target ~= nil then pcall(h.fn, h.target, ...) else pcall(h.fn, ...) end
+        end
+      end
+    end
+    function logic:shouldShowAll() return self._showAll end
+    function logic:setShowAll(v) self._showAll = not not v end
+    function logic:isManualSelectInputs() return false end
+    function logic:populateInputs() end
+    function logic:updateFloorContainer() end
+    function logic:refresh() end
+    function logic:getCraftTestData() return self._recipeData end
+    function logic:getMulticraftConsumedItems() return ArrayList.new() end
+    function logic:getMulticraftConsumedResources() return ArrayList.new() end
+    return logic
+  end
+  if HandcraftLogic == nil then
+    HandcraftLogic = { new = function(player, craftBench, isoObject) return makeCraftLogic(player, craftBench, isoObject) end }
+  end
+  if BuildLogic == nil then
+    BuildLogic = { new = function(player, craftBench, isoObject) return makeCraftLogic(player, craftBench, isoObject) end }
+  end
 end
 if isBoolean == nil then function isBoolean(object) return type(object) == "boolean" end end
 if isNumber == nil then function isNumber(object) return type(object) == "number" end end

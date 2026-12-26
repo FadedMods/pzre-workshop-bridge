@@ -2071,6 +2071,7 @@ void LuaInventory::expose(lua_State* l)
         add("getTooltip", itemProperty, static_cast<int>(Property::Tooltip));
     }
     add("getTex", itemProperty, static_cast<int>(Property::Icon));
+    add("getIcon", itemProperty, static_cast<int>(Property::Icon));
     add("IsFood", itemProperty, static_cast<int>(Property::IsFood));
     if (fiveAcLayout()) {
         constexpr struct {
