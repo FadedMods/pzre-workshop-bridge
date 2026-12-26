@@ -23,6 +23,7 @@
 #include "java_lua.hpp"
 #include "java_population.hpp"
 #include "java_sandbox.hpp"
+#include "java_ui_bridge.hpp"
 #include "lua_actor_states.hpp"
 #include "lua_array_list.hpp"
 #include "lua_body_damage.hpp"
@@ -2344,6 +2345,7 @@ end
     void hideModUi()
     {
         setNativeUiSuppressed(UiScene::None);
+        clearJavaUiFrame();
         if (modSurfaceShown)
             showModDraw(0, 0, 0, 0, {}, {});
         modSurfaceShown = false;
@@ -2422,6 +2424,8 @@ end
             const auto input = takeModInput();
             if (input.kind == ModPointer::None)
                 break;
+            lastUiMouseX = input.x;
+            lastUiMouseY = input.y;
             if (input.kind == ModPointer::WorldRightClick) {
                 if (stockWidgets && replaceNativeUi && uiScene == UiScene::World) {
                     lua_getglobal(l, "pzre");
@@ -2635,6 +2639,13 @@ end
             publishModelPreviews(std::move(previews));
         if (player && !player->dead && uiScene != UiScene::MainMenu && speech.visible())
             drawPlayerSpeech(draws);
+        {
+            bool anyModal = false;
+            for (const auto& h : hits) {
+                if (h.modal) { anyModal = true; break; }
+            }
+            collectJavaUiFrame(lastUiMouseX, lastUiMouseY, anyModal, stockWidgets && replaceNativeUi, draws, hits);
+        }
         if (draws.empty()) {
             hideModUi();
             return;
@@ -8720,6 +8731,8 @@ private:
     bool unmappedEntered = false;
     bool modNoticeShown = false;
     bool modSurfaceShown = false;
+    int lastUiMouseX = 0;
+    int lastUiMouseY = 0;
     bool replaceNativeUi = false;
     volatile char* nightVision = nullptr;
     bool ownsNightVision = false;

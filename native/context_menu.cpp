@@ -3,6 +3,7 @@
 #include "model_preview.hpp"
 #include "runtime.hpp"
 #include "runtime_performance.hpp"
+#include "ui_vulkan.hpp"
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>
@@ -1766,7 +1767,9 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
     static HFONT font = nullptr;
     static ModSurface surface;
     static uint64_t lastViewpointGeneration = 0;
+    static uint64_t vulkanUiGeneration = 0;
     const bool interactive = nativeUiHooksAvailable();
+    const bool useVulkanUi = interactive && vulkanModUiSupported();
 
     std::vector<uint8_t> vpCopy;
     int vpW = 0, vpH = 0;
@@ -1799,6 +1802,8 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
             cancelModPointer(input);
         if (window && surface.shown)
             ShowWindow(window, SW_HIDE);
+        if (useVulkanUi)
+            publishVulkanModUiFrame(nullptr, 0, 0, ++vulkanUiGeneration, false);
         surface.shown = false;
         return false;
     }
@@ -1806,33 +1811,40 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
     // game window can route by Lua widget bounds, including transparent areas.
     const bool routeThroughGame = f95Layout() || eightELayout();
     const bool hostInput = routeThroughGame && bindGameModInput(search.hwnd);
-    if (!window) {
-        surface.shown = false;
-        WNDCLASSW windowClass{};
-        if (interactive)
-            windowClass.style = CS_DBLCLKS;
-        windowClass.lpfnWndProc = modDrawProc;
-        windowClass.hInstance = GetModuleHandleW(nullptr);
-        windowClass.lpszClassName = L"PzreModDraw";
-        RegisterClassW(&windowClass);
-        const DWORD extended = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
-            (interactive ? 0 : WS_EX_TOPMOST) | (hostInput ? WS_EX_TRANSPARENT : 0);
-        window = CreateWindowExW(extended, L"PzreModDraw", L"", WS_POPUP, 0, 0, 8, 8,
-            search.hwnd, nullptr, windowClass.hInstance, nullptr);
-        if (!window)
-            return false;
+    if (useVulkanUi) {
         if (!font)
             font = modTextFont();
-    }
-    if (!interactive)
-        ensureModMouseHook();
-    else if (GetWindow(window, GW_OWNER) != search.hwnd)
-        SetWindowLongPtrW(window, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(search.hwnd));
-    if (routeThroughGame) {
-        const auto currentStyle = GetWindowLongPtrW(window, GWL_EXSTYLE);
-        const auto style = hostInput ? currentStyle | WS_EX_TRANSPARENT : currentStyle & ~WS_EX_TRANSPARENT;
-        if (style != currentStyle)
-            SetWindowLongPtrW(window, GWL_EXSTYLE, style);
+        if (window)
+            ShowWindow(window, SW_HIDE);
+    } else {
+        if (!window) {
+            surface.shown = false;
+            WNDCLASSW windowClass{};
+            if (interactive)
+                windowClass.style = CS_DBLCLKS;
+            windowClass.lpfnWndProc = modDrawProc;
+            windowClass.hInstance = GetModuleHandleW(nullptr);
+            windowClass.lpszClassName = L"PzreModDraw";
+            RegisterClassW(&windowClass);
+            const DWORD extended = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
+                (interactive ? 0 : WS_EX_TOPMOST) | (hostInput ? WS_EX_TRANSPARENT : 0);
+            window = CreateWindowExW(extended, L"PzreModDraw", L"", WS_POPUP, 0, 0, 8, 8,
+                search.hwnd, nullptr, windowClass.hInstance, nullptr);
+            if (!window)
+                return false;
+            if (!font)
+                font = modTextFont();
+        }
+        if (!interactive)
+            ensureModMouseHook();
+        else if (GetWindow(window, GW_OWNER) != search.hwnd)
+            SetWindowLongPtrW(window, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(search.hwnd));
+        if (routeThroughGame) {
+            const auto currentStyle = GetWindowLongPtrW(window, GWL_EXSTYLE);
+            const auto style = hostInput ? currentStyle | WS_EX_TRANSPARENT : currentStyle & ~WS_EX_TRANSPARENT;
+            if (style != currentStyle)
+                SetWindowLongPtrW(window, GWL_EXSTYLE, style);
+        }
     }
     modHits = hits;
     RECT client{0, 0, width > 8 ? width : 1920, height > 8 ? height : 1080};
@@ -1852,6 +1864,11 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
     }
     if (surface.shown && surface.width == pixelWidth && surface.height == pixelHeight &&
         surface.commands == commands && surface.inputMask == pointerMask && vpGen == lastViewpointGeneration) {
+        if (useVulkanUi) {
+            if (replacementVisible)
+                *replacementVisible = surface.replacementVisible;
+            return true;
+        }
         if (surface.origin.x != origin.x || surface.origin.y != origin.y) {
             if (UpdateLayeredWindow(window, nullptr, &origin, nullptr, nullptr, nullptr, 0, nullptr, 0))
                 surface.origin = origin;
@@ -1862,11 +1879,10 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
             return true;
         }
     }
-    // Throttle passive HUD repaints to ~30 Hz (33 ms) so synchronous DWM layered-window
-    // commits don't stall every 60 FPS gameplay frame when HUD bars animate. Commit immediately
-    // on pointer activity, window resize/move, first show, or Viewpoint overlay frames.
+    // Throttle passive HUD repaints to ~30 Hz (33 ms) only on the legacy Win32 layered-window path.
+    // Vulkan in-swapchain compositing runs asynchronously on the GPU with zero DWM stall.
     const ULONGLONG nowTick = GetTickCount64();
-    if (!hasViewpoint && surface.shown && surface.width == pixelWidth && surface.height == pixelHeight &&
+    if (!useVulkanUi && !hasViewpoint && surface.shown && surface.width == pixelWidth && surface.height == pixelHeight &&
         surface.origin.x == origin.x && surface.origin.y == origin.y &&
         surface.inputMask == pointerMask && modClicks.empty() &&
         (nowTick - surface.lastCommitTick) < 33) {
@@ -1975,13 +1991,13 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
         }
         else if (command.kind == "model") {
             const auto area = drawBounds(pixelWidth, pixelHeight, command, command.x, command.y, command.w, command.h);
-            // A small alpha keeps the stock widget clickable over the native portrait.
-            const uint32_t pixel = interactive ? 0x01000000 : 0;
+            // On Vulkan in-swapchain UI, 0 alpha cuts a crystal-clear hole for the 3D portrait.
+            // On legacy layered windows, 1 alpha keeps Win32 hit-testing active over the portrait.
+            const uint32_t pixel = (!useVulkanUi && interactive) ? 0x01000000 : 0;
             const bool hasArea = !IsRectEmpty(&area);
-            painted = pixel != 0 && hasArea;
+            painted = hasArea;
             if (hasArea) {
-                if (painted)
-                    includeDirty(area);
+                includeDirty(area);
                 for (LONG row = area.top; row < area.bottom; ++row) {
                     auto* first = reinterpret_cast<uint32_t*>(bits + row * pitch) + area.left;
                     std::fill_n(first, area.right - area.left, pixel);
@@ -2016,11 +2032,14 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
             uploadDirty.bottom = std::max(uploadDirty.bottom, surface.lastDirty.bottom);
         }
     }
-    SIZE size{pixelWidth, pixelHeight};
-    POINT source{0, 0};
-    BLENDFUNCTION blendFunction{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
     bool shown = false;
-    if (visible) {
+    if (useVulkanUi) {
+        publishVulkanModUiFrame(surface.pixels, pixelWidth, pixelHeight, ++vulkanUiGeneration, visible);
+        shown = visible;
+    } else if (visible) {
+        SIZE size{pixelWidth, pixelHeight};
+        POINT source{0, 0};
+        BLENDFUNCTION blendFunction{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
         if (surface.shown && surface.origin.x == origin.x && surface.origin.y == origin.y &&
             !IsRectEmpty(&uploadDirty)) {
             UPDATELAYEREDWINDOWINFO info{};
@@ -2042,7 +2061,7 @@ bool showModDraw(int x, int y, int width, int height, const std::vector<ModDraw>
     surface.hasDirty = true;
     surface.lastCommitTick = nowTick;
     ReleaseDC(nullptr, screen);
-    if (shown != surface.shown)
+    if (!useVulkanUi && shown != surface.shown)
         ShowWindow(window, shown ? SW_SHOWNA : SW_HIDE);
     surface.shown = shown;
     surface.replacementVisible = shown && paintedReplacement;

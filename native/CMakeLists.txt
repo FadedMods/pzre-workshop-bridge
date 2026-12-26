@@ -24,7 +24,7 @@ add_library(PzreWorkshopRuntime SHARED engine.cpp lua_host.cpp lua_inventory.cpp
 target_sources(PzreWorkshopRuntime PRIVATE fpe_simulation.cpp java_actors.cpp java_transactions.cpp actor_pose.cpp ragdoll_bridge.cpp
     native_survivors.cpp survivor_draw.cpp survivor_state.cpp survivor_traversal.cpp survivor_equipment.cpp animation_variables.cpp
     lua_array_list.cpp directx_mesh.cpp fish_school.cpp item_model_render.cpp java_item_factory.cpp
-    java_game_time.cpp java_input.cpp lua_body_damage.cpp lua_vitals.cpp world_lifecycle.cpp ui_sound.cpp fork_perspective.cpp fpe_vulkan.cpp viewpoint_vulkan.cpp
+    java_game_time.cpp java_input.cpp lua_body_damage.cpp lua_vitals.cpp world_lifecycle.cpp ui_sound.cpp fork_perspective.cpp fpe_vulkan.cpp viewpoint_vulkan.cpp ui_vulkan.cpp java_ui_bridge.cpp
     fpe_actor_channel.cpp fpe_actor_gpu.cpp weapon_bridge.cpp weapon_accessories.cpp climate.cpp zombie_melee.cpp lua_zombies.cpp zombie_updates.cpp
     zombie_motion.cpp zombie_visuals.cpp survivor_locomotion.cpp player_motion.cpp model_preview.cpp lua_sandbox.cpp java_sandbox.cpp
     craft_recipes.cpp craft_recipe_rules.cpp craft_recipe_script.cpp craft_outcomes.cpp lua_craft_recipes.cpp java_craft_recipes.cpp

@@ -84,13 +84,63 @@ public class UIElement implements UIElementInterface {
         controls.clear();
     }
 
-    /** Stock texture draw entry points: the fork composites UI itself. */
-    public void DrawTexture(Texture texture, double x, double y, double alpha) { }
-    public void DrawTextureScaled(Texture texture, double x, double y, double width, double height, double alpha) { }
+    /** Unified Bridge UI draw entry points wired directly into PZ:RE's Vulkan UI compositor. */
+    public void DrawTexture(Texture texture, double x, double y, double alpha) {
+        if (texture == null || alpha <= 0.0) return;
+        UIManager.nativeDrawTexture(texture.getName(), getAbsoluteX() + x, getAbsoluteY() + y,
+            texture.getWidth(), texture.getHeight(), 1.0, 1.0, 1.0, alpha);
+    }
+    public void DrawTextureScaled(Texture texture, double x, double y, double width, double height, double alpha) {
+        if (texture == null || width <= 0.0 || height <= 0.0 || alpha <= 0.0) return;
+        UIManager.nativeDrawTexture(texture.getName(), getAbsoluteX() + x, getAbsoluteY() + y,
+            width, height, 1.0, 1.0, 1.0, alpha);
+    }
     public void DrawUVSliceTexture(Texture texture, double x, double y, double width, double height,
-                                   Color color, double u1, double v1, double u2, double v2) { }
+                                   Color color, double u1, double v1, double u2, double v2) {
+        if (texture == null || width <= 0.0 || height <= 0.0) return;
+        double r = color != null ? color.r : 1.0;
+        double g = color != null ? color.g : 1.0;
+        double b = color != null ? color.b : 1.0;
+        double a = color != null ? color.a : 1.0;
+        if (a <= 0.0) return;
+        UIManager.nativeDrawTexture(texture.getName(), getAbsoluteX() + x, getAbsoluteY() + y,
+            width, height, r, g, b, a);
+    }
     public void DrawTextureScaledColor(Texture texture, double x, double y, double width, double height,
-                                       double red, double green, double blue, double alpha) { }
+                                       double red, double green, double blue, double alpha) {
+        if (width <= 0.0 || height <= 0.0 || alpha <= 0.0) return;
+        if (texture == null) {
+            UIManager.nativeDrawRect(getAbsoluteX() + x, getAbsoluteY() + y, width, height, red, green, blue, alpha);
+            return;
+        }
+        UIManager.nativeDrawTexture(texture.getName(), getAbsoluteX() + x, getAbsoluteY() + y,
+            width, height, red, green, blue, alpha);
+    }
+    public void DrawRect(double x, double y, double width, double height, double alpha,
+                         double red, double green, double blue) {
+        if (width <= 0.0 || height <= 0.0 || alpha <= 0.0) return;
+        UIManager.nativeDrawRect(getAbsoluteX() + x, getAbsoluteY() + y, width, height, red, green, blue, alpha);
+    }
+    public void DrawText(UIFont font, String text, double x, double y,
+                         double red, double green, double blue, double alpha) {
+        if (text == null || text.isEmpty() || alpha <= 0.0) return;
+        int sz = font != null ? font.size : 14;
+        UIManager.nativeDrawText(sz, getAbsoluteX() + x, getAbsoluteY() + y, text, red, green, blue, alpha);
+    }
+    public void DrawTextCentre(UIFont font, String text, double x, double y,
+                               double red, double green, double blue, double alpha) {
+        if (text == null || text.isEmpty() || alpha <= 0.0) return;
+        int sz = font != null ? font.size : 14;
+        int w = TextManager.instance.MeasureStringX(font != null ? font : UIFont.Small, text);
+        UIManager.nativeDrawText(sz, getAbsoluteX() + x - w * 0.5, getAbsoluteY() + y, text, red, green, blue, alpha);
+    }
+    public void DrawTextRight(UIFont font, String text, double x, double y,
+                              double red, double green, double blue, double alpha) {
+        if (text == null || text.isEmpty() || alpha <= 0.0) return;
+        int sz = font != null ? font.size : 14;
+        int w = TextManager.instance.MeasureStringX(font != null ? font : UIFont.Small, text);
+        UIManager.nativeDrawText(sz, getAbsoluteX() + x - w, getAbsoluteY() + y, text, red, green, blue, alpha);
+    }
 
     @Override public Boolean isIgnoreLossControl() { return ignoreLossControl; }
     @Override public Boolean isFollowGameWorld() { return followGameWorld; }

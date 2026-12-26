@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <fstream>
 #include "java_menu.hpp"
+#include "java_ui_bridge.hpp"
 #include "java_thread.hpp"
 #include "java_population.hpp"
 #include "java_values.hpp"
@@ -301,6 +302,9 @@ std::optional<std::string> legacyWardrobe(JavaVM* vm, JNIEnv* env, const fs::pat
     if (!bindJavaMenu(vm, env))
         log("Java main-menu binding unavailable");
     checkJava(env, "Bind Java main menu");
+    if (!bindJavaUiBridge(vm, env))
+        log("Java UI bridge binding unavailable");
+    checkJava(env, "Bind Java UI bridge");
     if (!bindFjlRuntime(vm, env)) {
         checkJava(env, "Bind the FJL gameplay runtime");
         log("FJL gameplay runtime is unavailable");
@@ -453,6 +457,9 @@ std::optional<std::string> bootJava(const Config& config, ItemEdits& items, cons
     const bool viewpointOverlayBound = bindViewpointOverlay(env);
     if (!checkJava(env, "Bind the Viewpoint overlay surface") || !viewpointOverlayBound)
         log("Viewpoint overlay surface is unavailable");
+    const bool javaUiBound = bindJavaUiBridge(attached.vm, env);
+    if (!checkJava(env, "Bind the unified Java UI bridge") || !javaUiBound)
+        log("Unified Java UI bridge is unavailable");
     if (ef4Layout()) {
         const bool soundBound = bindJavaUiSound(env);
         if (!checkJava(env, "Bind the native UI sound mixer") || !soundBound)

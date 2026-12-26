@@ -39,11 +39,47 @@ public final class UIManager {
     private UIManager() {
     }
 
-    public static void DrawTexture(Texture texture, double x, double y) { }
+    public static void DrawTexture(Texture texture, double x, double y) {
+        if (texture == null) return;
+        nativeDrawTexture(texture.getName(), x, y, texture.getWidth(), texture.getHeight(), 1.0, 1.0, 1.0, 1.0);
+    }
     public static void DrawTexture(Texture texture, double x, double y,
-                                   double width, double height, double alpha) { }
-    public static void update() { }
-    public static void render() { }
+                                   double width, double height, double alpha) {
+        if (texture == null || width <= 0.0 || height <= 0.0 || alpha <= 0.0) return;
+        nativeDrawTexture(texture.getName(), x, y, width, height, 1.0, 1.0, 1.0, alpha);
+    }
+    public static void update() {
+        if (!visibleAllUi || suspend) return;
+        for (int i = 0; i < UI.size(); i++) {
+            UIElementInterface el = UI.get(i);
+            if (el != null && Boolean.TRUE.equals(el.isVisible())) {
+                try { el.update(); } catch (Throwable ignored) { }
+            }
+        }
+    }
+    public static void render() {
+        if (!visibleAllUi || suspend) return;
+        for (int i = 0; i < UI.size(); i++) {
+            UIElementInterface el = UI.get(i);
+            if (el != null && Boolean.TRUE.equals(el.isVisible())) {
+                try {
+                    Double ex = el.getX(), ey = el.getY(), ew = el.getWidth(), eh = el.getHeight();
+                    if (ex != null && ey != null && ew != null && eh != null && ew > 0 && eh > 0) {
+                        nativeRegisterHit((int) Math.round(ex), (int) Math.round(ey),
+                            (int) Math.round(ew), (int) Math.round(eh), el.isModalVisible());
+                    }
+                    el.render();
+                } catch (Throwable ignored) { }
+            }
+        }
+    }
+    public static void nativeTickAndRender(int mouseX, int mouseY) {
+        lastMouseX = mouseX;
+        lastMouseY = mouseY;
+        if (UI.isEmpty()) return;
+        update();
+        render();
+    }
     public static IsoObjectPicker.ClickObject getPicked() { return picked; }
     public static ArrayList<UIElementInterface> getUI() { return UI; }
     public static SpeedControls getSpeedControls() {
@@ -58,13 +94,26 @@ public final class UIManager {
     public static Vector2 getPickedTile() { return PickedTile; }
     public static double getMillisSinceLastUpdate() { return 0.0; }
     public static double getSecondsSinceLastUpdate() { return 0.0; }
-    public static boolean isModalVisible() { return false; }
+    public static boolean isModalVisible() { return nativeIsModalVisible(); }
+    public static boolean isReplacementActive() { return nativeIsReplacementActive(); }
     public static void addUI(UIElementInterface element) {
         if (element != null && !UI.contains(element)) UI.add(element);
     }
     public static void removeUI(UIElementInterface element) {
         UI.remove(element);
     }
+
+    public static native void nativeDrawRect(double x, double y, double w, double h,
+                                             double r, double g, double b, double a);
+    public static native void nativeDrawTexture(String path, double x, double y, double w, double h,
+                                                double r, double g, double b, double a);
+    public static native void nativeDrawText(int fontSize, double x, double y, String text,
+                                             double r, double g, double b, double a);
+    public static native void nativeRegisterHit(int x, int y, int w, int h, boolean modal);
+    public static native int nativeGetMouseX();
+    public static native int nativeGetMouseY();
+    public static native boolean nativeIsModalVisible();
+    public static native boolean nativeIsReplacementActive();
     /** Stock per-player screen fade state. */
     public static class FadeInfo {
         public int playerIndex;

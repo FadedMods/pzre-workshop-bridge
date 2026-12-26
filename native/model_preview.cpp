@@ -5,6 +5,7 @@
 #include "native_survivors.hpp"
 #include "runtime.hpp"
 #include "save_hooks.hpp"
+#include "ui_vulkan.hpp"
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -456,7 +457,7 @@ bool drawModUi(NativeUiDraw original, void* command, void* draw, void* viewport,
         targetRva = fiveAcWindowTargetRva;
     if (target != image + targetRva)
         return true;
-    constexpr size_t capacity = previewTargets + 2;
+    constexpr size_t capacity = previewTargets + 3;
     std::array<NativeRect, capacity> clips{};
     std::array<UiCommand, capacity * 2> commands{};
     std::array<UiImage, capacity> images{};
@@ -483,6 +484,14 @@ bool drawModUi(NativeUiDraw original, void* command, void* draw, void* viewport,
             const auto& portrait = presented[i];
             add(portrait.clip, {portrait.rectangle, {0, 0, 256, 512}, {1, 1, 1, 1}, portrait.texture});
         }
+    }
+    uint32_t uiTexture = 0;
+    int uiWidth = 0;
+    int uiHeight = 0;
+    if (viewport && prepareVulkanModUiQuad(image, command, context, uiTexture, uiWidth, uiHeight)) {
+        const auto size = read<NativeExtent>(viewport);
+        const NativeRect window{0, 0, static_cast<float>(size.width), static_cast<float>(size.height)};
+        add(window, {window, {0, 0, uiWidth, uiHeight}, {1, 1, 1, 1}, uiTexture});
     }
     if (count) {
         UiBatch batch{{clips.data(), count}, {commands.data(), 2 * count}, {}, {}, {images.data(), count}, {}, {}};
