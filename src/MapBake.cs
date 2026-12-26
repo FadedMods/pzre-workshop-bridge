@@ -137,7 +137,7 @@ namespace PzreWorkshopBridge
             // Emit asset redirects for baked town/ and worldmap/ files (only when bake succeeded, plus merged spawns.txt).
             if (bakedCells)
             {
-                foreach (string domain in new[] { "town", "worldmap" })
+                foreach (string domain in new[] { "town", "worldmap", "worldgen", "textures" })
                 {
                     string domainDir = Path.Combine(cacheRoot, domain);
                     if (!Directory.Exists(domainDir)) continue;
@@ -1396,11 +1396,11 @@ namespace PzreWorkshopBridge
                 string bakeLogPath = Path.Combine(cacheRoot, "pzrbak.log");
                 int bakeCellFiles = maps.Sum(m => m.CellFiles.Count);
                 string threadArg = bakeCellFiles > 1000 ? " -threads:4" : "";
-                // Pass 1: required map domains (town, basement, worldmap, tree_bands, zombie_nav, sprite_model).
+                // Pass 1: required map domains (town, basement, worldmap, worldgen, tree_bands, zombie_nav, sprite_model).
                 string pass1Log;
                 bool ok = RunPzrbakCommand(forkRoot, pzrbak,
                     "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +
-                    "\" -domain:town,basement,worldmap,tree_bands,zombie_nav,sprite_model" + threadArg + " -yes -progress:none",
+                    "\" -domain:town,basement,worldmap,worldgen,tree_bands,zombie_nav,sprite_model" + threadArg + " -yes -progress:none",
                     900000, out pass1Log);
                 try { File.WriteAllText(bakeLogPath, "=== PASS 1 (ok=" + ok + ", standalone=" + standalone + ") ===\r\n" + pass1Log + "\r\n", new UTF8Encoding(false)); } catch { }
                 if (!ok) return false;
@@ -1560,7 +1560,7 @@ namespace PzreWorkshopBridge
             bool standalone)
         {
             var sb = new StringBuilder();
-            sb.Append("mapbake-v12|standalone=").Append(standalone ? "1" : "0").Append('\n');
+            sb.Append("mapbake-v13|standalone=").Append(standalone ? "1" : "0").Append('\n');
             if (File.Exists(pzrbak))
             {
                 var fi = new FileInfo(pzrbak);
