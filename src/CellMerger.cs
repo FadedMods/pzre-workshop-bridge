@@ -1,8 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace PzreWorkshopBridge
 {
@@ -14,6 +18,84 @@ namespace PzreWorkshopBridge
     /// </summary>
     internal static class CellMerger
     {
+        internal enum OverlapMode
+        {
+            AutoMerge = 0,
+            PreferOnConflict = 1,
+            ForceWholeCell = 2
+        }
+
+        internal sealed class MapOverlapPolicy
+        {
+            internal OverlapMode Mode = OverlapMode.AutoMerge;
+            internal string PreferredMod = "";
+        }
+
+        internal sealed class CellPreviewResult
+        {
+            internal Bitmap TerrainBitmap;
+            internal int ChunkW;
+            internal int ChunkH;
+            internal int ChunksPerSide;
+            internal int[] ChunkOwner;
+            internal bool[] ChunkConflict;
+            internal string[] SourceNames;
+            internal MergeStats Stats;
+        }
+
+        internal static string PolicyFilePath()
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PZRE-Workshop-Bridge");
+            return Path.Combine(dir, "map-overlaps.json");
+        }
+
+        internal static Dictionary<string, MapOverlapPolicy> LoadPolicies()
+        {
+            var map = new Dictionary<string, MapOverlapPolicy>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                string path = PolicyFilePath();
+                if (!File.Exists(path)) return map;
+                string txt = File.ReadAllText(path, Encoding.UTF8);
+                var rx = new Regex(@"""([^""]+)""\s*:\s*\{\s*""mode""\s*:\s*""([^""]+)""\s*,\s*""mod""\s*:\s*""([^""]*)""\s*\}", RegexOptions.Compiled);
+                foreach (Match m in rx.Matches(txt))
+                {
+                    OverlapMode mode = OverlapMode.AutoMerge;
+                    string ms = m.Groups[2].Value;
+                    if (ms.Equals("PreferOnConflict", StringComparison.OrdinalIgnoreCase)) mode = OverlapMode.PreferOnConflict;
+                    else if (ms.Equals("ForceWholeCell", StringComparison.OrdinalIgnoreCase)) mode = OverlapMode.ForceWholeCell;
+                    map[m.Groups[1].Value] = new MapOverlapPolicy { Mode = mode, PreferredMod = m.Groups[3].Value };
+                }
+            }
+            catch { }
+            return map;
+        }
+
+        internal static void SavePolicies(Dictionary<string, MapOverlapPolicy> policies)
+        {
+            try
+            {
+                string path = PolicyFilePath();
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                var sb = new StringBuilder();
+                sb.AppendLine("{");
+                var items = policies.Where(kv => kv.Value != null && kv.Value.Mode != OverlapMode.AutoMerge).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToList();
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var kv = items[i];
+                    string key = kv.Key.Replace("\\", "\\\\").Replace("\"", "\\\"");
+                    string mod = (kv.Value.PreferredMod ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
+                    sb.Append("  \"").Append(key).Append("\": { \"mode\": \"").Append(kv.Value.Mode.ToString())
+                      .Append("\", \"mod\": \"").Append(mod).Append("\" }");
+                    if (i + 1 < items.Count) sb.Append(',');
+                    sb.AppendLine();
+                }
+                sb.AppendLine("}");
+                File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
         internal sealed class CellLayerInput
         {
             internal string ModId;
@@ -81,7 +163,8 @@ namespace PzreWorkshopBridge
         }
 
         internal static bool MergeCell(string vanillaHeaderPath, string vanillaPackPath,
-            List<CellLayerInput> modLayers, string outHeaderPath, string outPackPath, out MergeStats stats)
+            List<CellLayerInput> modLayers, string outHeaderPath, string outPackPath, out MergeStats stats,
+            MapOverlapPolicy policy = null)
         {
             stats = null;
             if (modLayers == null || modLayers.Count < 2)
@@ -124,89 +207,13 @@ namespace PzreWorkshopBridge
                     vanilla = null;
 
                 int numChunks = chunksPerSide * chunksPerSide;
-                // Sources: 0 = vanilla (may be null), 1..parsedMods.Count = mod layers in load order.
                 var allSources = new ParsedCell[parsedMods.Count + 1];
                 allSources[0] = vanilla;
                 for (int i = 0; i < parsedMods.Count; i++)
                     allSources[i + 1] = parsedMods[i];
 
-                // Compute per-mod dirty/occupied chunk masks.
-                var modTouched = new bool[parsedMods.Count][];
-                for (int m = 0; m < parsedMods.Count; m++)
-                {
-                    var cell = parsedMods[m];
-                    var touched = new bool[numChunks];
-                    for (int c = 0; c < numChunks; c++)
-                    {
-                        if (vanilla != null)
-                            touched[c] = cell.Chunks[c].CanonicalHash != vanilla.Chunks[c].CanonicalHash;
-                        else
-                            touched[c] = cell.Chunks[c].HasAnyTile;
-                    }
-
-                    // Keep whole building footprints together when any chunk of a building is touched.
-                    foreach (var bldg in cell.Buildings)
-                    {
-                        var bldgChunks = new HashSet<int>();
-                        bool anyTouched = false;
-                        foreach (int rIdx in bldg)
-                        {
-                            if (rIdx < 0 || rIdx >= cell.Rooms.Count) continue;
-                            foreach (var rect in cell.Rooms[rIdx].Rects)
-                            {
-                                int x0 = Math.Max(0, rect.X / chunkW);
-                                int y0 = Math.Max(0, rect.Y / chunkH);
-                                int x1 = Math.Min(chunksPerSide - 1, (rect.X + Math.Max(1, rect.W) - 1) / chunkW);
-                                int y1 = Math.Min(chunksPerSide - 1, (rect.Y + Math.Max(1, rect.H) - 1) / chunkH);
-                                for (int cx = x0; cx <= x1; cx++)
-                                    for (int cy = y0; cy <= y1; cy++)
-                                    {
-                                        int ci = cx * chunksPerSide + cy;
-                                        bldgChunks.Add(ci);
-                                        if (touched[ci]) anyTouched = true;
-                                    }
-                            }
-                        }
-                        if (anyTouched)
-                        {
-                            foreach (int ci in bldgChunks)
-                                touched[ci] = true;
-                        }
-                    }
-                    modTouched[m] = touched;
-                }
-
-                // Resolve winning source per chunk (later mod wins true chunk-level conflicts).
-                var owner = new int[numChunks];
-                stats = new MergeStats { TotalChunks = numChunks };
-                for (int c = 0; c < numChunks; c++)
-                {
-                    int win = vanilla != null ? 0 : parsedMods.Count; // default vanilla or last mod if no vanilla
-                    int touchCount = 0;
-                    for (int m = 0; m < parsedMods.Count; m++)
-                    {
-                        if (modTouched[m][c])
-                        {
-                            win = m + 1;
-                            touchCount++;
-                        }
-                    }
-                    owner[c] = win;
-                    if (win == 0)
-                    {
-                        stats.VanillaChunks++;
-                    }
-                    else
-                    {
-                        stats.MergedModChunks++;
-                        if (touchCount > 1)
-                            stats.ConflictChunks++;
-                        string id = allSources[win].SourceId;
-                        int prev;
-                        stats.ChunksByMod.TryGetValue(id, out prev);
-                        stats.ChunksByMod[id] = prev + 1;
-                    }
-                }
+                bool[] conflicts;
+                int[] owner = ResolveChunkOwnership(vanilla, parsedMods, allSources, chunkW, chunkH, chunksPerSide, policy, out stats, out conflicts);
 
                 // Determine unified Z range across all winning sources.
                 int mergedMinZ = int.MaxValue;
@@ -670,6 +677,282 @@ namespace PzreWorkshopBridge
                 for (int i = 0; i < numChunks; i++)
                     bw.Write(offsets[i]);
             }
+        }
+
+        private static int[] ResolveChunkOwnership(ParsedCell vanilla, List<ParsedCell> parsedMods,
+            ParsedCell[] allSources, int chunkW, int chunkH, int chunksPerSide, MapOverlapPolicy policy,
+            out MergeStats stats, out bool[] conflictMask)
+        {
+            int numChunks = chunksPerSide * chunksPerSide;
+            var modTouched = new bool[parsedMods.Count][];
+            for (int m = 0; m < parsedMods.Count; m++)
+            {
+                var cell = parsedMods[m];
+                var touched = new bool[numChunks];
+                for (int c = 0; c < numChunks; c++)
+                {
+                    if (vanilla != null)
+                        touched[c] = cell.Chunks[c].CanonicalHash != vanilla.Chunks[c].CanonicalHash;
+                    else
+                        touched[c] = cell.Chunks[c].HasAnyTile;
+                }
+
+                foreach (var bldg in cell.Buildings)
+                {
+                    var bldgChunks = new HashSet<int>();
+                    bool anyTouched = false;
+                    foreach (int rIdx in bldg)
+                    {
+                        if (rIdx < 0 || rIdx >= cell.Rooms.Count) continue;
+                        foreach (var rect in cell.Rooms[rIdx].Rects)
+                        {
+                            int x0 = Math.Max(0, rect.X / chunkW);
+                            int y0 = Math.Max(0, rect.Y / chunkH);
+                            int x1 = Math.Min(chunksPerSide - 1, (rect.X + Math.Max(1, rect.W) - 1) / chunkW);
+                            int y1 = Math.Min(chunksPerSide - 1, (rect.Y + Math.Max(1, rect.H) - 1) / chunkH);
+                            for (int cx = x0; cx <= x1; cx++)
+                                for (int cy = y0; cy <= y1; cy++)
+                                {
+                                    int ci = cx * chunksPerSide + cy;
+                                    bldgChunks.Add(ci);
+                                    if (touched[ci]) anyTouched = true;
+                                }
+                        }
+                    }
+                    if (anyTouched)
+                    {
+                        foreach (int ci in bldgChunks)
+                            touched[ci] = true;
+                    }
+                }
+                modTouched[m] = touched;
+            }
+
+            int preferredIdx = -1;
+            if (policy != null && !string.IsNullOrEmpty(policy.PreferredMod))
+            {
+                for (int m = 0; m < parsedMods.Count; m++)
+                {
+                    if (parsedMods[m].SourceId.Equals(policy.PreferredMod, StringComparison.OrdinalIgnoreCase))
+                    {
+                        preferredIdx = m;
+                        break;
+                    }
+                }
+            }
+
+            var owner = new int[numChunks];
+            conflictMask = new bool[numChunks];
+            stats = new MergeStats { TotalChunks = numChunks };
+
+            if (policy != null && policy.Mode == OverlapMode.ForceWholeCell && preferredIdx >= 0)
+            {
+                int forcedSource = preferredIdx + 1;
+                string forcedId = allSources[forcedSource].SourceId;
+                for (int c = 0; c < numChunks; c++)
+                {
+                    owner[c] = forcedSource;
+                    int touches = 0;
+                    for (int m = 0; m < parsedMods.Count; m++)
+                        if (modTouched[m][c]) touches++;
+                    if (touches > 1)
+                    {
+                        conflictMask[c] = true;
+                        stats.ConflictChunks++;
+                    }
+                }
+                stats.MergedModChunks = numChunks;
+                stats.ChunksByMod[forcedId] = numChunks;
+                return owner;
+            }
+
+            for (int c = 0; c < numChunks; c++)
+            {
+                int win = vanilla != null ? 0 : parsedMods.Count;
+                int touchCount = 0;
+                for (int m = 0; m < parsedMods.Count; m++)
+                {
+                    if (modTouched[m][c])
+                    {
+                        win = m + 1;
+                        touchCount++;
+                    }
+                }
+                if (touchCount > 1)
+                {
+                    conflictMask[c] = true;
+                    if (policy != null && policy.Mode == OverlapMode.PreferOnConflict &&
+                        preferredIdx >= 0 && modTouched[preferredIdx][c])
+                    {
+                        win = preferredIdx + 1;
+                    }
+                }
+                owner[c] = win;
+                if (win == 0)
+                {
+                    stats.VanillaChunks++;
+                }
+                else
+                {
+                    stats.MergedModChunks++;
+                    if (touchCount > 1)
+                        stats.ConflictChunks++;
+                    string id = allSources[win].SourceId;
+                    int prev;
+                    stats.ChunksByMod.TryGetValue(id, out prev);
+                    stats.ChunksByMod[id] = prev + 1;
+                }
+            }
+            return owner;
+        }
+
+        internal static CellPreviewResult AnalyzeAndPreviewCell(string vanillaHeaderPath, string vanillaPackPath,
+            List<CellLayerInput> modLayers, MapOverlapPolicy policy = null)
+        {
+            if (modLayers == null || modLayers.Count == 0)
+                return null;
+            try
+            {
+                ParsedCell vanilla = null;
+                if (!string.IsNullOrEmpty(vanillaHeaderPath) && !string.IsNullOrEmpty(vanillaPackPath) &&
+                    File.Exists(vanillaHeaderPath) && File.Exists(vanillaPackPath))
+                {
+                    vanilla = ParseCell("Vanilla", vanillaHeaderPath, vanillaPackPath);
+                }
+
+                var parsedMods = new List<ParsedCell>();
+                foreach (var layer in modLayers)
+                {
+                    if (string.IsNullOrEmpty(layer.HeaderPath) || string.IsNullOrEmpty(layer.PackPath) ||
+                        !File.Exists(layer.HeaderPath) || !File.Exists(layer.PackPath))
+                        continue;
+                    var p = ParseCell(layer.ModId ?? "mod", layer.HeaderPath, layer.PackPath);
+                    if (p != null) parsedMods.Add(p);
+                }
+                if (parsedMods.Count == 0) return null;
+
+                int chunkW = parsedMods[0].ChunkW;
+                int chunkH = parsedMods[0].ChunkH;
+                int chunksPerSide = parsedMods[0].ChunksPerSide;
+                parsedMods = parsedMods.Where(m => m.ChunkW == chunkW && m.ChunkH == chunkH && m.ChunksPerSide == chunksPerSide).ToList();
+                if (parsedMods.Count == 0) return null;
+                if (vanilla != null && (vanilla.ChunkW != chunkW || vanilla.ChunkH != chunkH || vanilla.ChunksPerSide != chunksPerSide))
+                    vanilla = null;
+
+                var allSources = new ParsedCell[parsedMods.Count + 1];
+                allSources[0] = vanilla;
+                var sourceNames = new string[parsedMods.Count + 1];
+                sourceNames[0] = "Vanilla";
+                for (int i = 0; i < parsedMods.Count; i++)
+                {
+                    allSources[i + 1] = parsedMods[i];
+                    sourceNames[i + 1] = parsedMods[i].SourceId;
+                }
+
+                MergeStats stats;
+                bool[] conflicts;
+                int[] owner = ResolveChunkOwnership(vanilla, parsedMods, allSources, chunkW, chunkH, chunksPerSide, policy, out stats, out conflicts);
+
+                int sidePx = chunksPerSide * chunkW;
+                var bmp = new Bitmap(sidePx, sidePx, PixelFormat.Format32bppArgb);
+                var data = bmp.LockBits(new Rectangle(0, 0, sidePx, sidePx), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+                try
+                {
+                    var pixels = new int[sidePx * sidePx];
+                    int bg = unchecked((int)0xFF14181E);
+                    for (int i = 0; i < pixels.Length; i++) pixels[i] = bg;
+
+                    // Pre-classify each source's tile table into ARGB colors for fast preview rendering.
+                    var tileColors = new int[allSources.Length][];
+                    for (int s = 0; s < allSources.Length; s++)
+                    {
+                        var src = allSources[s];
+                        if (src == null) continue;
+                        var arr = new int[src.Tiles.Count];
+                        for (int t = 0; t < src.Tiles.Count; t++)
+                            arr[t] = ClassifyTileColor(src.Tiles[t]);
+                        tileColors[s] = arr;
+                    }
+
+                    for (int cx = 0; cx < chunksPerSide; cx++)
+                    {
+                        for (int cy = 0; cy < chunksPerSide; cy++)
+                        {
+                            int ci = cx * chunksPerSide + cy;
+                            int sIdx = owner[ci];
+                            var src = allSources[sIdx];
+                            if (src == null) continue;
+                            var ch = src.Chunks[ci];
+                            var tCols = tileColors[sIdx];
+                            int zStart = Math.Max(src.MinZ, 0);
+                            for (int lx = 0; lx < chunkW; lx++)
+                            {
+                                int px = cx * chunkW + lx;
+                                for (int ly = 0; ly < chunkH; ly++)
+                                {
+                                    int py = cy * chunkH + ly;
+                                    int color = bg;
+                                    for (int z = src.MaxZ; z >= zStart; z--)
+                                    {
+                                        var sq = ch.Squares[(z - src.MinZ) * chunkW * chunkH + lx * chunkH + ly];
+                                        if (sq == null || sq.Tiles == null || sq.Tiles.Length == 0) continue;
+                                        for (int ti = sq.Tiles.Length - 1; ti >= 0; ti--)
+                                        {
+                                            int tid = sq.Tiles[ti];
+                                            if (tid >= 0 && tid < tCols.Length && tCols[tid] != 0)
+                                            {
+                                                color = tCols[tid];
+                                                break;
+                                            }
+                                        }
+                                        if (color != bg) break;
+                                    }
+                                    pixels[py * sidePx + px] = color;
+                                }
+                            }
+                        }
+                    }
+                    Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+                }
+                finally
+                {
+                    bmp.UnlockBits(data);
+                }
+
+                return new CellPreviewResult
+                {
+                    TerrainBitmap = bmp,
+                    ChunkW = chunkW,
+                    ChunkH = chunkH,
+                    ChunksPerSide = chunksPerSide,
+                    ChunkOwner = owner,
+                    ChunkConflict = conflicts,
+                    SourceNames = sourceNames,
+                    Stats = stats
+                };
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static int ClassifyTileColor(string tile)
+        {
+            if (string.IsNullOrEmpty(tile)) return 0;
+            string t = tile.ToLowerInvariant();
+            if (t.Contains("water") || t.Contains("river") || t.Contains("lake")) return unchecked((int)0xFF28557A);
+            if (t.Contains("roof")) return unchecked((int)0xFF7B4E3E);
+            if (t.Contains("walls_")) return unchecked((int)0xFFB8A99A);
+            if (t.Contains("street") || t.Contains("asphalt") || t.Contains("road") || t.Contains("parking")) return unchecked((int)0xFF42464D);
+            if (t.Contains("sidewalk") || t.Contains("concrete") || t.Contains("pavement") || t.Contains("gravel")) return unchecked((int)0xFF6B6F73);
+            if (t.Contains("floors_interior") || t.Contains("floor")) return unchecked((int)0xFF8C7B65);
+            if (t.Contains("tree") || t.Contains("bush") || t.Contains("hedge") || t.Contains("foliage")) return unchecked((int)0xFF234721);
+            if (t.Contains("grass") || t.Contains("natural_01")) return unchecked((int)0xFF3E6334);
+            if (t.Contains("dirt") || t.Contains("sand") || t.Contains("mud") || t.Contains("farm")) return unchecked((int)0xFF5E513A);
+            if (t.Contains("fence") || t.Contains("rail")) return unchecked((int)0xFF8A8275);
+            if (t.Contains("furniture") || t.Contains("appliance") || t.Contains("fixture")) return unchecked((int)0xFF9C8464);
+            return unchecked((int)0xFF4F5C4A);
         }
     }
 }

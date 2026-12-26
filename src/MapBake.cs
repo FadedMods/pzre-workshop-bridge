@@ -19,7 +19,7 @@ namespace PzreWorkshopBridge
         [DllImport("Kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool CreateHardLink(string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);
 
-        private sealed class DiscoveredMap
+        internal sealed class DiscoveredMap
         {
             internal string ModId;
             internal string MapDirName;
@@ -552,12 +552,11 @@ namespace PzreWorkshopBridge
             return null;
         }
 
-        private static void StageAndMergeCells(string stockMuldraugh, string stagedMuldraugh,
-            List<DiscoveredMap> maps, string cacheRoot)
+        internal static Dictionary<string, List<CellMerger.CellLayerInput>> GroupCellLayers(
+            List<DiscoveredMap> maps, out List<string> chunkDataFiles)
         {
-            // Group .lotheader / world_.lotpack pairs by cell key (e.g. "24_42") in mod load order.
             var byCell = new Dictionary<string, List<CellMerger.CellLayerInput>>(StringComparer.OrdinalIgnoreCase);
-            var chunkDataFiles = new List<string>();
+            chunkDataFiles = new List<string>();
 
             foreach (var dm in maps)
             {
@@ -603,6 +602,15 @@ namespace PzreWorkshopBridge
                     });
                 }
             }
+            return byCell;
+        }
+
+        private static void StageAndMergeCells(string stockMuldraugh, string stagedMuldraugh,
+            List<DiscoveredMap> maps, string cacheRoot)
+        {
+            List<string> chunkDataFiles;
+            var byCell = GroupCellLayers(maps, out chunkDataFiles);
+            var policies = CellMerger.LoadPolicies();
 
             var mergeLog = new StringBuilder();
             int mergedCount = 0;
@@ -622,14 +630,19 @@ namespace PzreWorkshopBridge
 
                     string vanillaHeader = Path.Combine(stockMuldraugh, key + ".lotheader");
                     string vanillaPack = Path.Combine(stockMuldraugh, "world_" + key + ".lotpack");
+                    CellMerger.MapOverlapPolicy policy;
+                    policies.TryGetValue(key, out policy);
                     CellMerger.MergeStats stats;
-                    if (CellMerger.MergeCell(vanillaHeader, vanillaPack, layers, outHeader, outPack, out stats))
+                    if (CellMerger.MergeCell(vanillaHeader, vanillaPack, layers, outHeader, outPack, out stats, policy))
                     {
                         mergedCount++;
                         string perMod = string.Join(", ", stats.ChunksByMod.Select(x => x.Key + "=" + x.Value));
+                        string policyTag = policy != null && policy.Mode != CellMerger.OverlapMode.AutoMerge
+                            ? " policy=" + policy.Mode + "(" + policy.PreferredMod + ")"
+                            : "";
                         mergeLog.AppendLine("Merged shared cell " + key + ": vanilla=" + stats.VanillaChunks +
                             ", mod=" + stats.MergedModChunks + ", conflicts=" + stats.ConflictChunks +
-                            " [" + perMod + "]");
+                            policyTag + " [" + perMod + "]");
                         continue;
                     }
                     mergeLog.AppendLine("Fallback last-mod-wins for cell " + key + " (incompatible grid/format)");
@@ -983,7 +996,7 @@ namespace PzreWorkshopBridge
             }
         }
 
-        private static List<DiscoveredMap> DiscoverMaps(WorkshopMod[] resolved)
+        internal static List<DiscoveredMap> DiscoverMaps(WorkshopMod[] resolved)
         {
             var result = new List<DiscoveredMap>();
             foreach (var mod in resolved)
@@ -1344,6 +1357,12 @@ namespace PzreWorkshopBridge
             {
                 var fi = new FileInfo(f);
                 sb.Append("tile:").Append(Path.GetFileName(f)).Append(':').Append(fi.Length).Append(':').Append(fi.LastWriteTimeUtc.Ticks).Append('\n');
+            }
+            var policies = CellMerger.LoadPolicies();
+            foreach (var kv in policies.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                if (kv.Value != null && kv.Value.Mode != CellMerger.OverlapMode.AutoMerge)
+                    sb.Append("overlap:").Append(kv.Key).Append('=').Append(kv.Value.Mode).Append(':').Append(kv.Value.PreferredMod).Append('\n');
             }
             using (var sha = SHA256.Create())
             {

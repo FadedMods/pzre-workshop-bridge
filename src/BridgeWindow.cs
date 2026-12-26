@@ -84,6 +84,20 @@ namespace PzreWorkshopBridge
         private readonly BridgeButton forceTry = new BridgeButton("Force try", false) { Width = 96 };
         private readonly HashSet<string> forced = new HashSet<string>(StringComparer.Ordinal);
 
+        private readonly MapOverlapPanel mapOverlapPanel = new MapOverlapPanel { Visible = false };
+        private readonly Button tabModsBtn = new Button {
+            Text = "Mods", FlatStyle = FlatStyle.Flat, Width = 110, Dock = DockStyle.Left,
+            BackColor = Color.FromArgb(19, 21, 26), ForeColor = Paper, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+            Cursor = Cursors.Hand
+        };
+        private readonly Button tabMapsBtn = new Button {
+            Text = "Map Overlaps", FlatStyle = FlatStyle.Flat, Width = 156, Dock = DockStyle.Left,
+            BackColor = Color.FromArgb(19, 21, 26), ForeColor = Muted, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+            Cursor = Cursors.Hand
+        };
+        private Panel modsBodyPanel;
+        private bool showingMapsTab;
+
         private bool TryMod(WorkshopMod mod) { return WorkshopMod.CanTryRuntime(mod) || forced.Contains(mod.Id); }
         private readonly BridgeButton viewProfile = new BridgeButton("View profile", false) { Width = 122 };
         private int profiledPid;
@@ -375,7 +389,36 @@ namespace PzreWorkshopBridge
             statusBar.Controls.Add(status);
             statusBar.Controls.Add(statusTop);
 
+            modsBodyPanel = body;
+            tabModsBtn.FlatAppearance.BorderSize = 0;
+            tabModsBtn.FlatAppearance.MouseOverBackColor = Raised;
+            tabMapsBtn.FlatAppearance.BorderSize = 0;
+            tabMapsBtn.FlatAppearance.MouseOverBackColor = Raised;
+            tabModsBtn.Paint += (s, args) =>
+            {
+                if (!showingMapsTab)
+                    using (var b = new SolidBrush(Accent))
+                        args.Graphics.FillRectangle(b, 0, tabModsBtn.Height - 3, tabModsBtn.Width, 3);
+            };
+            tabMapsBtn.Paint += (s, args) =>
+            {
+                if (showingMapsTab)
+                    using (var b = new SolidBrush(Accent))
+                        args.Graphics.FillRectangle(b, 0, tabMapsBtn.Height - 3, tabMapsBtn.Width, 3);
+            };
+            tabModsBtn.Click += (s, args) => SwitchMainTab(false);
+            tabMapsBtn.Click += (s, args) => SwitchMainTab(true);
+            mapOverlapPanel.RescanRequested += () => RefreshMapOverlapsView();
+
+            var tabStrip = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Panel, Padding = new Padding(14, 0, 14, 0) };
+            var tabBottom = new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = Line };
+            tabStrip.Controls.Add(tabMapsBtn);
+            tabStrip.Controls.Add(tabModsBtn);
+            tabStrip.Controls.Add(tabBottom);
+
             Controls.Add(body);
+            Controls.Add(mapOverlapPanel);
+            Controls.Add(tabStrip);
             Controls.Add(statusBar);
             Controls.Add(divider);
             Controls.Add(header);
@@ -388,6 +431,32 @@ namespace PzreWorkshopBridge
             LoadArtwork();
             RefreshPresetsList(null);
             Shown += async (sender, args) => await RefreshList();
+        }
+
+        private void SwitchMainTab(bool mapsTab)
+        {
+            showingMapsTab = mapsTab;
+            if (modsBodyPanel != null) modsBodyPanel.Visible = !mapsTab;
+            mapOverlapPanel.Visible = mapsTab;
+            tabModsBtn.ForeColor = mapsTab ? Muted : Paper;
+            tabMapsBtn.ForeColor = mapsTab ? Paper : Muted;
+            tabModsBtn.Invalidate();
+            tabMapsBtn.Invalidate();
+            if (mapsTab)
+                RefreshMapOverlapsView();
+        }
+
+        private void RefreshMapOverlapsView()
+        {
+            var selected = new List<WorkshopMod>();
+            foreach (string id in selectionOrder)
+            {
+                DataGridViewRow row;
+                var mod = modRows.TryGetValue(id, out row) ? row.Tag as WorkshopMod : null;
+                if (mod != null) selected.Add(mod);
+            }
+            int shared = mapOverlapPanel.RefreshMaps(catalog, selected.ToArray());
+            tabMapsBtn.Text = shared > 0 ? "Map Overlaps (" + shared + ")" : "Map Overlaps";
         }
 
         private ModPreset BuildCurrentPreset(string name)
