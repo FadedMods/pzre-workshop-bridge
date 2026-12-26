@@ -408,7 +408,7 @@ namespace PzreWorkshopBridge
             ForkInstall.WriteAtomic(profileFile, Encoding.ASCII.GetBytes(ProfileHeader + "\r\n"));
         }
 
-        internal Process Launch(byte[] profile = null, bool captureErrors = false, bool profileMods = false, bool safeVulkan = false)
+        internal Process Launch(byte[] profile = null, bool captureErrors = false, bool profileMods = false, bool safeVulkan = false, bool devDebug = false)
         {
             EnsureInstalled();
             Install();
@@ -425,6 +425,7 @@ namespace PzreWorkshopBridge
                 };
                 info.EnvironmentVariables[LaunchProfileVariable] = fileName;
                 info.EnvironmentVariables["PZRE_WORKSHOP_MOD_PROFILER"] = profileMods ? "1" : "0";
+                info.EnvironmentVariables["PZRE_WORKSHOP_DEBUG"] = devDebug ? "1" : "0";
                 if (safeVulkan)
                 {
                     info.EnvironmentVariables["VK_LOADER_LAYERS_DISABLE"] = "~implicit~";

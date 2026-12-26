@@ -2,6 +2,7 @@
 #include "lua_stock_fallback.hpp"
 #include "lua_array_list.hpp"
 #include "runtime.hpp"
+#include "dev_debug.hpp"
 #include "lua.h"
 #include "lauxlib.h"
 
@@ -210,13 +211,24 @@ const char* kindName(char kind)
     }
 }
 
-void note(const std::string& label, char kind)
+void note(lua_State* l, const std::string& label, char kind)
 {
     static std::unordered_set<std::string> seen;
     if (!seen.insert(label).second)
         return;
     const std::string detail = label + " -> " + kindName(kind);
     log("Stock API fallback", detail.c_str());
+    if (devDebugEnabled() && l) {
+        lua_Debug ar{};
+        std::string dbg = detail;
+        if (lua_getstack(l, 1, &ar) && lua_getinfo(l, "Sl", &ar)) {
+            dbg += " @ ";
+            dbg += (ar.short_src[0] ? ar.short_src : "?");
+            dbg += ":";
+            dbg += std::to_string(ar.currentline);
+        }
+        devDebugLog("API-FALLBACK", label.c_str(), dbg.c_str());
+    }
     noteLoad("api-fallback", label.c_str(), true, kindName(kind));
 }
 
@@ -334,7 +346,7 @@ void pushStub(lua_State* l, const Method& method, const std::string& label)
     lua_pushlstring(l, method.returns.data(), method.returns.size());
     lua_pushlstring(l, label.data(), label.size());
     lua_pushcclosure(l, stub, 3);
-    note(label, method.kind);
+    note(l, label, method.kind);
 }
 
 // __index of a covered methods table: a stock method of its classes gets a stand-in, kept in the table.
@@ -387,7 +399,7 @@ int globalIndex(lua_State* l)
     } else if (table.classes.count(name)) {
         lua_newtable(l);
         attach(l, -1, {name}, true);
-        note(name, 'o');
+        note(l, name, 'o');
     } else {
         return 0;
     }

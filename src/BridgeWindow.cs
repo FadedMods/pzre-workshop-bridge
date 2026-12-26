@@ -53,6 +53,9 @@ namespace PzreWorkshopBridge
         private readonly CheckBox safeVulkan = new BridgeCheckBox {
             Text = "Safe Vulkan", AutoSize = true
         };
+        private readonly CheckBox devDebug = new BridgeCheckBox {
+            Text = "Dev debug", AutoSize = true
+        };
         private readonly Label status = new Label {
             Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(14, 0, 14, 0)
         };
@@ -238,6 +241,7 @@ namespace PzreWorkshopBridge
             includeLocal.ForeColor = Paper;
             replaceNativeUi.ForeColor = Paper;
             safeVulkan.ForeColor = Paper;
+            devDebug.ForeColor = Paper;
             tips.SetToolTip(language, "Game and mod translations where available. Missing text stays in English. Save with Load mods or Launch.");
 
             var support = new TableLayoutPanel {
@@ -372,7 +376,7 @@ namespace PzreWorkshopBridge
             infoFrame.Controls.Add(infoAccent);
             body.Controls.Add(infoFrame, 0, 4);
 
-            var actions = Toolbar(3, includeLocal, replaceNativeUi, safeVulkan, new Panel { Height = 1 }, restore, load, launch);
+            var actions = Toolbar(4, includeLocal, replaceNativeUi, safeVulkan, devDebug, new Panel { Height = 1 }, restore, load, launch);
             actions.Margin = new Padding(0, 12, 0, 0);
             launch.Click += async (sender, args) => await PrepareSelection(true);
             load.Click += async (sender, args) => await PrepareSelection(false);
@@ -380,6 +384,7 @@ namespace PzreWorkshopBridge
             tips.SetToolTip(restore, "Clear the saved runtime profile. The next launch will start without these mods.");
             tips.SetToolTip(replaceNativeUi, "Use the selected mods' interface during play and on the title and pause screens on supported builds. The fork UI returns when mods have nothing to draw.");
             tips.SetToolTip(safeVulkan, "Disable implicit third-party Vulkan overlay layers (helps AMD Vega / Ryzen 4000-5000 iGPUs that crash on startup).");
+            tips.SetToolTip(devDebug, "Opt-in verbose Dev Debug logging: writes timestamped Lua tracebacks, API fallback callers, UI events, and world position heartbeats to dev-debug.log.");
             body.Controls.Add(actions, 0, 5);
 
             var statusBar = new Panel { Dock = DockStyle.Bottom, Height = 36, BackColor = Panel };
@@ -1093,7 +1098,8 @@ namespace PzreWorkshopBridge
                 StopWatchingReport();
                 bool profiling = profileMods.Checked;
                 bool safeVk = safeVulkan.Checked;
-                Process game = await Task.Run(() => runtime.Launch(profile, true, profiling, safeVk));
+                bool debug = devDebug.Checked;
+                Process game = await Task.Run(() => runtime.Launch(profile, true, profiling, safeVk, debug));
                 if (profiling)
                 {
                     profiledPid = game.Id;
@@ -1274,6 +1280,23 @@ namespace PzreWorkshopBridge
             string folder = root.Length == 0 ? "" : Path.Combine(root, "workshop-bridge", "runtime");
             if (Directory.Exists(folder))
             {
+                var exportZip = new BridgeButton("Export debug zip", false) { Width = 148 };
+                exportZip.Click += (sender, args) =>
+                {
+                    try
+                    {
+                        string zipPath = CompatibilityReport.ExportDebugBundle(root, preview.Text);
+                        heading.Text = "Saved " + Path.GetFileName(zipPath);
+                        Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + zipPath + "\"") { UseShellExecute = true });
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(dialog, ex.Message, "Could not export debug bundle", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                };
+                tips.SetToolTip(exportZip, "Bundle compatibility report, full loaded.tsv, dev-debug.log, crash dumps, and pzrbak.log into one zip for Discord or GitHub.");
+                buttons.Controls.Add(exportZip);
+
                 var open = new BridgeButton("Open log folder", false) { Width = 148 };
                 open.Click += (sender, args) => OpenReportTarget(dialog, folder);
                 buttons.Controls.Add(open);
@@ -1575,6 +1598,7 @@ namespace PzreWorkshopBridge
             language.Enabled = !value;
             copyLogs.Enabled = !value;
             profileMods.Enabled = !value;
+            devDebug.Enabled = !value;
             viewProfile.Enabled = !value;
             includeLocal.Enabled = !value;
             replaceNativeUi.Enabled = !value;

@@ -9,8 +9,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PZ: RE Workshop Bridge")]
 [assembly: AssemblyProduct("PZ: RE Workshop Bridge")]
-[assembly: AssemblyVersion("0.36.4.4")]
-[assembly: AssemblyFileVersion("0.36.4.4")]
+[assembly: AssemblyVersion("0.36.4.5")]
+[assembly: AssemblyFileVersion("0.36.4.5")]
 
 namespace PzreWorkshopBridge
 {
@@ -60,7 +60,7 @@ namespace PzreWorkshopBridge
                 Console.WriteLine("install | restore | launch [--fork PATH]");
                 Console.WriteLine("apply --mods ID[,ID] [--fork PATH] [--version " + ForkInstall.DefaultStockVersion + "] [--steam PATH] [--workshop PATH] [--local PATH]");
                 Console.WriteLine("runtime-install [--fork PATH]");
-                Console.WriteLine("runtime-launch [--fork PATH] [--profiler on|off]");
+                Console.WriteLine("runtime-launch [--fork PATH] [--profiler on|off] [--debug on|off]");
                 Console.WriteLine("runtime-config [--fork PATH] [--mods ID[,ID]] [--lua PATH] [--java JAR] [--java-home PATH] [--ui fork|mod] [--language EN|RU|PL|CN|DE|ES]");
                 return;
             }
@@ -72,7 +72,7 @@ namespace PzreWorkshopBridge
                 { "launch", new[] { "--fork" } },
                 { "apply", new[] { "--fork", "--version", "--steam", "--workshop", "--local", "--mods" } },
                 { "runtime-install", new[] { "--fork" } },
-                { "runtime-launch", new[] { "--fork", "--profiler" } },
+                { "runtime-launch", new[] { "--fork", "--profiler", "--debug" } },
                 { "runtime-config", new[] { "--fork", "--version", "--steam", "--workshop", "--local", "--mods",
                     "--lua", "--java", "--java-home", "--ui", "--language" } }
             };
@@ -154,7 +154,10 @@ namespace PzreWorkshopBridge
                     var profiler = values["--profiler"].FirstOrDefault() ?? "off";
                     if (profiler != "on" && profiler != "off")
                         throw new ArgumentException("Use --profiler on or --profiler off.");
-                    using (var process = new ForkRuntime(fork).Launch(profileMods: profiler == "on")) { }
+                    var debugOpt = values["--debug"].FirstOrDefault() ?? "off";
+                    if (debugOpt != "on" && debugOpt != "off")
+                        throw new ArgumentException("Use --debug on or --debug off.");
+                    using (var process = new ForkRuntime(fork).Launch(profileMods: profiler == "on", devDebug: debugOpt == "on")) { }
                     Console.WriteLine("Started PZ: RE with the Workshop runtime.");
                     break;
             }

@@ -1,5 +1,6 @@
 #include "offline_text.hpp"
 #include "runtime.hpp"
+#include "dev_debug.hpp"
 #include "survivor_locomotion.hpp"
 #include "runtime_performance.hpp"
 #include "mod_profiler.hpp"
@@ -6605,6 +6606,21 @@ if WorldMapSettings == nil then
   }
   WorldMapSettings = { getInstance = function() return _wms end }
 end
+if MapUtils == nil then
+  local _noop = function() end
+  MapUtils = setmetatable({
+    initDefaultMapData = _noop,
+    initDefaultStreetData = _noop,
+    initDirectoryMapData = _noop,
+    initDefaultStyleV1 = _noop,
+    initDefaultStyleV2 = _noop,
+    initDefaultStyleV3 = _noop,
+    initDefaultTextLayersV3 = _noop,
+    overlayPaper = _noop,
+    renderDarkModeOverlay = _noop,
+    revealKnownArea = _noop,
+  }, { __index = function() return _noop end })
+end
 if isBoolean == nil then function isBoolean(object) return type(object) == "boolean" end end
 if isNumber == nil then function isNumber(object) return type(object) == "number" end end
 if isString == nil then function isString(object) return type(object) == "string" end end
@@ -7233,6 +7249,12 @@ end
             lua_pushcfunction(l, [](lua_State* state) {
                 const char* tag = lua_tostring(state, 1);
                 const char* detail = lua_tostring(state, 2);
+                if (devDebugEnabled()) {
+                    luaL_traceback(state, state, detail ? detail : "error", 1);
+                    const char* tb = lua_tostring(state, -1);
+                    devDebugLog("UI-ERR", tag ? tag : "ui", tb ? tb : (detail ? detail : "error"));
+                    lua_pop(state, 1);
+                }
                 noteLoad("ui-err", tag ? tag : "ui", false, detail ? detail : "error");
                 return 0;
             });
@@ -8971,6 +8993,12 @@ void addLuaWardrobeRules(std::optional<std::string>& asset)
 void runLuaWorldFrame(std::optional<PlayerState> player, bool playing, const unsigned char* image, void* context,
     bool renderModUi, float seconds, const std::vector<ZombieUpdateBatch>* zombieUpdates, UiScene uiScene)
 {
+    if (devDebugEnabled()) {
+        const float px = player ? player->x : 0.0f;
+        const float py = player ? player->y : 0.0f;
+        const float pz = player ? player->z : 0.0f;
+        devDebugHeartbeat(px, py, pz, playing, static_cast<int>(uiScene));
+    }
     // A first frame can acknowledge thousands of listeners. Keep failures
     // immediate, but write successes together instead of reopening loaded.tsv.
     const LuaLoadBatch reportBatch;

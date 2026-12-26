@@ -1,6 +1,7 @@
 #include "offline_text.hpp"
 #include "item_definition.hpp"
 #include "runtime.hpp"
+#include "dev_debug.hpp"
 #include "model_preview.hpp"
 #include "craft_recipes.hpp"
 #include "fjl_runtime.hpp"
@@ -346,6 +347,7 @@ LuaLoadBatch::~LuaLoadBatch() noexcept
 
 void beginLoadReport() noexcept
 {
+    devDebugInit();
     try {
         char pid[32];
         std::snprintf(pid, sizeof pid, "%lu", GetCurrentProcessId());
@@ -356,6 +358,10 @@ void beginLoadReport() noexcept
 
 void noteLoad(const char* kind, const char* name, bool ok, const char* detail) noexcept
 {
+    if (devDebugEnabled()) {
+        const char* cat = !ok ? "FAIL" : (kind && *kind ? kind : "LOAD");
+        devDebugLog(cat, name, detail);
+    }
     try { writeLoad(kind, name, ok, detail, false); }
     catch (const std::exception&) {}
 }

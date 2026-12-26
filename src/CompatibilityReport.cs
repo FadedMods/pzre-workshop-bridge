@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -186,8 +187,86 @@ namespace PzreWorkshopBridge
                         report.AppendLine("Java log - " + Clean(line));
                 }
                 AppendCrash(report, pid, started);
+                AppendDevDebugTail(report, started);
             }
             return Shorten(report.ToString(), 30000);
+        }
+
+        private void AppendDevDebugTail(StringBuilder report, DateTime started)
+        {
+            string dbg = Read("dev-debug.log", 32768, started);
+            if (string.IsNullOrWhiteSpace(dbg)) return;
+            var dbgLines = dbg.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            if (dbgLines.Length == 0) return;
+            report.AppendLine();
+            report.AppendLine("Recent Dev Debug trace (last " + Math.Min(25, dbgLines.Length) + " events)");
+            int startIdx = Math.Max(0, dbgLines.Length - 25);
+            for (int i = startIdx; i < dbgLines.Length; i++)
+                report.AppendLine(Clean(dbgLines[i]));
+        }
+
+        internal static string ExportDebugBundle(string root, string reportText)
+        {
+            if (string.IsNullOrWhiteSpace(root))
+                throw new InvalidOperationException("Set a valid PZ: RE game folder first.");
+            string runtimeDir = Path.Combine(root, "workshop-bridge", "runtime");
+            Directory.CreateDirectory(runtimeDir);
+            string zipName = "PZRE-Debug-Bundle-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".zip";
+            string zipPath = Path.Combine(runtimeDir, zipName);
+            using (var fs = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                AddTextEntry(zip, "compatibility-report.txt", reportText ?? "");
+                TryAddFile(zip, Path.Combine(runtimeDir, "last-launch.txt"), "last-launch.txt");
+                TryAddFile(zip, Path.Combine(runtimeDir, "loaded.tsv"), "loaded.tsv");
+                TryAddFile(zip, Path.Combine(runtimeDir, "dev-debug.log"), "dev-debug.log");
+                TryAddFile(zip, Path.Combine(runtimeDir, "mod-profile.txt"), "mod-profile.txt");
+                TryAddFile(zip, Path.Combine(runtimeDir, "legacy", "FadedJavaLoader", "logs", "legacy-java.log"), "legacy-java.log");
+
+                string crashDir = Path.Combine(root, "logs");
+                if (Directory.Exists(crashDir))
+                {
+                    foreach (string crashFile in Directory.EnumerateFiles(crashDir, "crash_*.txt")
+                        .OrderByDescending(File.GetLastWriteTimeUtc).Take(3))
+                        TryAddFile(zip, crashFile, "crashes/" + Path.GetFileName(crashFile));
+                }
+
+                string mapsDir = Path.Combine(runtimeDir, "baked", "maps");
+                if (Directory.Exists(mapsDir))
+                {
+                    string latestMap = Directory.GetDirectories(mapsDir)
+                        .Where(d => !Path.GetFileName(d).StartsWith("stage-", StringComparison.OrdinalIgnoreCase))
+                        .OrderByDescending(Directory.GetLastWriteTimeUtc)
+                        .FirstOrDefault();
+                    if (latestMap != null)
+                    {
+                        TryAddFile(zip, Path.Combine(latestMap, "pzrbak.log"), "maps/pzrbak.log");
+                        TryAddFile(zip, Path.Combine(latestMap, "cell-merge.log"), "maps/cell-merge.log");
+                    }
+                }
+            }
+            return zipPath;
+        }
+
+        private static void AddTextEntry(ZipArchive zip, string entryName, string content)
+        {
+            var entry = zip.CreateEntry(entryName, CompressionLevel.Optimal);
+            using (var sw = new StreamWriter(entry.Open(), new UTF8Encoding(false)))
+                sw.Write(content);
+        }
+
+        private static void TryAddFile(ZipArchive zip, string sourcePath, string entryName)
+        {
+            if (!File.Exists(sourcePath)) return;
+            try
+            {
+                var entry = zip.CreateEntry(entryName, CompressionLevel.Optimal);
+                using (var src = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var dst = entry.Open())
+                    src.CopyTo(dst);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         private static void AppendRuntime(StringBuilder report, string log)
