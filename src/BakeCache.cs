@@ -68,10 +68,20 @@ namespace PzreWorkshopBridge
                 string parent = Path.GetDirectoryName(current);
                 if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent)) return;
                 string keepName = Path.GetFileName(current);
+                int dash = keepName.IndexOf('-');
+                if (dash <= 0) return;
+                // Only prune older caches of the SAME bake category (e.g. "wardrobe-" only prunes
+                // older "wardrobe-*" folders — never "maps", "items-*", "vehicles-*", "sound-*", etc.).
+                string prefix = keepName.Substring(0, dash + 1);
                 var siblings = Directory.GetDirectories(parent)
-                    .Where(d => !Path.GetFileName(d).Equals(keepName, StringComparison.OrdinalIgnoreCase))
+                    .Where(d =>
+                    {
+                        string name = Path.GetFileName(d);
+                        return name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                            !name.Equals(keepName, StringComparison.OrdinalIgnoreCase);
+                    })
                     .OrderByDescending(d => Directory.GetLastWriteTimeUtc(d))
-                    .Skip(1) // keep at most 1 previous cache alongside current
+                    .Skip(1) // keep at most 1 previous cache of this same category
                     .ToList();
                 foreach (string old in siblings)
                 {

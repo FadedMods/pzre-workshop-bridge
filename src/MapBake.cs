@@ -1338,7 +1338,7 @@ namespace PzreWorkshopBridge
                             Directory.CreateDirectory(target);
                             if (standalone)
                             {
-                                foreach (string keep in new[] { "map.info", "WorldGenOverride.lua", "regions.lua", "spawnpoints.lua" })
+                                foreach (string keep in new[] { "map.info", "WorldGenOverride.lua", "regions.lua", "spawnpoints.lua", "basements.lua", "forest.pyramid.zip" })
                                 {
                                     string srcFile = Path.Combine(sub, keep);
                                     if (File.Exists(srcFile))
@@ -1365,15 +1365,11 @@ namespace PzreWorkshopBridge
                 string stockMuldraugh = Path.Combine(stockMedia, "maps", "Muldraugh, KY");
                 if (standalone)
                 {
-                    // Seed minimal valid files so pzrbak never inherits vanilla Kentucky zones, basements,
+                    // Seed minimal valid files so pzrbak never inherits vanilla Kentucky zones,
                     // town labels ("LOUISVILLE", "WEST POINT"), forest polygons, or street lines.
+                    // Stock basements.lua (templates) and forest.pyramid.zip are kept via hardlink above so
+                    // pzrbak's basement and worldmap domains always succeed with 0 vanilla placements.
                     File.WriteAllText(Path.Combine(muldraugh, "objects.lua"), "objects = {\n}\n", new UTF8Encoding(false));
-                    File.WriteAllText(Path.Combine(muldraugh, "basements.lua"),
-                        "local api = Basements.getAPIv1()\n" +
-                        "api:addAccessDefinitions('Muldraugh, KY', {})\n" +
-                        "api:addBasementDefinitions('Muldraugh, KY', {})\n" +
-                        "api:addSpawnLocations('Muldraugh, KY', {})\n",
-                        new UTF8Encoding(false));
                     File.WriteAllText(Path.Combine(muldraugh, "worldmap-annotations.lua"), "-- standalone map\n", new UTF8Encoding(false));
                     File.WriteAllText(Path.Combine(muldraugh, "streets.xml"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<streets version=\"1.0\">\n</streets>\n", new UTF8Encoding(false));
                     File.WriteAllText(Path.Combine(muldraugh, "worldmap.xml"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<world version=\"1.0\">\n</world>\n", new UTF8Encoding(false));
