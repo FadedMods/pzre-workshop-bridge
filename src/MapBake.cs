@@ -30,6 +30,7 @@ namespace PzreWorkshopBridge
             internal List<string> CellFiles = new List<string>();
             internal string ObjectsLua;
             internal string SpawnPointsLua;
+            internal string WorldMapXml;
         }
 
         private sealed class SpawnPoint
@@ -685,7 +686,7 @@ namespace PzreWorkshopBridge
         private static void MergeWorldMapXml(string stockXmlPath, List<DiscoveredMap> maps)
         {
             var modXmls = maps
-                .Select(m => Path.Combine(m.Folder, "worldmap.xml"))
+                .Select(m => !string.IsNullOrEmpty(m.WorldMapXml) ? m.WorldMapXml : Path.Combine(m.Folder, "worldmap.xml"))
                 .Where(File.Exists)
                 .ToList();
             if (modXmls.Count == 0) return;
@@ -1002,46 +1003,78 @@ namespace PzreWorkshopBridge
             foreach (var mod in resolved)
             {
                 var byName = new Dictionary<string, DiscoveredMap>(StringComparer.OrdinalIgnoreCase);
+                var cellFilesByMap = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+                var hasAnyInfo = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (string media in ModMediaRoots(mod))
                 {
                     string mapsRoot = Path.Combine(media, "maps");
                     if (!Directory.Exists(mapsRoot)) continue;
                     foreach (string mapDir in Directory.GetDirectories(mapsRoot))
                     {
-                        string infoPath = Path.Combine(mapDir, "map.info");
-                        if (!File.Exists(infoPath)) continue;
                         string dirName = Path.GetFileName(mapDir);
-                        var dm = new DiscoveredMap {
-                            ModId = mod.Id,
-                            MapDirName = dirName,
-                            Folder = mapDir,
-                            Title = dirName.Replace('_', ' '),
-                            Description = "",
-                            IsB42 = media.IndexOf("\\42\\", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                    (mod.ContentVersion != null && mod.ContentVersion.StartsWith("42", StringComparison.OrdinalIgnoreCase))
-                        };
-                        ParseMapInfo(infoPath, dm);
+                        string infoPath = Path.Combine(mapDir, "map.info");
+                        bool hasInfo = File.Exists(infoPath);
+                        if (hasInfo) hasAnyInfo.Add(dirName);
+
+                        // B42 mods frequently split map assets across common/media/maps/<Map> (cells)
+                        // and 42/media/maps/<Map> (map.info, worldmap.xml, objects.lua, spawnpoints.lua)
+                        // — sometimes with map.info only in 42/. Merge all layers unconditionally, then filter.
+                        DiscoveredMap dm;
+                        if (!byName.TryGetValue(dirName, out dm))
+                        {
+                            dm = new DiscoveredMap {
+                                ModId = mod.Id,
+                                MapDirName = dirName,
+                                Folder = mapDir,
+                                Title = dirName.Replace('_', ' '),
+                                Description = "",
+                                IsB42 = media.IndexOf("\\42\\", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                        (mod.ContentVersion != null && mod.ContentVersion.StartsWith("42", StringComparison.OrdinalIgnoreCase))
+                            };
+                            byName[dirName] = dm;
+                            cellFilesByMap[dirName] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        }
+                        else
+                        {
+                            dm.Folder = mapDir;
+                            if (media.IndexOf("\\42\\", StringComparison.OrdinalIgnoreCase) >= 0)
+                                dm.IsB42 = true;
+                        }
+
+                        if (hasInfo)
+                            ParseMapInfo(infoPath, dm);
                         string descFile = Path.Combine(mapDir, "description.txt");
                         if (File.Exists(descFile))
                         {
                             try { dm.Description = File.ReadAllText(descFile, Encoding.UTF8).Trim(); } catch { }
                         }
-                        foreach (string f in Directory.GetFiles(mapDir))
+
+                        var cellMap = cellFilesByMap[dirName];
+                        foreach (string f in Directory.GetFiles(mapDir, "*", SearchOption.AllDirectories))
                         {
                             string fn = Path.GetFileName(f);
                             if (fn.EndsWith(".lotheader", StringComparison.OrdinalIgnoreCase) ||
                                 fn.EndsWith(".lotpack", StringComparison.OrdinalIgnoreCase) ||
                                 (fn.StartsWith("chunkdata_", StringComparison.OrdinalIgnoreCase) && fn.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)))
-                                dm.CellFiles.Add(f);
+                                cellMap[fn] = f;
                         }
+
                         string obj = Path.Combine(mapDir, "objects.lua");
                         if (File.Exists(obj)) dm.ObjectsLua = obj;
                         string sp = Path.Combine(mapDir, "spawnpoints.lua");
                         if (File.Exists(sp)) dm.SpawnPointsLua = sp;
-                        byName[dirName] = dm;
+                        string wm = Path.Combine(mapDir, "worldmap.xml");
+                        if (File.Exists(wm)) dm.WorldMapXml = wm;
                     }
                 }
-                result.AddRange(byName.Values);
+                foreach (var kv in byName)
+                {
+                    if (!hasAnyInfo.Contains(kv.Key) && cellFilesByMap[kv.Key].Count == 0)
+                        continue;
+                    kv.Value.CellFiles.Clear();
+                    kv.Value.CellFiles.AddRange(cellFilesByMap[kv.Key].Values);
+                    result.Add(kv.Value);
+                }
             }
             return result;
         }
