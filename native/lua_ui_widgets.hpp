@@ -219,6 +219,24 @@ function UIElement.new(widget)
     local left, top = absolute(self)
     pzre.drawClip = intersect(parentClip, {x = left + x, y = top + y, w = w, h = h})
   end
+  function element:clampToParentX(x)
+    x = tonumber(x) or 0
+    if not self.parent then return x end
+    local px, _ = absolute(self.parent)
+    local pw = tonumber(self.parent.width) or 0
+    if x < px then return px end
+    if x > px + pw then return px + pw end
+    return x
+  end
+  function element:clampToParentY(y)
+    y = tonumber(y) or 0
+    if not self.parent then return y end
+    local _, py = absolute(self.parent)
+    local ph = tonumber(self.parent.height) or 0
+    if y < py then return py end
+    if y > py + ph then return py + ph end
+    return y
+  end
   function element:clearStencilRect() pzre.drawClip = parentClip end
   function element:setMaxDrawHeight(height) self.maxDrawHeight = tonumber(height) end
   function element:getMaxDrawHeight() return rawget(self, "maxDrawHeight") or -1 end

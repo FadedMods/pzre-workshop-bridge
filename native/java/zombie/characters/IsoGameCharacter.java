@@ -108,6 +108,7 @@ public abstract class IsoGameCharacter extends IsoMovingObject implements IAnima
     }
 
     public void preupdate() { publishAnimationVariables(); }
+    public void debugRenderLast() {}
 
     @Override public IAnimationVariableSlot getVariable(AnimationVariableHandle handle) {
         return animationVariables().getVariable(handle);

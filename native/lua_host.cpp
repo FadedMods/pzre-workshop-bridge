@@ -6563,16 +6563,35 @@ if debugScenarios == nil then
   debugScenarios = {}
 end
 do
+  local function makeColor(r, g, b, a)
+    return {
+      r = r, g = g, b = b, a = a or 1.0,
+      getR = function() return r end,
+      getG = function() return g end,
+      getB = function() return b end,
+      getA = function() return a or 1.0 end,
+      getRedFloat = function() return r end,
+      getGreenFloat = function() return g end,
+      getBlueFloat = function() return b end,
+      getAlphaFloat = function() return a or 1.0 end,
+    }
+  end
   local defaultXuiSkin = {
     color = function(_, name)
-      if name == "C_ValidGreen" then return { r = 0.2, g = 0.85, b = 0.3, a = 1.0, getR = function() return 0.2 end, getG = function() return 0.85 end, getB = function() return 0.3 end, getA = function() return 1.0 end } end
-      if name == "C_UsedInputYellow" then return { r = 0.9, g = 0.8, b = 0.2, a = 1.0, getR = function() return 0.9 end, getG = function() return 0.8 end, getB = function() return 0.2 end, getA = function() return 1.0 end } end
-      if name == "C_InvalidRed" then return { r = 0.9, g = 0.25, b = 0.25, a = 1.0, getR = function() return 0.9 end, getG = function() return 0.25 end, getB = function() return 0.25 end, getA = function() return 1.0 end } end
-      return { r = 1.0, g = 1.0, b = 1.0, a = 1.0, getR = function() return 1.0 end, getG = function() return 1.0 end, getB = function() return 1.0 end, getA = function() return 1.0 end }
+      if name == "C_ValidGreen" then return makeColor(0.2, 0.85, 0.3, 1.0) end
+      if name == "C_UsedInputYellow" then return makeColor(0.9, 0.8, 0.2, 1.0) end
+      if name == "C_InvalidRed" then return makeColor(0.9, 0.25, 0.25, 1.0) end
+      return makeColor(1.0, 1.0, 1.0, 1.0)
     end,
+    getName = function() return "default" end,
     getEntityUiStyle = function() return nil end,
     getComponentUiStyle = function() return nil end,
+    getStyle = function() return nil end,
+    getDefaultStyle = function() return nil end,
   }
+  if XuiManager == nil then XuiManager = {} end
+  XuiManager.GetDefaultSkin = function() return defaultXuiSkin end
+  XuiManager.GetSkin = function() return defaultXuiSkin end
   local function patchCraftInventoryPanel()
     if type(ISCraftInventoryPanel) == "table" and type(ISCraftInventoryPanel.createChildren) == "function" and not ISCraftInventoryPanel._pzreSkinPatched then
       local orig = ISCraftInventoryPanel.createChildren
@@ -7659,10 +7678,16 @@ end })
             return 1;
         });
         setGlobalIfMissing(l, "getSearchMode");
-        lua_newtable(l);
-        lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
-        lua_setfield(l, -2, "GetDefaultSkin");
-        lua_setglobal(l, "XuiManager");
+        lua_getglobal(l, "XuiManager");
+        if (!lua_istable(l, -1)) {
+            lua_pop(l, 1);
+            lua_newtable(l);
+            lua_pushcfunction(l, [](lua_State* state) { lua_pushnil(state); return 1; });
+            lua_setfield(l, -2, "GetDefaultSkin");
+            lua_setglobal(l, "XuiManager");
+        } else {
+            lua_pop(l, 1);
+        }
         lua_pushcfunction(l, [](lua_State* state) { pushArrayList(state); return 1; });
         lua_setglobal(l, "getLotDirectories");
         lua_newtable(l);

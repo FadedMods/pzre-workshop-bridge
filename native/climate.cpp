@@ -114,6 +114,41 @@ void exposeClimate(lua_State* state)
         return 1;
     });
     lua_setfield(state, -2, "getAirTemperatureForCharacter");
+    lua_pushcfunction(state, [](lua_State* current) {
+        lua_newtable(current);
+        lua_pushcfunction(current, [](lua_State* s) { lua_pushnumber(s, 6.0); return 1; });
+        lua_setfield(current, -2, "getDawn");
+        lua_pushcfunction(current, [](lua_State* s) { lua_pushnumber(s, 13.0); return 1; });
+        lua_setfield(current, -2, "getDayHighNoon");
+        lua_pushcfunction(current, [](lua_State* s) { lua_pushnumber(s, 20.0); return 1; });
+        lua_setfield(current, -2, "getDusk");
+        lua_pushcfunction(current, [](lua_State* s) { lua_pushnumber(s, 18.0); return 1; });
+        lua_setfield(current, -2, "getDayMeanTemperature");
+        lua_pushcfunction(current, [](lua_State* s) { lua_pushinteger(s, 1); return 1; });
+        lua_setfield(current, -2, "getSeason");
+        lua_pushcfunction(current, [](lua_State* s) { lua_pushliteral(s, "Summer"); return 1; });
+        lua_setfield(current, -2, "getSeasonName");
+        lua_pushcfunction(current, [](lua_State* s) { lua_pushliteral(s, "Summer"); return 1; });
+        lua_setfield(current, -2, "getName");
+        return 1;
+    });
+    lua_setfield(state, -2, "getSeason");
+    lua_pushcfunction(state, [](lua_State* current) {
+        lua_newtable(current);
+        lua_pushcfunction(current, [](lua_State* ext) {
+            lua_newtable(ext);
+            lua_pushcfunction(ext, [](lua_State* c) { lua_pushnumber(c, 1.0); return 1; });
+            for (const char* m : {"getRedFloat", "getGreenFloat", "getBlueFloat", "getAlphaFloat"}) {
+                lua_pushvalue(ext, -1);
+                lua_setfield(ext, -3, m);
+            }
+            lua_pop(ext, 1);
+            return 1;
+        });
+        lua_setfield(current, -2, "getExterior");
+        return 1;
+    });
+    lua_setfield(state, -2, "getGlobalLight");
 
     lua_pushcclosure(state, [](lua_State* l) -> int {
         lua_pushvalue(l, lua_upvalueindex(1));
