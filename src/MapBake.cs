@@ -98,18 +98,31 @@ namespace PzreWorkshopBridge
                 addedRegions = MergeSpawns(baseSpawns, outSpawns, maps);
             }
 
-            // Emit asset redirects for all baked town/ and worldmap/ files (including merged spawns.txt).
-            foreach (string domain in new[] { "town", "worldmap" })
+            // Emit asset redirects for baked town/ and worldmap/ files (only when bake succeeded, plus merged spawns.txt).
+            if (bakedCells)
             {
-                string domainDir = Path.Combine(cacheRoot, domain);
-                if (!Directory.Exists(domainDir)) continue;
-                foreach (string file in Directory.GetFiles(domainDir, "*", SearchOption.AllDirectories))
+                foreach (string domain in new[] { "town", "worldmap" })
                 {
-                    string relFromCache = file.Substring(cacheRoot.Length + 1).Replace('\\', '/');
-                    string targetAsset = "data/" + relFromCache;
-                    string relFromFork = RelativePath(forkRoot, file);
+                    string domainDir = Path.Combine(cacheRoot, domain);
+                    if (!Directory.Exists(domainDir)) continue;
+                    foreach (string file in Directory.GetFiles(domainDir, "*", SearchOption.AllDirectories))
+                    {
+                        string relFromCache = file.Substring(cacheRoot.Length + 1).Replace('\\', '/');
+                        string targetAsset = "data/" + relFromCache;
+                        string relFromFork = RelativePath(forkRoot, file);
+                        if (relFromFork != null)
+                            rows.Add("asset\t" + targetAsset + "\t" + relFromFork);
+                    }
+                }
+            }
+            else
+            {
+                string outSpawns = Path.Combine(cacheRoot, "town", "spawns.txt");
+                if (File.Exists(outSpawns))
+                {
+                    string relFromFork = RelativePath(forkRoot, outSpawns);
                     if (relFromFork != null)
-                        rows.Add("asset\t" + targetAsset + "\t" + relFromFork);
+                        rows.Add("asset\tdata/town/spawns.txt\t" + relFromFork);
                 }
             }
 
@@ -1105,6 +1118,29 @@ namespace PzreWorkshopBridge
             string stage = Path.Combine(Path.GetDirectoryName(cacheRoot), "stage-" + Path.GetFileName(cacheRoot));
             try
             {
+                // Guard against filling the system drive during huge map bakes (e.g. 412x356 mega-maps).
+                try
+                {
+                    string driveRoot = Path.GetPathRoot(Path.GetFullPath(cacheRoot));
+                    if (!string.IsNullOrEmpty(driveRoot))
+                    {
+                        var drive = new DriveInfo(driveRoot);
+                        int totalCellFiles = maps.Sum(m => m.CellFiles.Count);
+                        long minFreeBytes = totalCellFiles > 1000 ? 12L * 1024 * 1024 * 1024 : 5L * 1024 * 1024 * 1024;
+                        if (drive.AvailableFreeSpace < minFreeBytes)
+                        {
+                            Directory.CreateDirectory(cacheRoot);
+                            File.WriteAllText(Path.Combine(cacheRoot, "pzrbak.log"),
+                                "Aborted map bake: drive " + driveRoot + " has only " +
+                                (drive.AvailableFreeSpace / (1024 * 1024 * 1024)) + " GB free (need at least " +
+                                (minFreeBytes / (1024 * 1024 * 1024)) + " GB for " + totalCellFiles + " map files).\r\n",
+                                new UTF8Encoding(false));
+                            return false;
+                        }
+                    }
+                }
+                catch { }
+
                 if (Directory.Exists(stage)) DeleteStaging(stage);
                 Directory.CreateDirectory(stage);
 
@@ -1221,19 +1257,24 @@ namespace PzreWorkshopBridge
 
                 Directory.CreateDirectory(cacheRoot);
                 string pzreDir = Path.Combine(forkRoot, "pzre");
+                string bakeLogPath = Path.Combine(cacheRoot, "pzrbak.log");
                 // Pass 1: required map domains (town, basement, worldmap, tree_bands, zombie_nav, sprite_model).
+                string pass1Log;
                 bool ok = RunPzrbakCommand(forkRoot, pzrbak,
                     "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +
                     "\" -domain:town,basement,worldmap,tree_bands,zombie_nav,sprite_model -yes -progress:none",
-                    900000);
+                    900000, out pass1Log);
+                try { File.WriteAllText(bakeLogPath, "=== PASS 1 (ok=" + ok + ") ===\r\n" + pass1Log + "\r\n", new UTF8Encoding(false)); } catch { }
                 if (!ok) return false;
 
                 // Pass 2 (best-effort): BC7-compressed tile atlas. Some mod packs have >1024px pages that
                 // pzrbak's town_bc7 rejects; if this pass fails, pz.exe cleanly falls back to baked pages.twpg.cbor.
-                RunPzrbakCommand(forkRoot, pzrbak,
+                string pass2Log;
+                bool ok2 = RunPzrbakCommand(forkRoot, pzrbak,
                     "bake -media:\"" + stage + "\" -pzre:\"" + pzreDir + "\" -out:\"" + cacheRoot +
                     "\" -domain:town_bc7 -skip:town -yes -progress:none",
-                    600000);
+                    600000, out pass2Log);
+                try { File.AppendAllText(bakeLogPath, "=== PASS 2 town_bc7 (ok=" + ok2 + ") ===\r\n" + pass2Log + "\r\n", new UTF8Encoding(false)); } catch { }
                 return true;
             }
             catch
@@ -1246,8 +1287,9 @@ namespace PzreWorkshopBridge
             }
         }
 
-        private static bool RunPzrbakCommand(string forkRoot, string pzrbak, string arguments, int timeoutMs)
+        private static bool RunPzrbakCommand(string forkRoot, string pzrbak, string arguments, int timeoutMs, out string combinedLog)
         {
+            combinedLog = "";
             var psi = new ProcessStartInfo(pzrbak) {
                 Arguments = arguments,
                 WorkingDirectory = forkRoot,
@@ -1260,9 +1302,12 @@ namespace PzreWorkshopBridge
             {
                 if (proc == null) return false;
                 var stderrTask = proc.StandardError.ReadToEndAsync();
-                proc.StandardOutput.ReadToEnd();
+                string stdout = proc.StandardOutput.ReadToEnd();
                 stderrTask.Wait(5000);
                 proc.WaitForExit(timeoutMs);
+                string stderr = stderrTask.IsCompleted ? stderrTask.Result : "";
+                combinedLog = "exit=" + (proc.HasExited ? proc.ExitCode.ToString() : "TIMEOUT") +
+                    "\r\n--- stdout ---\r\n" + stdout + "\r\n--- stderr ---\r\n" + stderr;
                 return proc.HasExited && proc.ExitCode == 0;
             }
         }

@@ -141,6 +141,7 @@ namespace PzreWorkshopBridge
             // Indexed by (z - MinZ) * ChunkW * ChunkH + x * ChunkH + y
             internal SquareData[] Squares;
             internal bool HasAnyTile;
+            internal bool HasStructuralTile;
             internal ulong CanonicalHash;
         }
 
@@ -495,6 +496,7 @@ namespace PzreWorkshopBridge
                                 }
                                 ch.Squares[sqIdx] = new SquareData { RoomId = roomId, Tiles = tiles };
                                 if (nTiles > 0) ch.HasAnyTile = true;
+                                if (roomId >= 0) ch.HasStructuralTile = true;
 
                                 // Hash canonical (z, x, y, tile names) so different tile string tables compare equal!
                                 hash ^= (ulong)(uint)(z + 1024); hash *= 1099511628211UL;
@@ -504,6 +506,8 @@ namespace PzreWorkshopBridge
                                 {
                                     int tid = tiles[t];
                                     string tName = (tid >= 0 && tid < cell.Tiles.Count) ? cell.Tiles[tid] : "";
+                                    if (!ch.HasStructuralTile && !IsNaturalTerrainTile(tName))
+                                        ch.HasStructuralTile = true;
                                     for (int ci = 0; ci < tName.Length; ci++)
                                     {
                                         hash ^= tName[ci];
@@ -692,9 +696,9 @@ namespace PzreWorkshopBridge
                 for (int c = 0; c < numChunks; c++)
                 {
                     if (vanilla != null)
-                        touched[c] = cell.Chunks[c].CanonicalHash != vanilla.Chunks[c].CanonicalHash;
+                        touched[c] = cell.Chunks[c].HasStructuralTile && cell.Chunks[c].CanonicalHash != vanilla.Chunks[c].CanonicalHash;
                     else
-                        touched[c] = cell.Chunks[c].HasAnyTile;
+                        touched[c] = cell.Chunks[c].HasStructuralTile;
                 }
 
                 foreach (var bldg in cell.Buildings)
@@ -935,6 +939,17 @@ namespace PzreWorkshopBridge
             {
                 return null;
             }
+        }
+
+        private static bool IsNaturalTerrainTile(string tile)
+        {
+            if (string.IsNullOrEmpty(tile)) return true;
+            string t = tile.ToLowerInvariant();
+            if (t.StartsWith("blends_natural_01") || t.StartsWith("blends_grassoverlays")) return true;
+            if (t.StartsWith("vegetation_trees") || t.StartsWith("vegetation_groundcover") || t.StartsWith("vegetation_foliage")) return true;
+            if (t.StartsWith("e_") || t.StartsWith("d_generic_1_") || t.StartsWith("d_plants_") || t.StartsWith("d_floorleaves_")) return true;
+            if (t.StartsWith("floors_exterior_natural") || t.StartsWith("boulders_") || t.StartsWith("crafting_foraging")) return true;
+            return false;
         }
 
         private static int ClassifyTileColor(string tile)
