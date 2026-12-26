@@ -35,6 +35,7 @@ namespace PzreWorkshopBridge
             internal string WorldMapAnnotationsLua;
             internal string StreetsXml;
             internal string WorldMapForestXml;
+            internal string ForestPyramidZip;
             internal string BasementsLua;
         }
 
@@ -1161,6 +1162,8 @@ namespace PzreWorkshopBridge
                         if (File.Exists(str)) dm.StreetsXml = str;
                         string wmf = Path.Combine(mapDir, "worldmap-forest.xml");
                         if (File.Exists(wmf)) dm.WorldMapForestXml = wmf;
+                        string fpz = Path.Combine(mapDir, "forest.pyramid.zip");
+                        if (File.Exists(fpz)) dm.ForestPyramidZip = fpz;
                         string bsm = Path.Combine(mapDir, "basements.lua");
                         if (File.Exists(bsm)) dm.BasementsLua = bsm;
                     }
@@ -1338,7 +1341,7 @@ namespace PzreWorkshopBridge
                             Directory.CreateDirectory(target);
                             if (standalone)
                             {
-                                foreach (string keep in new[] { "map.info", "WorldGenOverride.lua", "regions.lua", "spawnpoints.lua", "basements.lua", "forest.pyramid.zip" })
+                                foreach (string keep in new[] { "map.info", "WorldGenOverride.lua", "regions.lua", "spawnpoints.lua", "basements.lua" })
                                 {
                                     string srcFile = Path.Combine(sub, keep);
                                     if (File.Exists(srcFile))
@@ -1374,6 +1377,10 @@ namespace PzreWorkshopBridge
                     File.WriteAllText(Path.Combine(muldraugh, "streets.xml"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<streets version=\"1.0\">\n</streets>\n", new UTF8Encoding(false));
                     File.WriteAllText(Path.Combine(muldraugh, "worldmap.xml"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<world version=\"1.0\">\n</world>\n", new UTF8Encoding(false));
                     File.WriteAllText(Path.Combine(muldraugh, "worldmap-forest.xml"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<world version=\"1.0\">\n</world>\n", new UTF8Encoding(false));
+                    // Write a valid empty ZIP archive for forest.pyramid.zip so vanilla Kentucky's forest silhouette
+                    // never bleeds onto standalone maps on the world map.
+                    File.WriteAllBytes(Path.Combine(muldraugh, "forest.pyramid.zip"),
+                        new byte[] { 0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
 
                     foreach (var dm in maps)
                     {
@@ -1383,6 +1390,8 @@ namespace PzreWorkshopBridge
                             LinkOrCopy(dm.StreetsXml, Path.Combine(muldraugh, "streets.xml"));
                         if (!string.IsNullOrEmpty(dm.WorldMapForestXml) && File.Exists(dm.WorldMapForestXml))
                             LinkOrCopy(dm.WorldMapForestXml, Path.Combine(muldraugh, "worldmap-forest.xml"));
+                        if (!string.IsNullOrEmpty(dm.ForestPyramidZip) && File.Exists(dm.ForestPyramidZip))
+                            LinkOrCopy(dm.ForestPyramidZip, Path.Combine(muldraugh, "forest.pyramid.zip"));
                         if (!string.IsNullOrEmpty(dm.BasementsLua) && File.Exists(dm.BasementsLua))
                             LinkOrCopy(dm.BasementsLua, Path.Combine(muldraugh, "basements.lua"));
                     }
@@ -1560,7 +1569,7 @@ namespace PzreWorkshopBridge
             bool standalone)
         {
             var sb = new StringBuilder();
-            sb.Append("mapbake-v13|standalone=").Append(standalone ? "1" : "0").Append('\n');
+            sb.Append(standalone ? "mapbake-v14|standalone=1\n" : "mapbake-v13|standalone=0\n");
             if (File.Exists(pzrbak))
             {
                 var fi = new FileInfo(pzrbak);

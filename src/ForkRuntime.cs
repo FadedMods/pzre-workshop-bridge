@@ -1058,7 +1058,9 @@ namespace PzreWorkshopBridge
                         0x85543, 0x6c4fd, 0x6603c, 0x71174, 0x61598e, 0x615ae9, 0x74f07a, 0x74f192, 0x74f266));
                     imports.Add(new ImportHook("PzreNativeCraftAppend", 0x1497e0, 0x63be6));
                 }
-                return PatchImage(original, imports);
+                byte[] eightEImage = PatchImage(original, imports);
+                PatchWorldMapGpuArena(eightEImage);
+                return eightEImage;
             }
             var hooks = new List<ImportHook>();
             if (version == 2)
@@ -1102,7 +1104,34 @@ namespace PzreWorkshopBridge
                 hooks.Add(new ImportHook("PzreCaptureWorldSave", 0x1239f0, 0x126f0f));
                 hooks.Add(new ImportHook("PzreCommitWorldSave", 0x7612a6, 0x1263e4));
             }
-            return PatchImage(original, hooks);
+            byte[] image = PatchImage(original, hooks);
+            PatchWorldMapGpuArena(image);
+            return image;
+        }
+
+        // Bumps PZ:RE's worldmap.odin double-buffered CPU GPU staging arenas from 10 MiB (0x00A00000)
+        // to 64 MiB (0x04000000) so mega-maps (e.g. 412x356 cells) do not trigger
+        // "panic: gpu: an arena of 10485760 bytes (CPU) has ... left ... worldmap_draw_quads".
+        private static void PatchWorldMapGpuArena(byte[] image)
+        {
+            // Signature: 48 8D 0D <disp32> BA 00 00 A0 00 45 31 C0 49 89 F9 E8
+            int limit = Math.Min(image.Length - 19, 0x900000);
+            for (int i = 0x1000; i < limit; i++)
+            {
+                if (image[i] == 0x48 && image[i + 1] == 0x8D && image[i + 2] == 0x0D &&
+                    image[i + 7] == 0xBA && image[i + 8] == 0x00 && image[i + 9] == 0x00 &&
+                    image[i + 10] == 0xA0 && image[i + 11] == 0x00 &&
+                    image[i + 12] == 0x45 && image[i + 13] == 0x31 && image[i + 14] == 0xC0 &&
+                    image[i + 15] == 0x49 && image[i + 16] == 0x89 && image[i + 17] == 0xF9 &&
+                    image[i + 18] == 0xE8)
+                {
+                    // Replace mov edx, 0x00A00000 (10 MiB) with mov edx, 0x04000000 (64 MiB).
+                    image[i + 8] = 0x00;
+                    image[i + 9] = 0x00;
+                    image[i + 10] = 0x00;
+                    image[i + 11] = 0x04;
+                }
+            }
         }
 
         private static byte[] PatchImage(byte[] original, List<ImportHook> hooks)
