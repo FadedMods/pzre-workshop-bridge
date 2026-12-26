@@ -727,6 +727,8 @@ public abstract class IsoGameCharacter extends IsoMovingObject implements IAnima
         }
         public void AddXPNoMultiplier(Perk perk, float amount) { award(perk, amount, false); }
         public void setXPToLevel(Perk perk, int level) { character.setPerkLevelDebug(perk, level); }
+        public void load(java.nio.ByteBuffer input, int worldVersion) {}
+        public void save(java.nio.ByteBuffer output) {}
 
         private void award(Perk perk, float amount, boolean applyMultiplier) {
             var owner = NativeSurvivorEquipment.owner(character);

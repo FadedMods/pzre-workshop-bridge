@@ -607,6 +607,10 @@ end
         method(l, "isUnwanted", playerUnwanted<false>);
         method(l, "setUnwanted", playerUnwanted<true>);
         method(l, "getWornItems", playerWornItems);
+        method(l, "getBodyPartClothingDefense", [](lua_State* current) {
+            lua_pushnumber(current, 0.0);
+            return 1;
+        });
         if (eightELayout() && nativeZombieAppearanceAvailable()) {
             method(l, "getDir", [](lua_State* current) {
                 playerFacing<0>(current);
@@ -6645,7 +6649,7 @@ if MapUtils == nil then
     revealKnownArea = _noop,
   }, { __index = function() return _noop end })
 end
-if MapSpawnSelect == nil then
+  if MapSpawnSelect == nil then
   local _noop = function() end
   MapSpawnSelect = setmetatable({
     instance = setmetatable({
@@ -6657,6 +6661,7 @@ if MapSpawnSelect == nil then
     }, { __index = function() return _noop end }),
   }, { __index = function() return _noop end })
 end
+)lua" R"lua(
 do
   local function makeRecipeData(recipe)
     local d = { _recipe = recipe, _inputs = ArrayList.new(), _outputs = ArrayList.new() }
@@ -6754,10 +6759,71 @@ do
     end
     function logic:shouldShowAll() return self._showAll end
     function logic:setShowAll(v) self._showAll = not not v end
-    function logic:isManualSelectInputs() return false end
+    function logic:isManualSelectInputs() return self._manualInputs == true end
+    function logic:setManualSelectInputs(v) self._manualInputs = not not v end
+    function logic:shouldShowManualSelectInputs() return self._showManualInputs == true end
+    function logic:setShowManualSelectInputs(v) self._showManualInputs = not not v end
+    function logic:setLastManualInputMode(v) self._manualInputs = not not v end
+    function logic:setManualSelectInputScriptFilter(f) self._manualFilter = f end
+    function logic:getManualSelectInputScriptFilter() return self._manualFilter end
+    function logic:getManualSelectItemSlot() return nil end
+    function logic:clearManualInputsFor() end
+    function logic:updateManualInputAllowedItemTypes() end
     function logic:populateInputs() end
+    function logic:autoPopulateInputs() end
     function logic:updateFloorContainer() end
     function logic:refresh() end
+    function logic:setIsoObject(o) self._isoObject = o end
+    function logic:getEntity() return self._isoObject end
+    function logic:getEntityIcon() return nil end
+    function logic:getCraftLogic() return self end
+    function logic:getRecipeList() return self:getFilteredRecipeList() end
+    function logic:getAllBuildableRecipes() return self._recipes end
+    function logic:getLastSelectedRecipe() return self._recipe end
+    function logic:checkValidRecipeSelected() return self._recipe ~= nil end
+    function logic:getResultTexture()
+      if self._recipe and self._recipe.getIconTexture then return self._recipe:getIconTexture() end
+      return nil
+    end
+    function logic:getCachedRecipeInfo()
+      return {
+        isValid = function() return self._recipe ~= nil end,
+        isCanPerform = function() return self._recipe ~= nil end,
+        isCanPerformIgnoreInputs = function() return self._recipe ~= nil end,
+        getRecipe = function() return self._recipe end,
+      }
+    end
+    function logic:cachedCanStart() return self._recipe ~= nil end
+    function logic:areAllInputItemsSatisfied() return self._recipe ~= nil end
+    function logic:isInputSatisfied() return true end
+    function logic:getInputCount() return 0 end
+    function logic:getInputUses() return 0 end
+    function logic:getInputItemNodes() return ArrayList.new() end
+    function logic:getInputItemNodesForInput() return ArrayList.new() end
+    function logic:getResourceItemNodes() return ArrayList.new() end
+    function logic:getSatisfiedInputItems() return ArrayList.new() end
+    function logic:getSatisfiedInputFluids() return ArrayList.new() end
+    function logic:getInventoryItemsToTransfer() return ArrayList.new() end
+    function logic:getItemsInProgress() return ArrayList.new() end
+    function logic:getOutputItems() return ArrayList.new() end
+    function logic:getStatusIconsForItemInProgress() return ArrayList.new() end
+    function logic:getResidualFluidFromInput() return nil end
+    function logic:getVariableInputRatio() return 1.0 end
+    function logic:getSelectedBuildObject() return nil end
+    function logic:getWallCoveringParams() return nil end
+    function logic:getUsingRecipeAtHandItem() return nil end
+    function logic:isUsingRecipeAtHandBenefit() return false end
+    function logic:hasRequiredWorkstation() return true end
+    function logic:isCharacterInRangeOfWorkbench() return true end
+    function logic:findCraftSurface() return nil end
+    function logic:getCraftActionTable() return nil end
+    function logic:startCraftAction() end
+    function logic:stopCraftAction() end
+    function logic:offerInputItem() return false end
+    function logic:removeInputItem() return false end
+    function logic:onResourceSlotContentsChanged() end
+    function logic:doPreviewSlotTooltip() end
+    function logic:doProgressSlotTooltip() end
     function logic:getCraftTestData() return self._recipeData end
     function logic:getMulticraftConsumedItems() return ArrayList.new() end
     function logic:getMulticraftConsumedResources() return ArrayList.new() end
