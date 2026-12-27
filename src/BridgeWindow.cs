@@ -405,7 +405,7 @@ namespace PzreWorkshopBridge
             tips.SetToolTip(restore, "Clear the saved runtime profile. The next launch will start without these mods.");
             tips.SetToolTip(replaceNativeUi, "Use the selected mods' interface during play and on the title and pause screens on supported builds. The fork UI returns when mods have nothing to draw.");
             tips.SetToolTip(classicVanillaUi, "Inject stock Project Zomboid's classic Lua HUD, inventory, hotbar, sidebar, and skills UI in place of PZ:RE's fork UI — even with no UI mods enabled.");
-            tips.SetToolTip(safeVulkan, "Disable implicit third-party Vulkan overlay layers (helps AMD Vega / Ryzen 4000-5000 iGPUs that crash on startup).");
+            tips.SetToolTip(safeVulkan, "Disable third-party Vulkan overlay layers and scalarize PhysicalStorageBuffer struct loads (fixes AMD Vega / Ryzen 4000-5000 iGPU ERROR_UNKNOWN startup crashes).");
             tips.SetToolTip(devDebug, "Opt-in verbose Dev Debug logging: writes timestamped Lua tracebacks, API fallback callers, UI events, and world position heartbeats to dev-debug.log.");
             body.Controls.Add(actions, 0, 5);
 

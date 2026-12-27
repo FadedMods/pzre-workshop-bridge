@@ -1370,6 +1370,15 @@ std::optional<std::wstring> redirectImportedFile(const wchar_t* path)
             return asset->second;
         }
     }
+    size_t spv = lowered.rfind(L"/spv/");
+    if (lowered.rfind(L"spv/", 0) == 0 || spv != std::wstring::npos) {
+        auto key = spv == std::wstring::npos ? lowered : lowered.substr(spv + 1);
+        const auto asset = bakedPaths.find(key);
+        if (asset != bakedPaths.end() && regularFile(asset->second)) {
+            rememberRedirect(key);
+            return asset->second;
+        }
+    }
     if (const auto modFile = modMediaFile(lowered))
         return modFile;
     return std::nullopt;

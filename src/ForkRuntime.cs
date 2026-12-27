@@ -440,6 +440,20 @@ namespace PzreWorkshopBridge
             if (profile == null)
                 profile = File.Exists(profileFile) ? File.ReadAllBytes(profileFile) : Encoding.ASCII.GetBytes(ProfileHeader + "\r\n");
 
+            if (safeVulkan)
+            {
+                var safeSpvRows = SafeVulkanShaders.Prepare(root, runtimeFolder);
+                if (safeSpvRows.Count > 0)
+                {
+                    var text = new StringBuilder(Encoding.UTF8.GetString(profile));
+                    if (text.Length > 0 && text[text.Length - 1] != '\n')
+                        text.Append("\r\n");
+                    foreach (string spvRow in safeSpvRows)
+                        text.Append(spvRow).Append("\r\n");
+                    profile = Encoding.UTF8.GetBytes(text.ToString());
+                }
+            }
+
             string fileName = "launch-" + Guid.NewGuid().ToString("N") + ".tsv";
             string snapshot = Path.Combine(runtimeFolder, fileName);
             ForkInstall.WriteAtomic(snapshot, profile);

@@ -19,6 +19,35 @@ namespace PzreWorkshopBridge
         [DllImport("Kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool CreateHardLink(string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MEMORYSTATUSEX
+        {
+            public uint dwLength;
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+        private static long GetTotalRamGb()
+        {
+            try
+            {
+                var mem = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX)) };
+                if (GlobalMemoryStatusEx(ref mem))
+                    return (long)(mem.ullTotalPhys / (1024UL * 1024UL * 1024UL));
+            }
+            catch { }
+            return 16;
+        }
+
         internal sealed class DiscoveredMap
         {
             internal string ModId;
@@ -123,16 +152,22 @@ namespace PzreWorkshopBridge
                 }
             }
 
-            // Always merge mod map spawn regions into data/town/spawns.txt so maps appear in Solo -> New Game.
-            string baseSpawns = Path.Combine(cacheRoot, "town", "spawns.txt");
-            if (!File.Exists(baseSpawns))
-                baseSpawns = Path.Combine(forkRoot, "data", "town", "spawns.txt");
+            // Merge mod map spawn regions into data/town/spawns.txt when the bake succeeded (or for spawn-only mods).
+            // Never overwrite stock spawns with standalone-only mod spawns if a cell bake failed, or the Spawn Select
+            // screen will appear completely empty against the vanilla Kentucky fallback world.
             int addedRegions = 0;
-            if (File.Exists(baseSpawns))
+            bool allowSpawnsMerge = bakedCells || !hasCells;
+            if (allowSpawnsMerge)
             {
-                string outSpawns = Path.Combine(cacheRoot, "town", "spawns.txt");
-                Directory.CreateDirectory(Path.GetDirectoryName(outSpawns));
-                addedRegions = MergeSpawns(baseSpawns, outSpawns, maps, standalone);
+                string baseSpawns = Path.Combine(cacheRoot, "town", "spawns.txt");
+                if (!File.Exists(baseSpawns))
+                    baseSpawns = Path.Combine(forkRoot, "data", "town", "spawns.txt");
+                if (File.Exists(baseSpawns))
+                {
+                    string outSpawns = Path.Combine(cacheRoot, "town", "spawns.txt");
+                    Directory.CreateDirectory(Path.GetDirectoryName(outSpawns));
+                    addedRegions = MergeSpawns(baseSpawns, outSpawns, maps, standalone && bakedCells);
+                }
             }
 
             // Emit asset redirects for baked town/ and worldmap/ files (only when bake succeeded, plus merged spawns.txt).
@@ -152,7 +187,7 @@ namespace PzreWorkshopBridge
                     }
                 }
             }
-            else
+            else if (allowSpawnsMerge)
             {
                 string outSpawns = Path.Combine(cacheRoot, "town", "spawns.txt");
                 if (File.Exists(outSpawns))
@@ -166,6 +201,8 @@ namespace PzreWorkshopBridge
             var parts = new List<string>();
             if (bakedCells)
                 parts.Add(maps.Count + " map mod(s) baked");
+            else if (hasCells)
+                parts.Add("map bake incomplete (check pzrbak.log)");
             if (tileDefs.Count > 0 || tilePacks.Count > 0)
                 parts.Add(tileDefs.Count + " tile def(s) / " + tilePacks.Count + " tile pack(s) merged");
             if (addedRegions > 0)
@@ -1543,24 +1580,32 @@ namespace PzreWorkshopBridge
                 int bakeCellFiles = maps.Sum(m => m.CellFiles.Count);
                 // Estimate unique cell count (~2 files per cell: .lotheader + .lotpack) for live town progress/ETA.
                 int estimatedCells = Math.Max(1, Directory.GetFiles(muldraugh, "*.lotheader").Length);
-                // Adaptive thread cap: mega-maps (>5k / >50k cell files) use fewer worker threads
-                // to dramatically reduce peak virtual memory / pagefile spikes during town & zombie_nav.
-                string threadArg = bakeCellFiles > 50000 ? " -threads:1"
-                    : bakeCellFiles > 5000 ? " -threads:2"
-                    : bakeCellFiles > 1000 ? " -threads:4"
-                    : "";
+                // RAM-aware thread cap: balances bake speed on high-RAM machines (32-64+ GB)
+                // while preventing virtual memory / pagefile spikes on 8-16 GB systems.
+                long ramGb = GetTotalRamGb();
+                string threadArg;
+                if (bakeCellFiles > 50000)
+                    threadArg = ramGb >= 48 ? " -threads:4" : (ramGb >= 24 ? " -threads:2" : " -threads:1");
+                else if (bakeCellFiles > 5000)
+                    threadArg = ramGb >= 24 ? " -threads:4" : (ramGb >= 16 ? " -threads:2" : " -threads:1");
+                else if (bakeCellFiles > 1000)
+                    threadArg = ramGb >= 16 ? " -threads:4" : " -threads:2";
+                else
+                    threadArg = "";
 
                 if (bakeCellFiles > 500)
                 {
                     // Incremental, checkpointed 5-stage bake for large maps:
                     // Each stage runs in its own pzrbak.exe process so Windows immediately reclaims
                     // 100% of RAM/pagefile between stages, and completed stages are skipped on resume.
+                    // Timeout is an inactivity/stall timeout (not a hard wall-clock kill), so actively
+                    // progressing mega-maps (e.g. 200k+ cells) are never aborted mid-bake.
                     var stages = new[]
                     {
-                        new { Name = "town", Label = "Map tiles & cells", Args = "-domain:town" + threadArg, Timeout = 5400000, BestEffort = false, StartFrac = 0.08, EndFrac = 0.58, TrackCells = true },
-                        new { Name = "core", Label = "Worldgen & trees", Args = "-domain:sprite_model,worldgen,tree_bands -skip:town", Timeout = 600000, BestEffort = false, StartFrac = 0.58, EndFrac = 0.66, TrackCells = false },
+                        new { Name = "town", Label = "Map tiles & cells", Args = "-domain:town" + threadArg, Timeout = 1200000, BestEffort = false, StartFrac = 0.08, EndFrac = 0.58, TrackCells = true },
+                        new { Name = "core", Label = "Worldgen & trees", Args = "-domain:sprite_model,worldgen,tree_bands -skip:town", Timeout = 1200000, BestEffort = false, StartFrac = 0.58, EndFrac = 0.66, TrackCells = false },
                         new { Name = "world", Label = "Basements & worldmap", Args = "-domain:basement,worldmap -skip:town", Timeout = 1800000, BestEffort = false, StartFrac = 0.66, EndFrac = 0.78, TrackCells = false },
-                        new { Name = "nav", Label = "Zombie pathfinding", Args = "-domain:zombie_nav -skip:town" + threadArg, Timeout = 3600000, BestEffort = false, StartFrac = 0.78, EndFrac = 0.90, TrackCells = false },
+                        new { Name = "nav", Label = "Zombie pathfinding", Args = "-domain:zombie_nav -skip:town" + threadArg, Timeout = 1800000, BestEffort = false, StartFrac = 0.78, EndFrac = 0.90, TrackCells = false },
                         new { Name = "bc7", Label = "BC7 texture atlas", Args = "-domain:town_bc7 -skip:town" + threadArg, Timeout = 1800000, BestEffort = true, StartFrac = 0.90, EndFrac = 0.99, TrackCells = false }
                     };
                     var logHeader = "=== STAGED BAKE (cells=" + bakeCellFiles + ", standalone=" + standalone + ", threads='" + threadArg.Trim() + "') ===\r\n";
@@ -1646,12 +1691,15 @@ namespace PzreWorkshopBridge
             var stderrBuf = new StringBuilder();
             string lastLine = "";
             var sync = new object();
+            long lastActivityTicks = DateTime.UtcNow.Ticks;
+            bool timedOut = false;
             using (var proc = Process.Start(psi))
             {
                 if (proc == null) return false;
                 proc.OutputDataReceived += (s, e) =>
                 {
                     if (e.Data == null) return;
+                    System.Threading.Interlocked.Exchange(ref lastActivityTicks, DateTime.UtcNow.Ticks);
                     lock (sync)
                     {
                         stdoutBuf.AppendLine(e.Data);
@@ -1663,6 +1711,7 @@ namespace PzreWorkshopBridge
                 proc.ErrorDataReceived += (s, e) =>
                 {
                     if (e.Data == null) return;
+                    System.Threading.Interlocked.Exchange(ref lastActivityTicks, DateTime.UtcNow.Ticks);
                     lock (sync) { stderrBuf.AppendLine(e.Data); }
                 };
                 proc.BeginOutputReadLine();
@@ -1672,12 +1721,36 @@ namespace PzreWorkshopBridge
                 string stageTownDir = string.IsNullOrEmpty(cacheRoot) ? null : Path.Combine(cacheRoot + ".stage", "town");
                 string outTownDir = string.IsNullOrEmpty(cacheRoot) ? null : Path.Combine(cacheRoot, "town");
                 DateTime lastCellScan = DateTime.MinValue;
+                int cellScanIntervalMs = expectedCells > 5000 ? 5000 : 1500;
                 int bakedCells = 0;
+                int stallLimitMs = Math.Max(600000, timeoutMs);
+                const long AbsoluteMaxMs = 43200000L; // 12h absolute safety cap
 
                 while (!proc.WaitForExit(500))
                 {
-                    if (sw.ElapsedMilliseconds > timeoutMs)
+                    if (expectedCells > 0 && (DateTime.UtcNow - lastCellScan).TotalMilliseconds >= cellScanIntervalMs)
                     {
+                        lastCellScan = DateTime.UtcNow;
+                        try
+                        {
+                            string dir = (stageTownDir != null && Directory.Exists(stageTownDir)) ? stageTownDir
+                                : (outTownDir != null && Directory.Exists(outTownDir)) ? outTownDir : null;
+                            if (dir != null)
+                            {
+                                int count = Directory.EnumerateFiles(dir, "c_*.twk4.cbor").Count();
+                                if (count != bakedCells)
+                                {
+                                    bakedCells = count;
+                                    System.Threading.Interlocked.Exchange(ref lastActivityTicks, DateTime.UtcNow.Ticks);
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                    long idleMs = (DateTime.UtcNow.Ticks - System.Threading.Interlocked.Read(ref lastActivityTicks)) / TimeSpan.TicksPerMillisecond;
+                    if (idleMs > stallLimitMs || sw.ElapsedMilliseconds > AbsoluteMaxMs)
+                    {
+                        timedOut = true;
                         try { proc.Kill(); } catch { }
                         break;
                     }
@@ -1685,18 +1758,6 @@ namespace PzreWorkshopBridge
                     {
                         double? frac = null;
                         string detail = null;
-                        if (expectedCells > 0 && (DateTime.UtcNow - lastCellScan).TotalMilliseconds >= 1500)
-                        {
-                            lastCellScan = DateTime.UtcNow;
-                            try
-                            {
-                                string dir = (stageTownDir != null && Directory.Exists(stageTownDir)) ? stageTownDir
-                                    : (outTownDir != null && Directory.Exists(outTownDir)) ? outTownDir : null;
-                                if (dir != null)
-                                    bakedCells = Directory.EnumerateFiles(dir, "c_*.twk4.cbor").Count();
-                            }
-                            catch { }
-                        }
                         if (expectedCells > 0 && bakedCells > 0)
                         {
                             double sub = Math.Min(0.99, (double)bakedCells / expectedCells);
@@ -1732,9 +1793,9 @@ namespace PzreWorkshopBridge
                     stdout = stdoutBuf.ToString();
                     stderr = stderrBuf.ToString();
                 }
-                combinedLog = "exit=" + (proc.HasExited ? proc.ExitCode.ToString() : "TIMEOUT") +
+                combinedLog = "exit=" + (timedOut ? "STALL_TIMEOUT" : (proc.HasExited ? proc.ExitCode.ToString() : "UNKNOWN")) +
                     "\r\n--- stdout ---\r\n" + stdout + "\r\n--- stderr ---\r\n" + stderr;
-                return proc.HasExited && proc.ExitCode == 0;
+                return !timedOut && proc.HasExited && proc.ExitCode == 0;
             }
         }
 
