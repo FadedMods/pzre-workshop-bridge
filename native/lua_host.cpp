@@ -6912,6 +6912,7 @@ do
     function logic:getAllPutBackInputItems() return ArrayList.new() end
     return logic
   end
+  if CDDA == nil then CDDA = {} end
   if isForceDropHeavyItem == nil then
     function isForceDropHeavyItem(item)
       if not item then return false end
