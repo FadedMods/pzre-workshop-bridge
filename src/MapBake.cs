@@ -1017,8 +1017,8 @@ namespace PzreWorkshopBridge
             File.WriteAllText(outPath, merged, new UTF8Encoding(false));
         }
 
-        private static void MergeTileDepthAssignments(string stockPath, List<string> modPaths,
-            List<string> tileDefs, List<string> tileTextDefs, string outPath)
+        private static void MergeTileDepthAssignments(string stockPath, string stockMedia, List<string> modPaths,
+            List<string> depthMaps, List<string> tileDefs, List<string> tileTextDefs, string outPath)
         {
             if (!File.Exists(stockPath)) return;
             bool hasCustomTiles = (tileDefs != null && tileDefs.Count > 0) || (tileTextDefs != null && tileTextDefs.Count > 0);
@@ -1057,10 +1057,34 @@ namespace PzreWorkshopBridge
                 }
             }
 
-            // Auto-assign stock B42 preset_depthmaps_01_* entries to custom mod wall/roof/floor/window/door tiles
-            // that did not ship explicit tileDepthTextureAssignments, preventing interior furniture from drawing over walls/roofs.
+            // Collect tileset names that already ship their own DEPTH_<tileset>.png (stock or mod),
+            // so we never override real per-tile depth maps with generic preset_depthmaps_01_*.
+            var existingDepthSheets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Action<string> registerDepthFile = filePath =>
+            {
+                string fn = Path.GetFileNameWithoutExtension(filePath);
+                if (fn != null && fn.StartsWith("DEPTH_", StringComparison.OrdinalIgnoreCase) && fn.Length > 6)
+                    existingDepthSheets.Add(fn.Substring(6));
+            };
+            if (!string.IsNullOrEmpty(stockMedia))
+            {
+                string stockDm = Path.Combine(stockMedia, "depthmaps");
+                if (Directory.Exists(stockDm))
+                {
+                    foreach (string f in Directory.GetFiles(stockDm, "DEPTH_*.png"))
+                        registerDepthFile(f);
+                }
+            }
+            if (depthMaps != null)
+            {
+                foreach (string f in depthMaps)
+                    registerDepthFile(f);
+            }
+
+            // Auto-assign stock B42 preset_depthmaps_01_* entries ONLY to custom mod wall/roof/floor/window/door tiles
+            // that have neither a DEPTH_<tileset>.png nor an explicit tileDepthTextureAssignments entry.
             if (hasCustomTiles)
-                AppendAutoDepthAssignments(tileDefs, tileTextDefs, existing, additions);
+                AppendAutoDepthAssignments(tileDefs, tileTextDefs, existingDepthSheets, existing, additions);
 
             if (additions.Length == 0) return;
 
@@ -1088,12 +1112,12 @@ namespace PzreWorkshopBridge
             if (props.Contains("solidfloor") || props.Contains("FloorOverlay") || props.Contains("FloorMaterial"))
                 return "preset_depthmaps_01_0";
             if (tilesetName.IndexOf("roof", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "preset_depthmaps_01_4";
+                return "preset_depthmaps_01_0";
             return null;
         }
 
         private static void AppendAutoDepthAssignments(List<string> tileDefs, List<string> tileTextDefs,
-            HashSet<string> existing, StringBuilder additions)
+            HashSet<string> existingDepthSheets, HashSet<string> existing, StringBuilder additions)
         {
             var tileStrings = Encoding.GetEncoding(28591);
             if (tileDefs != null)
@@ -1119,18 +1143,19 @@ namespace PzreWorkshopBridge
                                 br.ReadInt32(); // sheet id
                                 int tileCount = br.ReadInt32();
                                 if (tileCount < 0 || tileCount > 100000) break;
+                                bool hasOwnDepthSheet = !string.IsNullOrEmpty(tsName) && existingDepthSheets.Contains(tsName);
                                 for (int t = 0; t < tileCount; t++)
                                 {
                                     int propCount = br.ReadInt32();
                                     if (propCount < 0 || propCount > 10000) break;
-                                    var props = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                                    var props = hasOwnDepthSheet ? null : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                                     for (int p = 0; p < propCount; p++)
                                     {
                                         string pk = ReadTdefLine(br, tileStrings);
                                         ReadTdefLine(br, tileStrings);
-                                        if (pk.Length > 0) props.Add(pk);
+                                        if (props != null && pk.Length > 0) props.Add(pk);
                                     }
-                                    if (props.Count == 0 || string.IsNullOrEmpty(tsName)) continue;
+                                    if (hasOwnDepthSheet || props == null || props.Count == 0 || string.IsNullOrEmpty(tsName)) continue;
                                     string tileKey = tsName + "_" + t;
                                     if (existing.Contains(tileKey)) continue;
                                     string preset = InferPresetDepthMap(tsName, props);
@@ -1146,7 +1171,9 @@ namespace PzreWorkshopBridge
 
             if (tileTextDefs != null)
             {
-                var nameRx = new Regex(@"(?m)^\s*name\s*=\s*([^\r\n]+)");
+                var nameRx = new Regex(@"(?m)^\s*(?:file|name)\s*=\s*([^\r\n]+)");
+                var sizeRx = new Regex(@"(?m)^\s*size\s*=\s*(\d+)\s*,\s*(\d+)");
+                var xyRx = new Regex(@"(?m)^\s*xy\s*=\s*(\d+)\s*,\s*(\d+)");
                 var tileRx = new Regex(@"(?m)^\s*tile\s*=\s*(\d+)\s*$");
                 var propRx = new Regex(@"(?m)^\s*([A-Za-z0-9_.\-]+)\s*=");
                 foreach (string path in tileTextDefs)
@@ -1155,11 +1182,13 @@ namespace PzreWorkshopBridge
                     {
                         string text = File.ReadAllText(path, tileStrings);
                         string currentTs = null;
+                        int currentWidth = 8;
                         int currentTile = -1;
+                        bool inTileBlock = false;
                         var props = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                         Action flush = () =>
                         {
-                            if (currentTs != null && currentTile >= 0 && props.Count > 0)
+                            if (currentTs != null && !existingDepthSheets.Contains(currentTs) && currentTile >= 0 && props.Count > 0)
                             {
                                 string tileKey = currentTs + "_" + currentTile;
                                 if (!existing.Contains(tileKey))
@@ -1171,17 +1200,29 @@ namespace PzreWorkshopBridge
                             }
                             props.Clear();
                             currentTile = -1;
+                            inTileBlock = false;
                         };
                         foreach (string raw in text.Split('\n'))
                         {
                             string line = raw.Trim();
-                            if (line == "tileset") { flush(); currentTs = null; continue; }
+                            if (line == "tileset") { flush(); currentTs = null; currentWidth = 8; continue; }
+                            if (line == "tile") { flush(); inTileBlock = true; continue; }
                             var nm = nameRx.Match(line);
-                            if (nm.Success && currentTile < 0) { currentTs = nm.Groups[1].Value.Trim(); continue; }
+                            if (nm.Success && !inTileBlock && currentTile < 0) { currentTs = nm.Groups[1].Value.Trim(); continue; }
+                            var sm = sizeRx.Match(line);
+                            if (sm.Success && !inTileBlock) { int w; if (int.TryParse(sm.Groups[1].Value, out w) && w > 0) currentWidth = w; continue; }
+                            var xm = xyRx.Match(line);
+                            if (xm.Success && inTileBlock)
+                            {
+                                int tx, ty;
+                                if (int.TryParse(xm.Groups[1].Value, out tx) && int.TryParse(xm.Groups[2].Value, out ty))
+                                    currentTile = ty * currentWidth + tx;
+                                continue;
+                            }
                             var tm = tileRx.Match(line);
-                            if (tm.Success) { flush(); int.TryParse(tm.Groups[1].Value, out currentTile); continue; }
+                            if (tm.Success) { flush(); int.TryParse(tm.Groups[1].Value, out currentTile); inTileBlock = true; continue; }
                             if (line == "}") { flush(); continue; }
-                            if (currentTile >= 0)
+                            if (inTileBlock && currentTile >= 0)
                             {
                                 var pm = propRx.Match(line);
                                 if (pm.Success) props.Add(pm.Groups[1].Value.Trim());
@@ -1438,7 +1479,7 @@ namespace PzreWorkshopBridge
                 if (tileGeoms.Count > 0)
                     MergeTilesetBlocks(Path.Combine(stockMedia, "tileGeometry.txt"), tileGeoms, Path.Combine(stage, "tileGeometry.txt"));
                 if (tileDepthAssigns.Count > 0 || tileDefs.Count > 0 || tileTextDefs.Count > 0)
-                    MergeTileDepthAssignments(Path.Combine(stockMedia, "tileDepthTextureAssignments.txt"), tileDepthAssigns, tileDefs, tileTextDefs, Path.Combine(stage, "tileDepthTextureAssignments.txt"));
+                    MergeTileDepthAssignments(Path.Combine(stockMedia, "tileDepthTextureAssignments.txt"), stockMedia, tileDepthAssigns, depthMaps, tileDefs, tileTextDefs, Path.Combine(stage, "tileDepthTextureAssignments.txt"));
                 if (spriteModels.Count > 0)
                     MergeTilesetBlocks(Path.Combine(stockMedia, "spriteModels.txt"), spriteModels, Path.Combine(stage, "spriteModels.txt"));
 
