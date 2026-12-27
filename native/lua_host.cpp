@@ -6909,7 +6909,23 @@ do
     function logic:getCraftTestData() return self._recipeData end
     function logic:getMulticraftConsumedItems() return ArrayList.new() end
     function logic:getMulticraftConsumedResources() return ArrayList.new() end
+    function logic:getAllPutBackInputItems() return ArrayList.new() end
     return logic
+  end
+  if isForceDropHeavyItem == nil then
+    function isForceDropHeavyItem(item)
+      if not item then return false end
+      if item.isHeavyItem and item:isHeavyItem() then return true end
+      return false
+    end
+  end
+  if CraftRecipeListNodeType == nil then
+    CraftRecipeListNodeType = {
+      GROUP = "GROUP",
+      RECIPE = "RECIPE",
+      HEADER = "HEADER",
+      Expanded = "GROUP",
+    }
   end
   if HandcraftLogic == nil then
     HandcraftLogic = { new = function(player, craftBench, isoObject) return makeCraftLogic(player, craftBench, isoObject) end }

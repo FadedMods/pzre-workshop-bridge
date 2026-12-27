@@ -1081,6 +1081,8 @@ namespace PzreWorkshopBridge
                 }
                 byte[] eightEImage = PatchImage(original, imports);
                 PatchWorldMapGpuArena(eightEImage);
+                if (layout == "1b6561cfb")
+                    PatchMegaMapChunkStride(eightEImage);
                 return eightEImage;
             }
             var hooks = new List<ImportHook>();
@@ -1152,6 +1154,72 @@ namespace PzreWorkshopBridge
                     image[i + 10] = 0x00;
                     image[i + 11] = 0x04;
                 }
+            }
+        }
+
+        // Extends PZ:RE 1b6561cfb's signed 32-bit town chunk_key stride from 2^13 = 8,192 chunks (256 cells / 65,536 tiles)
+        // to 2^15 = 32,768 chunks (1,024 x 2,048 cells / 262,144 x 524,288 tiles) so mega-maps like 412x356 Bryansk_Ultimate
+        // do not hit the black cut-off wall at X = 65,536 (cell 256).
+        // All-or-nothing: every single expected instruction byte is verified before any byte is modified.
+        private static void PatchMegaMapChunkStride(byte[] image)
+        {
+            // PE .text: VA = 0x1000, Raw = 0x400 -> rawOffset = rva - 0xC00
+            const int delta = 0xC00;
+            var patches = new[]
+            {
+                // 12 pack sites: shl reg, 0x0d -> shl reg, 0x0f
+                new { Rva = 0x53F89E, Expect = new byte[] { 0x41, 0xC1, 0xE6, 0x0D }, Replace = new byte[] { 0x41, 0xC1, 0xE6, 0x0F } },
+                new { Rva = 0x53FFD5, Expect = new byte[] { 0x41, 0xC1, 0xE6, 0x0D }, Replace = new byte[] { 0x41, 0xC1, 0xE6, 0x0F } },
+                new { Rva = 0x540E16, Expect = new byte[] { 0xC1, 0xE0, 0x0D }, Replace = new byte[] { 0xC1, 0xE0, 0x0F } },
+                new { Rva = 0x540EB2, Expect = new byte[] { 0xC1, 0xE0, 0x0D }, Replace = new byte[] { 0xC1, 0xE0, 0x0F } },
+                new { Rva = 0x541CFC, Expect = new byte[] { 0xC1, 0xE0, 0x0D }, Replace = new byte[] { 0xC1, 0xE0, 0x0F } },
+                new { Rva = 0x5429F7, Expect = new byte[] { 0xC1, 0xE5, 0x0D }, Replace = new byte[] { 0xC1, 0xE5, 0x0F } },
+                new { Rva = 0x542E8E, Expect = new byte[] { 0xC1, 0xE0, 0x0D }, Replace = new byte[] { 0xC1, 0xE0, 0x0F } },
+                new { Rva = 0x545568, Expect = new byte[] { 0xC1, 0xE2, 0x0D }, Replace = new byte[] { 0xC1, 0xE2, 0x0F } },
+                new { Rva = 0x545F34, Expect = new byte[] { 0xC1, 0xE0, 0x0D }, Replace = new byte[] { 0xC1, 0xE0, 0x0F } },
+                new { Rva = 0x54D760, Expect = new byte[] { 0xC1, 0xE2, 0x0D }, Replace = new byte[] { 0xC1, 0xE2, 0x0F } },
+                new { Rva = 0x5570E9, Expect = new byte[] { 0xC1, 0xE0, 0x0D }, Replace = new byte[] { 0xC1, 0xE0, 0x0F } },
+                new { Rva = 0x55FCEC, Expect = new byte[] { 0x41, 0xC1, 0xE7, 0x0D }, Replace = new byte[] { 0x41, 0xC1, 0xE7, 0x0F } },
+
+                // 3 row-stride constants: +0x2000 -> +0x8000, -(0x2000+1)=0xFFFFDFFF -> -(0x8000+1)=0xFFFF7FFF
+                new { Rva = 0x53F8E0, Expect = new byte[] { 0x49, 0x81, 0xC6, 0x00, 0x20, 0x00, 0x00 }, Replace = new byte[] { 0x49, 0x81, 0xC6, 0x00, 0x80, 0x00, 0x00 } },
+                new { Rva = 0x53FFE2, Expect = new byte[] { 0x41, 0x81, 0xC6, 0xFF, 0xDF, 0xFF, 0xFF }, Replace = new byte[] { 0x41, 0x81, 0xC6, 0xFF, 0x7F, 0xFF, 0xFF } },
+                new { Rva = 0x53FFF0, Expect = new byte[] { 0x49, 0x81, 0xC6, 0x00, 0x20, 0x00, 0x00 }, Replace = new byte[] { 0x49, 0x81, 0xC6, 0x00, 0x80, 0x00, 0x00 } },
+
+                // Unpack site 1 (fn 0x5405E0 @ 0x540935): 0x1FFF -> 0x7FFF, sar 13 -> 15, 0xFFFFE000 -> 0xFFFF8000
+                new { Rva = 0x540935, Expect = new byte[] { 0x41, 0x8D, 0x84, 0x24, 0xFF, 0x1F, 0x00, 0x00 }, Replace = new byte[] { 0x41, 0x8D, 0x84, 0x24, 0xFF, 0x7F, 0x00, 0x00 } },
+                new { Rva = 0x540946, Expect = new byte[] { 0xC1, 0xF9, 0x0D }, Replace = new byte[] { 0xC1, 0xF9, 0x0F } },
+                new { Rva = 0x540949, Expect = new byte[] { 0x25, 0x00, 0xE0, 0xFF, 0xFF }, Replace = new byte[] { 0x25, 0x00, 0x80, 0xFF, 0xFF } },
+
+                // Unpack site 2 (fn 0x5405E0 @ 0x540A44)
+                new { Rva = 0x540A44, Expect = new byte[] { 0x8D, 0x88, 0xFF, 0x1F, 0x00, 0x00 }, Replace = new byte[] { 0x8D, 0x88, 0xFF, 0x7F, 0x00, 0x00 } },
+                new { Rva = 0x540A51, Expect = new byte[] { 0xC1, 0xFA, 0x0D }, Replace = new byte[] { 0xC1, 0xFA, 0x0F } },
+                new { Rva = 0x540A54, Expect = new byte[] { 0x81, 0xE1, 0x00, 0xE0, 0xFF, 0xFF }, Replace = new byte[] { 0x81, 0xE1, 0x00, 0x80, 0xFF, 0xFF } },
+
+                // Unpack site 3 (fn 0x544B10 @ 0x544F20)
+                new { Rva = 0x544F20, Expect = new byte[] { 0x8D, 0x8A, 0xFF, 0x1F, 0x00, 0x00 }, Replace = new byte[] { 0x8D, 0x8A, 0xFF, 0x7F, 0x00, 0x00 } },
+                new { Rva = 0x544F2D, Expect = new byte[] { 0xC1, 0xF8, 0x0D }, Replace = new byte[] { 0xC1, 0xF8, 0x0F } },
+                new { Rva = 0x544F30, Expect = new byte[] { 0x81, 0xE1, 0x00, 0xE0, 0xFF, 0x1F }, Replace = new byte[] { 0x81, 0xE1, 0x00, 0x80, 0xFF, 0x7F } },
+
+                // Unpack site 4 (chunk_unkey @ 0x54D770)
+                new { Rva = 0x54D770, Expect = new byte[] { 0x8D, 0x81, 0xFF, 0x1F, 0x00, 0x00 }, Replace = new byte[] { 0x8D, 0x81, 0xFF, 0x7F, 0x00, 0x00 } },
+                new { Rva = 0x54D77D, Expect = new byte[] { 0x81, 0xE2, 0x00, 0xE0, 0xFF, 0xFF }, Replace = new byte[] { 0x81, 0xE2, 0x00, 0x80, 0xFF, 0xFF } },
+                new { Rva = 0x54D785, Expect = new byte[] { 0xC1, 0xF8, 0x0D }, Replace = new byte[] { 0xC1, 0xF8, 0x0F } },
+            };
+
+            foreach (var p in patches)
+            {
+                int off = p.Rva - delta;
+                if (off < 0 || off + p.Expect.Length > image.Length)
+                    return;
+                for (int j = 0; j < p.Expect.Length; j++)
+                    if (image[off + j] != p.Expect[j])
+                        return;
+            }
+            foreach (var p in patches)
+            {
+                int off = p.Rva - delta;
+                Buffer.BlockCopy(p.Replace, 0, image, off, p.Replace.Length);
             }
         }
 
