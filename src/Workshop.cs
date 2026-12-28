@@ -451,7 +451,10 @@ namespace PzreWorkshopBridge
                 mod.SoundSources.Length == 0 && mod.TileSources.Length == 0 &&
                 mod.AnimationSources.Length == 0 &&
                 !mod.WardrobeSources.Any(file => WardrobeBake.IsVisualInput(file.Key)) &&
-                !mod.VehicleSources.Any(file => VehicleBake.IsVehicleMedia(file.Key)))
+                !mod.VehicleSources.Any(file => VehicleBake.IsVehicleMedia(file.Key)) &&
+                // A map with no Lua, tiles or scripts of its own is still baked by MapBake.
+                !payload.Keys.Any(file => file.StartsWith(@"media\maps\", StringComparison.OrdinalIgnoreCase) &&
+                    file.EndsWith(".lotheader", StringComparison.OrdinalIgnoreCase)))
             {
                 if (payload.ContainsKey(@"media\sandbox-options.txt"))
                 {

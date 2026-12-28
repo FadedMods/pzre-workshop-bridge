@@ -1007,6 +1007,8 @@ namespace PzreWorkshopBridge
                     imports.Add(new ImportHook("PzreCaptureWorldSave", 0x16fc70, 0x17366f));
                     imports.Add(new ImportHook("PzreCommitWorldSave", 0x7d84e4, 0x172274));
                     imports.Add(new ImportHook("PzreFirearmTracer", 0x47a040, 0x473479));
+                    // Both calls of worldmap_draw_quads in record_worldmap_pass: skip a batch the arena cannot hold.
+                    imports.Add(new ImportHook("PzreWorldMapDrawQuads", 0x37a060, 0x378d15, 0x378d4a));
                 }
                 if (layout == "a56fb6516")
                 {
@@ -1094,7 +1096,7 @@ namespace PzreWorkshopBridge
                     imports.Add(new ImportHook("PzreNativeCraftAppend", 0x1497e0, 0x63be6));
                 }
                 byte[] eightEImage = PatchImage(original, imports);
-                PatchWorldMapGpuArena(eightEImage);
+                PatchWorldMapGpuArena(eightEImage, layout == "1b6561cfb" ? 64 : 256);
                 if (layout == "1b6561cfb")
                     PatchMegaMapChunkStride(eightEImage);
                 return eightEImage;
@@ -1142,14 +1144,15 @@ namespace PzreWorkshopBridge
                 hooks.Add(new ImportHook("PzreCommitWorldSave", 0x7612a6, 0x1263e4));
             }
             byte[] image = PatchImage(original, hooks);
-            PatchWorldMapGpuArena(image);
+            PatchWorldMapGpuArena(image, 256);
             return image;
         }
 
-        // Bumps PZ:RE's worldmap.odin double-buffered CPU GPU staging arenas from 10 MiB (0x00A00000)
-        // to 256 MiB (0x10000000). 64 MiB still panicked on Bryansk: worldmap_draw_quads asked for
-        // 45,248 bytes with 4,320 left in a 67,108,864-byte arena.
-        private static void PatchWorldMapGpuArena(byte[] image)
+        // Raises PZ:RE's two worldmap.odin staging arenas from 10 MiB (0x00A00000).
+        // Size alone never fixed the Bryansk panic: 64 MiB and then 256 MiB both overflowed in one frame.
+        // On 1b6561cfb PzreWorldMapDrawQuads skips what does not fit, so 64 MiB each is enough there and
+        // the arenas no longer hold half a gigabyte. The other builds have no such hook and keep 256 MiB.
+        private static void PatchWorldMapGpuArena(byte[] image, int megabytes)
         {
             // Signature: 48 8D 0D <disp32> BA 00 00 A0 00 45 31 C0 49 89 F9 E8
             int limit = Math.Min(image.Length - 19, 0x900000);
@@ -1162,11 +1165,8 @@ namespace PzreWorkshopBridge
                     image[i + 15] == 0x49 && image[i + 16] == 0x89 && image[i + 17] == 0xF9 &&
                     image[i + 18] == 0xE8)
                 {
-                    // Replace mov edx, 0x00A00000 (10 MiB) with mov edx, 0x10000000 (256 MiB).
-                    image[i + 8] = 0x00;
-                    image[i + 9] = 0x00;
-                    image[i + 10] = 0x00;
-                    image[i + 11] = 0x10;
+                    // Replace the 10 MiB immediate of mov edx with the new size.
+                    Buffer.BlockCopy(BitConverter.GetBytes(megabytes << 20), 0, image, i + 8, 4);
                 }
             }
         }

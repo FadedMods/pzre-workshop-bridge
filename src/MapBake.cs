@@ -1605,7 +1605,8 @@ namespace PzreWorkshopBridge
                     foreach (var dm in maps)
                     {
                         if (!string.IsNullOrEmpty(dm.WorldMapAnnotationsLua) && File.Exists(dm.WorldMapAnnotationsLua))
-                            WriteMapText(Path.Combine(muldraugh, "worldmap-annotations.lua"), ReadMapText(dm.WorldMapAnnotationsLua));
+                            WriteMapText(Path.Combine(muldraugh, "worldmap-annotations.lua"),
+                                RawUtf8LuaEscapes(ReadMapText(dm.WorldMapAnnotationsLua)));
                         if (!string.IsNullOrEmpty(dm.StreetsXml) && File.Exists(dm.StreetsXml))
                             WriteMapText(Path.Combine(muldraugh, "streets.xml"), ReadMapText(dm.StreetsXml));
                         if (!string.IsNullOrEmpty(dm.WorldMapForestXml) && File.Exists(dm.WorldMapForestXml))
@@ -1619,7 +1620,7 @@ namespace PzreWorkshopBridge
                 StageAndMergeCells(stockMuldraugh, muldraugh, maps, standalone, cacheRoot);
                 MergeWorldMapXml(Path.Combine(muldraugh, "worldmap.xml"), maps);
                 MergeObjectsLua(Path.Combine(muldraugh, "objects.lua"), maps);
-                SynthesizeWaterObjects(Path.Combine(muldraugh, "objects.lua"), Path.Combine(muldraugh, "worldmap.xml"));
+                EnsureWaterFlow(Path.Combine(muldraugh, "objects.lua"), muldraugh);
 
                 Directory.CreateDirectory(cacheRoot);
                 string pzreDir = Path.Combine(forkRoot, "pzre");
@@ -1950,12 +1951,19 @@ namespace PzreWorkshopBridge
         private static string CleanLine(string s) { return (s ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim(); }
         private static string CleanToken(string s) { return Regex.Replace((s ?? "unemployed").Trim(), @"[^A-Za-z0-9_]", ""); }
 
+        // Raise this whenever the staged inputs or pzrbak arguments change, so existing bakes are redone.
+        // 2: one still WaterFlow for maps without any, raw UTF-8 annotation text, no wall depth preset on roofs.
+        private const int StagingRecipe = 2;
+
         private static string ComputeCacheKey(string pzrbak, string forkRoot, List<DiscoveredMap> maps,
             List<string> tileDefs, List<string> tileTextDefs, List<string> tilePacks,
             List<string> depthMaps, List<string> tileGeoms, List<string> tileDepthAssigns, List<string> spriteModels,
             bool standalone)
         {
             var sb = new StringBuilder();
+            // The key used to cover only the inputs, so a change to how they are staged left every
+            // existing bake in place: 0.36.6.5, 0.36.6.7 and 0.36.6.8 all reused one bake of the same map.
+            sb.Append("recipe=").Append(StagingRecipe).Append('\n');
             bool hasCustomTiles = (tileDefs != null && tileDefs.Count > 0) || (tileTextDefs != null && tileTextDefs.Count > 0);
             sb.Append(hasCustomTiles ? "mapbake-v15|" : (standalone ? "mapbake-v14|" : "mapbake-v13|"))
               .Append(standalone ? "standalone=1\n" : "standalone=0\n");
@@ -2068,64 +2076,94 @@ namespace PzreWorkshopBridge
             File.WriteAllText(path, text ?? "", new UTF8Encoding(false));
         }
 
-        // Custom maps often ship water tiles and worldmap water polygons without WaterFlow/WaterZone
-        // objects. PZ:RE then bakes "water: 0 flows, 0 zones" and the in-world water draws black.
-        private static void SynthesizeWaterObjects(string objectsPath, string worldMapXmlPath)
+        // pz.exe draws no water at all while data/town/water.twwf.cbor holds zero flows (measured on
+        // 1b6561cfb: a lake is black with 0 flows and draws with a single flow 2,800 tiles away).
+        // Generated maps ship water tiles without any WaterFlow object. The stock game treats that as
+        // still water, and stock lakes are marked the same way (WaterSpeed = 0), so add one still flow.
+        private static void EnsureWaterFlow(string objectsPath, string stagedMapFolder)
         {
-            if (!File.Exists(objectsPath) || !File.Exists(worldMapXmlPath)) return;
+            if (!File.Exists(objectsPath)) return;
             string objects = ReadMapText(objectsPath);
-            if (objects.IndexOf("WaterFlow", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                objects.IndexOf("WaterZone", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (Regex.IsMatch(objects, @"type\s*=\s*""WaterFlow"""))
                 return;
-
-            var additions = new StringBuilder();
-            int added = 0;
-            var cellRx = new Regex(@"<cell\s+x=""(-?\d+)""\s+y=""(-?\d+)""[^>]*>([\s\S]*?)</cell>", RegexOptions.Compiled);
-            var featureRx = new Regex(@"<feature>([\s\S]*?)</feature>", RegexOptions.Compiled);
-            var pointRx = new Regex(@"<point\s+x=""(-?\d+)""\s+y=""(-?\d+)""", RegexOptions.Compiled);
-            string xml = ReadMapText(worldMapXmlPath);
-            foreach (Match cell in cellRx.Matches(xml))
-            {
-                int cellX = int.Parse(cell.Groups[1].Value, CultureInfo.InvariantCulture);
-                int cellY = int.Parse(cell.Groups[2].Value, CultureInfo.InvariantCulture);
-                foreach (Match feature in featureRx.Matches(cell.Groups[3].Value))
-                {
-                    string body = feature.Groups[1].Value;
-                    if (body.IndexOf("name=\"water\"", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
-                    foreach (Match point in pointRx.Matches(body))
-                    {
-                        int px = int.Parse(point.Groups[1].Value, CultureInfo.InvariantCulture);
-                        int py = int.Parse(point.Groups[2].Value, CultureInfo.InvariantCulture);
-                        if (px < minX) minX = px;
-                        if (py < minY) minY = py;
-                        if (px > maxX) maxX = px;
-                        if (py > maxY) maxY = py;
-                    }
-                    if (minX == int.MaxValue) continue;
-                    int worldX = cellX * 256 + minX;
-                    int worldY = cellY * 256 + minY;
-                    int width = Math.Max(1, maxX - minX);
-                    int height = Math.Max(1, maxY - minY);
-                    additions.Append("  { name = \"\", type = \"WaterZone\", x = ").Append(worldX)
-                        .Append(", y = ").Append(worldY).Append(", z = 0, width = ").Append(width)
-                        .Append(", height = ").Append(height)
-                        .Append(", properties = { WaterGround = false, WaterShore = false } },\r\n");
-                    additions.Append("  { name = \"\", type = \"WaterFlow\", x = ").Append(worldX + width / 2)
-                        .Append(", y = ").Append(worldY + height / 2)
-                        .Append(", z = 0, width = 1, height = 1, properties = { WaterDirection = 0, WaterSpeed = 0.4 } },\r\n");
-                    added++;
-                    if (added >= 20000) break;
-                }
-                if (added >= 20000) break;
-            }
-            if (added == 0) return;
             int close = objects.LastIndexOf('}');
             if (close < 0) return;
+
+            int cellX = int.MaxValue, cellY = int.MaxValue;
+            foreach (string header in Directory.GetFiles(stagedMapFolder, "*.lotheader"))
+            {
+                string[] parts = Path.GetFileNameWithoutExtension(header).Split('_');
+                int x, y;
+                if (parts.Length != 2 || !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out x) ||
+                    !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out y))
+                    continue;
+                if (y < cellY || (y == cellY && x < cellX)) { cellX = x; cellY = y; }
+            }
+            if (cellX == int.MaxValue) return;
+
+            string flow = "  { name = \"\", type = \"WaterFlow\", x = " +
+                (cellX * 256 + 128).ToString(CultureInfo.InvariantCulture) + ", y = " +
+                (cellY * 256 + 128).ToString(CultureInfo.InvariantCulture) +
+                ", z = 0, width = 1, height = 1, properties = { WaterDirection = 0, WaterSpeed = 0 } },\n";
             int prev = close - 1;
             while (prev >= 0 && char.IsWhiteSpace(objects[prev])) prev--;
             string sep = (prev >= 0 && objects[prev] != ',' && objects[prev] != '{') ? ",\n" : "\n";
-            WriteMapText(objectsPath, objects.Insert(close, sep + additions));
+            WriteMapText(objectsPath, objects.Insert(close, sep + flow));
+        }
+
+        // Map generators write non-ASCII label text as decimal byte escapes ("Jos\195\169"). pzrbak's
+        // Lua turns every escaped byte into its own character, so the baked place name reads "JosÃ©",
+        // while the same bytes written raw in the file bake correctly. Rewrite each run of escaped bytes
+        // that is a complete UTF-8 sequence as the character itself; every other escape is left as it is.
+        internal static string RawUtf8LuaEscapes(string lua)
+        {
+            if (string.IsNullOrEmpty(lua) || lua.IndexOf('\\') < 0) return lua;
+            var output = new StringBuilder(lua.Length);
+            var run = new List<byte>();
+            var runText = new StringBuilder();
+            var strict = new UTF8Encoding(false, true);
+            Action flush = () =>
+            {
+                if (run.Count == 0) return;
+                string decoded = null;
+                try { decoded = strict.GetString(run.ToArray()); }
+                catch (DecoderFallbackException) { }
+                output.Append(decoded ?? runText.ToString());
+                run.Clear();
+                runText.Clear();
+            };
+            int i = 0;
+            while (i < lua.Length)
+            {
+                char c = lua[i];
+                if (c != '\\' || i + 1 >= lua.Length)
+                {
+                    flush();
+                    output.Append(c);
+                    i++;
+                    continue;
+                }
+                int digits = 0, value = 0;
+                while (digits < 3 && i + 1 + digits < lua.Length && lua[i + 1 + digits] >= '0' && lua[i + 1 + digits] <= '9')
+                {
+                    value = value * 10 + (lua[i + 1 + digits] - '0');
+                    digits++;
+                }
+                if (digits > 0 && value >= 0x80 && value <= 0xFF)
+                {
+                    run.Add((byte)value);
+                    runText.Append(lua, i, 1 + digits);
+                    i += 1 + digits;
+                    continue;
+                }
+                // Any other escape (\n, \", \\, \65 ...) passes through whole, so "\\195" stays a backslash and digits.
+                flush();
+                int length = digits > 0 ? 1 + digits : 2;
+                output.Append(lua, i, length);
+                i += length;
+            }
+            flush();
+            return output.ToString();
         }
     }
 }

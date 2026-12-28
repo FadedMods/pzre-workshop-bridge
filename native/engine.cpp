@@ -38,6 +38,7 @@
 #include <cstring>
 #include <cctype>
 #include <fstream>
+#include <sstream>
 #include <map>
 #include <initializer_list>
 #include <iterator>
@@ -773,6 +774,175 @@ const Config& runtimeConfig()
     return config;
 }
 
+// The cell box of the map the game loads: "box CX0 CY0 CX1 CY1" in the served data/town/cells.txt.
+struct MapBox {
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool known = false;
+};
+
+const MapBox& bakedMapBox()
+{
+    static const MapBox box = [] {
+        MapBox found;
+        try {
+            const auto& assets = runtimeConfig().bakedAssets;
+            const auto baked = assets.find("data/town/cells.txt");
+            const fs::path cells = baked != assets.end() ? gameFolder() / fs::u8path(baked->second)
+                : gameFolder() / L"data" / L"town" / L"cells.txt";
+            std::ifstream input(cells);
+            std::string line;
+            while (std::getline(input, line)) {
+                if (line.rfind("box ", 0) != 0)
+                    continue;
+                std::istringstream parse(line.substr(4));
+                if (parse >> found.x0 >> found.y0 >> found.x1 >> found.y1)
+                    found.known = found.x1 >= found.x0 && found.y1 >= found.y0;
+                break;
+            }
+        }
+        catch (...) {}
+        return found;
+    }();
+    return box;
+}
+
+// The 16-bit tile origin in mega_map_tiles.cpp exists for maps whose tile coordinates pass 65,535
+// (cell 256). On any smaller map it has to stay off: it moves the origin once the player passes tile
+// 24,000 and repacks every sprite record each 8 tiles walked. In 0.36.6.8 that tore the world apart
+// on a 144 x 154 cell map, which fits 16 bits without it.
+bool megaMapOriginNeeded()
+{
+    const auto& box = bakedMapBox();
+    return box.known && (box.x1 >= 256 || box.y1 >= 256);
+}
+
+// The fork's fog of war is a fixed grid of 624 x 504 units of 32 tiles: the stock 78 x 63 cells and no
+// more. Past it nothing could be marked, and the world map drew everything there as already explored.
+// The grid has one writer (worldmap_mark, which turns tiles into units) and one reader (the world map
+// quad shader, which multiplies tiles by 1/32), so on a larger map both use a coarser unit and the same
+// grid spans it: 64 tiles up to 156 x 126 cells, 128 tiles up to 312 x 252 cells. Larger maps keep the
+// stock unit, because the instructions patched in worldmap_mark take 8-bit operands.
+int fogUnitShift()
+{
+    static const int shift = [] {
+        const auto& box = bakedMapBox();
+        if (!b1Layout() || !box.known)
+            return 5;
+        const int64_t width = (static_cast<int64_t>(box.x1) + 1) * 256;
+        const int64_t height = (static_cast<int64_t>(box.y1) + 1) * 256;
+        for (int candidate = 5; candidate <= 7; ++candidate)
+            if (width <= (int64_t{624} << candidate) && height <= (int64_t{504} << candidate))
+                return candidate;
+        return 5;
+    }();
+    return shift;
+}
+
+void installFogUnit(const unsigned char* image) noexcept
+{
+    const int shift = fogUnitShift();
+    if (!image || shift == 5)
+        return;
+    // worldmap_mark on 1b6561cfb (0x881c0): x0, y0, y1 and x1 each become a unit by adding 31 for
+    // negatives, shifting right by 5 and, for the far edges, testing the low 5 bits.
+    struct Site {
+        uintptr_t rva;
+        uint8_t length;
+        uint8_t bytes[4];
+        bool mask;
+    };
+    static constexpr Site sites[] = {
+        {0x8820A, 4, {0x41, 0x8d, 0x56, 0x1f}, true},
+        {0x88215, 3, {0xc1, 0xfa, 0x05}, false},
+        {0x8821F, 4, {0x44, 0x8d, 0x43, 0x1f}, true},
+        {0x88229, 4, {0x41, 0xc1, 0xf8, 0x05}, false},
+        {0x88234, 3, {0x8d, 0x47, 0x1f}, true},
+        {0x8823C, 3, {0xc1, 0xf8, 0x05}, false},
+        {0x88243, 3, {0x83, 0xe1, 0x1f}, true},
+        {0x88279, 3, {0x83, 0xe0, 0x1f}, true},
+        {0x8827C, 3, {0x8d, 0x4e, 0x1f}, true},
+        {0x88289, 3, {0xc1, 0xf9, 0x05}, false},
+    };
+    for (const auto& site : sites) {
+        if (std::memcmp(image + site.rva, site.bytes, site.length) != 0) {
+            log("World map fog unit left at 32 tiles; unexpected instruction bytes");
+            return;
+        }
+    }
+    // worldmap_draw (0x8be40) clips the view against the grid's world size at 0x89e0d0 and draws the
+    // fog quad over the rectangle whose far corner is at 0x89e128; both are 19968 x 16128 tiles in stock.
+    static constexpr uintptr_t extents[] = {0x89e0d0, 0x89e128};
+    const float stockExtent[2] = {19968.0f, 16128.0f};
+    for (const uintptr_t rva : extents) {
+        if (std::memcmp(image + rva, stockExtent, sizeof stockExtent) != 0) {
+            log("World map fog unit left at 32 tiles; unexpected world extent");
+            return;
+        }
+    }
+    const float extent[2] = {static_cast<float>(624 << shift), static_cast<float>(504 << shift)};
+    for (const uintptr_t rva : extents) {
+        auto* target = const_cast<unsigned char*>(image) + rva;
+        DWORD protection = 0;
+        if (!VirtualProtect(target, sizeof extent, PAGE_READWRITE, &protection)) {
+            log("World map fog unit left at 32 tiles; the world extent is not writable");
+            return;
+        }
+        std::memcpy(target, extent, sizeof extent);
+        VirtualProtect(target, sizeof extent, protection, &protection);
+    }
+    for (const auto& site : sites) {
+        auto* operand = const_cast<unsigned char*>(image) + site.rva + site.length - 1;
+        DWORD protection = 0;
+        if (!VirtualProtect(operand, 1, PAGE_EXECUTE_READWRITE, &protection))
+            continue;
+        *operand = static_cast<unsigned char>(site.mask ? (1 << shift) - 1 : shift);
+        FlushInstructionCache(GetCurrentProcess(), operand, 1);
+        VirtualProtect(operand, 1, protection, &protection);
+    }
+    log(shift == 6 ? "World map fog unit set to 64 tiles for this map" : "World map fog unit set to 128 tiles for this map");
+}
+
+// The world map quad shader holds the fog unit as one float constant, 1/32. Returns the shader with
+// that constant replaced, or nothing when the shader does not hold exactly one such constant.
+std::optional<std::vector<unsigned char>> rewriteFogShader(const std::vector<unsigned char>& original, int shift)
+{
+    if (original.size() < 20 || (original.size() & 3) != 0)
+        return std::nullopt;
+    const auto word = [&](size_t index) {
+        uint32_t value = 0;
+        std::memcpy(&value, original.data() + index * 4, 4);
+        return value;
+    };
+    if (word(0) != 0x07230203u)
+        return std::nullopt;
+    const float stock = 1.0f / 32.0f;
+    uint32_t stockBits = 0;
+    std::memcpy(&stockBits, &stock, 4);
+    std::vector<uint32_t> floatTypes;
+    size_t constantAt = 0;
+    int matches = 0;
+    const size_t words = original.size() / 4;
+    for (size_t at = 5; at < words;) {
+        const uint32_t count = word(at) >> 16, op = word(at) & 0xffffu;
+        if (count == 0 || at + count > words)
+            return std::nullopt;
+        if (op == 22 && count == 3 && word(at + 2) == 32)
+            floatTypes.push_back(word(at + 1));
+        if (op == 43 && count == 4 && word(at + 3) == stockBits &&
+            std::find(floatTypes.begin(), floatTypes.end(), word(at + 1)) != floatTypes.end()) {
+            constantAt = at + 3;
+            ++matches;
+        }
+        at += count;
+    }
+    if (matches != 1)
+        return std::nullopt;
+    std::vector<unsigned char> output = original;
+    const float unit = 1.0f / static_cast<float>(1 << shift);
+    std::memcpy(output.data() + constantAt * 4, &unit, 4);
+    return output;
+}
+
 struct ModOverlays {
     std::optional<std::string> loot;
     std::optional<std::string> wardrobe;
@@ -1022,7 +1192,11 @@ const ModOverlays& startup(const unsigned char* image, void* context)
     static std::once_flag megaMapOnce;
     std::call_once(megaMapOnce, [image] {
         patchMegaMapVehicleChunks(image);
-        pzre::installMegaMapTiles(image);
+        if (megaMapOriginNeeded())
+            pzre::installMegaMapTiles(image);
+        else
+            log("Mega-map tile origin left off: the map fits 16-bit tile coordinates");
+        installFogUnit(image);
     });
     static const ModOverlays overlays = runMods(image, true, context);
     return overlays;
@@ -1384,7 +1558,7 @@ std::optional<std::wstring> redirectImportedFile(const wchar_t* path)
             source = asset->second;
         else
             source = gameFolder() / fs::path(key);
-        if (pzre::b1Layout() && regularFile(source.wstring()) &&
+        if (pzre::b1Layout() && megaMapOriginNeeded() && regularFile(source.wstring()) &&
             (key.find(L"town.entry.town_vs.spv") != std::wstring::npos ||
              key.find(L"town.entry.town_water_vs.spv") != std::wstring::npos ||
              key.find(L"town.entry.town_puddle_vs.spv") != std::wstring::npos ||
@@ -1402,6 +1576,23 @@ std::optional<std::wstring> redirectImportedFile(const wchar_t* path)
                     return file.wstring();
                 }
             }
+        }
+        if (fogUnitShift() != 5 && regularFile(source.wstring()) &&
+            key.find(L"worldmap.entry.worldmap_quad_fs.spv") != std::wstring::npos) {
+            std::ifstream input(source, std::ios::binary);
+            const std::vector<unsigned char> original((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+            if (const auto rewritten = rewriteFogShader(original, fogUnitShift())) {
+                const fs::path file = gameFolder() / L"workshop-bridge" / L"runtime" / L"fog-spv" / source.filename();
+                fs::create_directories(file.parent_path());
+                std::ofstream stream(file, std::ios::binary | std::ios::trunc);
+                stream.write(reinterpret_cast<const char*>(rewritten->data()), static_cast<std::streamsize>(rewritten->size()));
+                stream.close();
+                if (stream) {
+                    rememberRedirect(key);
+                    return file.wstring();
+                }
+            }
+            log("World map fog shader could not be rewritten; fog stays at the stock extent");
         }
         if (asset != bakedPaths.end() && regularFile(asset->second)) {
             rememberRedirect(key);
@@ -2433,6 +2624,44 @@ extern "C" __declspec(dllexport) void* PzreShapeLabel(void* result, void* font, 
     return original(result, font, &display, options, allocator, context);
 }
 
+// worldmap_draw_quads (1b6561cfb, 0x37a060) copies 112 bytes for each quad into one of two fixed
+// staging arenas that are reset every frame, and the fork panics when a frame does not fit:
+// "gpu: an arena of 268435456 bytes (CPU) has 6272 left, 60144 asked for at worldmap.odin:774".
+// record_worldmap_pass calls it once per labelled street, so a map with thousands of long named
+// streets in view asks for hundreds of megabytes; raising the arenas from 10 to 64 to 256 MiB only
+// moved that crash. The function itself returns without drawing when its allocation fails, so leave
+// out the batches that no longer fit. The same arenas also stage the font atlas (3.2 MB at a time,
+// imgui_ensure_font_atlas, after the map pass) and the rest of the frame's UI, whose allocations
+// still panic, so a quarter of the arena is kept back for them.
+// PZRE_WORKSHOP_WORLDMAP_QUAD_KB lowers the share the map may use, to exercise this path on a small map.
+extern "C" __declspec(dllexport) void PzreWorldMapDrawQuads(void* commands, unsigned char* arena, void* pass,
+    const int64_t* quads, void* context) noexcept
+{
+    using Draw = void (*)(void*, unsigned char*, void*, const int64_t*, void*);
+    static const auto original = reinterpret_cast<Draw>(
+        reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr)) + 0x37a060);
+    if (arena && quads) {
+        int64_t capacity = 0, used = 0;
+        std::memcpy(&capacity, arena + 0x20, sizeof capacity);
+        std::memcpy(&used, arena + 0x28, sizeof used);
+        const int64_t count = quads[1];
+        static const int64_t testBudget = [] {
+            wchar_t text[16]{};
+            const DWORD length = GetEnvironmentVariableW(L"PZRE_WORKSHOP_WORLDMAP_QUAD_KB", text, 16);
+            return length > 0 && length < 16 ? static_cast<int64_t>(_wtoi64(text)) * 1024 : int64_t{0};
+        }();
+        const int64_t budget = testBudget > 0 ? std::min(testBudget, capacity - capacity / 4) : capacity - capacity / 4;
+        if (capacity >= 0x100000 && used >= 0 && used <= capacity && count > 0 &&
+            count > (budget - used) / 112) {
+            static std::atomic<bool> reported{false};
+            if (!reported.exchange(true))
+                pzre::log("World map frame exceeded its staging arena; the quads that did not fit were left out");
+            return;
+        }
+    }
+    original(commands, arena, pass, quads, context);
+}
+
 extern "C" __declspec(dllexport) HANDLE WINAPI PzreCreateFileW(LPCWSTR name, DWORD access, DWORD share,
     LPSECURITY_ATTRIBUTES security, DWORD disposition, DWORD flags, HANDLE templateFile) noexcept
 {
@@ -2647,7 +2876,8 @@ void townFrame(const unsigned char* image, void* context, bool graphical, float 
             return;
         }
         const auto player = pzre::de755Player(image, context);
-        pzre::updateMegaMapOrigin(image, context);
+        if (megaMapOriginNeeded())
+            pzre::updateMegaMapOrigin(image, context);
         const pzre::NativeSurvivorFrame survivorFrame(playing && player ? image : nullptr, context);
         const pzre::NativePlayerVitalsFrame vitalsFrame(playerWorldOpen && player ? image : nullptr,
             context, playing && standalone);

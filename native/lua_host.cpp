@@ -1486,6 +1486,8 @@ ActiveMods.getById("default")
                 lua_setglobal(l, "pzreMapMaxX");
                 lua_pushinteger(l, mapMaxY);
                 lua_setglobal(l, "pzreMapMaxY");
+                lua_pushboolean(l, !replaceNativeUi);
+                lua_setglobal(l, "pzreForkKeepsMap");
             }
             if (luaL_dostring(l, R"lua(
 MainScreen = MainScreen or {}
@@ -1595,6 +1597,19 @@ do
     end
     if Events and Events.OnTick and Events.OnTick.Add then Events.OnTick.Add(markAroundPlayer) end
     if Events and Events.OnGameStart and Events.OnGameStart.Add then Events.OnGameStart.Add(markAroundPlayer) end
+end
+do
+    -- While the fork keeps its own UI, its native world map and minimap answer the Map key. Stock
+    -- ISWorldMap.lua listens for the same key and opened a second map screen on top of it. That screen
+    -- has no map to draw here, and its key, symbol panel and buttons stayed over the world after the
+    -- native map closed. ISMiniMap.IsAllowed asks ISWorldMap.IsAllowed, so this covers both.
+    local function keepForkMap()
+        if not pzreForkKeepsMap or type(ISWorldMap) ~= "table" or ISWorldMap._pzreForkMap then return end
+        ISWorldMap._pzreForkMap = true
+        ISWorldMap.IsAllowed = function() return false end
+    end
+    if Events and Events.OnGameStart and Events.OnGameStart.Add then Events.OnGameStart.Add(keepForkMap) end
+    keepForkMap()
 end
 do
     local function patchMapClose()
