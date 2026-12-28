@@ -16,7 +16,16 @@ namespace PzreWorkshopBridge
             "scripts", "items", "clothing", "models", "models_X", "inventory", "hairStyles",
             @"textures\WorldItems", @"textures\weapons", "texturepacks", "lua"
         };
-        private static readonly string[] ModInputs = { "items", "clothing", "inventory", "hairStyles", "texturepacks" };
+        private static readonly string[] ModInputs = { "items", "clothing", "inventory", "hairStyles", "texturepacks", "models_X", "models", @"textures\WorldItems", @"textures\weapons" };
+        private static readonly Regex AmmoTypeRegisterRx = new Regex(
+            @"AmmoType\.register\s*\(\s*[""']([^""']+)[""']\s*,\s*[""']([^""']+)[""']\s*\)",
+            RegexOptions.CultureInvariant);
+        private static readonly Regex AmmoTypeFieldRx = new Regex(
+            @"(?m)(^[ \t]*AmmoType[ \t]*=[ \t]*)([A-Za-z0-9_]+:[A-Za-z0-9_.\-]+)([ \t]*[,}\r\n])",
+            RegexOptions.CultureInvariant);
+        private const string WeaponsMesh = @"items\weapons.imsh.cbor";
+        private const string WorldModels = @"items\world_models.wmdl.cbor";
+        private const string BagModels = @"items\bag_models.zmsh.cbor";
         private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
         private static readonly HashSet<string> SuppressorMedia = new HashSet<string>(Paths) {
             @"media\models_X\WorldItems\Silencer_Ground.fbx",
@@ -133,6 +142,8 @@ namespace PzreWorkshopBridge
                     return new string[0];
                 }
 
+                var modList = mods as WorkshopMod[] ?? mods.ToArray();
+                var ammoRegistry = CollectAmmoRegistry(modList);
                 var declarations = definitions.SelectMany(file => DeclaredItems(File.ReadAllText(file.Value))).ToArray();
                 var nativeAliases = Aliases(declarations, NativeNames(Path.Combine(fork, "data", Items)));
                 var metadata = mergeDefinitions ? definitions.OrderBy(file => ScriptPriority(file.Key)).ThenBy(file => file.Key, Paths)
@@ -141,7 +152,7 @@ namespace PzreWorkshopBridge
                 string[] orderedScripts;
                 var input = CollectInput(stock, selected, definitions, out orderedScripts);
                 string[] mergeOrder = mergeDefinitions ? orderedScripts : null;
-                string key = Fingerprint(input, baker, town, nativeAliases, mergeOrder);
+                string key = Fingerprint(input, baker, town, nativeAliases, mergeOrder, ammoRegistry);
                 string cache = Path.Combine(runtime, "baked", key);
                 if (BakeCache.Complete(cache, Items, Icons))
                 {
@@ -149,7 +160,7 @@ namespace PzreWorkshopBridge
                     string iconMessage;
                     string prepared = ItemIcons.AddLooseIcons(Path.Combine(runtime, "baked"), key, Items, Icons,
                         artwork, out iconMessage);
-                    var rows = Rows(prepared, cache, metadata, nativeAliases, mergeDefinitions);
+                    var rows = Rows(prepared, key, cache, metadata, nativeAliases, mergeDefinitions);
                     message += iconMessage;
                     aliases = nativeAliases;
                     return includeText ? rows.Concat(ItemTextRows(input, orderedScripts, Path.Combine(cache, Items), nativeAliases))
@@ -176,8 +187,20 @@ namespace PzreWorkshopBridge
                     Directory.CreateDirectory(ForkInstall.FileSystemPath(dir));
                 Parallel.ForEach(input, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) }, file =>
                 {
-                    string dst = Path.Combine(media, file.Key);
-                    if (file.Key.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                    string relKey = file.Key;
+                    // Normalize lowercase item_*.png -> Item_*.png so pzrbak matches B42 mod icons (e.g. Guns of Marz).
+                    string fn = Path.GetFileName(relKey);
+                    if (fn != null && fn.StartsWith("item_", StringComparison.Ordinal) &&
+                        relKey.StartsWith(@"textures\", StringComparison.OrdinalIgnoreCase) &&
+                        relKey.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                    {
+                        relKey = Path.Combine(Path.GetDirectoryName(relKey) ?? "", "I" + fn.Substring(1));
+                    }
+                    string dst = Path.Combine(media, relKey);
+                    if (relKey.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+                        relKey.EndsWith(".x", StringComparison.OrdinalIgnoreCase) ||
+                        relKey.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase) ||
+                        relKey.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
                         CraftingBake.LinkOrCopy(file.Value, dst);
                     else
                         CraftingBake.Copy(file.Value, dst);
@@ -192,6 +215,8 @@ namespace PzreWorkshopBridge
                 {
                     if (nativeAliases.Count > 0)
                         RewriteAliases(stagedInput[relative], nativeAliases);
+                    if (ammoRegistry.Count > 0)
+                        RewriteAmmoTypes(stagedInput[relative], ammoRegistry);
                 }
                 CraftingBake.Bake(baker, fork, media, output, log, "-domain:items -skip:town", 420000);
                 if (!HasOutput(output))
@@ -199,31 +224,77 @@ namespace PzreWorkshopBridge
 
                 string table = Path.Combine(output, Items);
                 WriteNativeAccessories(table, declarations, nativeAliases);
+                PatchMagazineAmmo(table, input, orderedScripts, nativeAliases, ammoRegistry);
                 int merged = 0;
                 if (mergeDefinitions)
                 {
                     string[] legacyRows = File.ReadAllLines(table);
                     foreach (string relative in mergeOrder.Except(aliasesIn, Paths))
+                    {
                         if (nativeAliases.Count > 0)
                             RewriteAliases(stagedInput[relative], nativeAliases);
+                        if (ammoRegistry.Count > 0)
+                            RewriteAmmoTypes(stagedInput[relative], ammoRegistry);
+                    }
                     merged = MergeDefinitionBodies(mergeOrder.Select(file => stagedInput[file]));
                     if (merged > 0)
                     {
                         CraftingBake.Bake(baker, fork, media, output, log, "-domain:items -skip:town -force:items", 420000);
                         WriteNativeAccessories(table, metadata, nativeAliases);
+                        PatchMagazineAmmo(table, input, orderedScripts, nativeAliases, ammoRegistry);
                         File.AppendAllText(log, "Preserved " + PreserveDefinitionSlots(table, legacyRows)
                             .ToString(CultureInfo.InvariantCulture) + " existing native item slots.\r\n");
                     }
                 }
+
+                // Best-effort world_items bake: produces weapons.imsh.cbor (firearm combat definitions + 3D weapon
+                // meshes for hands & back), world_models.wmdl.cbor, and bag_models.zmsh.cbor (3D backpacks).
+                var publishedFiles = new List<string> { Items, Icons, "bake.log" };
+                try
+                {
+                    TranslateModItemModels(media, selected, log);
+                    AppendModWeaponsAndModels(media, selected, nativeAliases, ammoRegistry, log);
+                    string stockCrafting = Path.Combine(fork, @"data\crafting");
+                    if (Directory.Exists(stockCrafting))
+                    {
+                        string outCrafting = Path.Combine(output, "crafting");
+                        Directory.CreateDirectory(outCrafting);
+                        foreach (string cf in Directory.GetFiles(stockCrafting, "*", SearchOption.AllDirectories))
+                        {
+                            string rel = cf.Substring(stockCrafting.Length + 1);
+                            string dst = Path.Combine(outCrafting, rel);
+                            Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                            CraftingBake.LinkOrCopy(cf, dst);
+                        }
+                    }
+                    CraftingBake.Bake(baker, fork, media, output, log, "-domain:world_items -skip:town,crafting -force:world_items", 420000);
+                    string weaponsOut = Path.Combine(output, WeaponsMesh);
+                    if (File.Exists(weaponsOut))
+                        PatchWeaponsAmmoItems(weaponsOut, input, orderedScripts, nativeAliases, ammoRegistry, log);
+                    foreach (string extra in new[] { WeaponsMesh, WorldModels, BagModels })
+                    {
+                        if (File.Exists(Path.Combine(output, extra)))
+                            publishedFiles.Add(extra);
+                    }
+                }
+                catch (Exception wiErr)
+                {
+                    try { File.AppendAllText(log, "world_items (best-effort): " + wiErr.Message + "\r\n"); } catch { }
+                }
+
+                // Re-apply native accessories and magazine ammo patches after world_items (which refreshes items.txt).
+                WriteNativeAccessories(table, mergeDefinitions ? metadata : declarations, nativeAliases);
+                PatchMagazineAmmo(table, input, orderedScripts, nativeAliases, ammoRegistry);
+
                 CraftingBake.Copy(log, Path.Combine(output, "bake.log"));
-                BakeCache.Publish(output, cache, Items, Icons, "bake.log");
+                BakeCache.Publish(output, cache, publishedFiles.ToArray());
                 message = "The fork's baker produced an item registry and icon atlas for the selection.";
                 if (merged > 0)
                     message += " Combined " + merged.ToString(CultureInfo.InvariantCulture) + " item definitions with overrides.";
                 string additional;
                 string finalKey = ItemIcons.AddLooseIcons(Path.Combine(runtime, "baked"), key, Items, Icons,
                     artwork, out additional);
-                var resultRows = Rows(finalKey, cache, metadata, nativeAliases, mergeDefinitions);
+                var resultRows = Rows(finalKey, key, cache, metadata, nativeAliases, mergeDefinitions);
                 message += additional;
                 aliases = nativeAliases;
                 return includeText ? resultRows.Concat(ItemTextRows(input, orderedScripts, Path.Combine(cache, Items), nativeAliases))
@@ -296,7 +367,7 @@ namespace PzreWorkshopBridge
         }
 
         private static string Fingerprint(Dictionary<string, string> input, string baker, string town,
-            Dictionary<string, string> aliases, string[] mergeOrder)
+            Dictionary<string, string> aliases, string[] mergeOrder, Dictionary<string, string> ammoRegistry)
         {
             using (var total = SHA256.Create())
             using (var file = SHA256.Create())
@@ -304,6 +375,15 @@ namespace PzreWorkshopBridge
             {
                 using (var record = new BinaryWriter(checksum, Encoding.UTF8, true))
                 {
+                    record.Write("items-v6-weapons-imsh-ammo");
+                    if (ammoRegistry != null)
+                    {
+                        foreach (var kv in ammoRegistry.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
+                        {
+                            record.Write(kv.Key);
+                            record.Write(kv.Value);
+                        }
+                    }
                     record.Write(mergeOrder == null ? "PZRE-items-5" : "PZRE-items-6");
                     if (mergeOrder != null)
                     {
@@ -655,13 +735,358 @@ namespace PzreWorkshopBridge
             }
         }
 
-        private static string[] Rows(string key, string cache, Declaration[] declarations, Dictionary<string, string> aliases,
+        private static Dictionary<string, string> CollectAmmoRegistry(WorkshopMod[] mods)
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (mods == null) return map;
+            foreach (var mod in mods)
+            {
+                foreach (string layer in new[] { "common", mod.ContentVersion, "" })
+                {
+                    if (layer == null) continue;
+                    string reg = string.IsNullOrEmpty(layer)
+                        ? Path.Combine(mod.Folder, "media", "registries.lua")
+                        : Path.Combine(mod.Folder, layer, "media", "registries.lua");
+                    if (!File.Exists(reg)) continue;
+                    try
+                    {
+                        string txt = File.ReadAllText(reg, Encoding.UTF8);
+                        foreach (Match m in AmmoTypeRegisterRx.Matches(txt))
+                        {
+                            string regId = m.Groups[1].Value.Trim();
+                            string fullItem = m.Groups[2].Value.Trim();
+                            int dot = fullItem.LastIndexOf('.');
+                            string shortItem = dot >= 0 ? fullItem.Substring(dot + 1) : fullItem;
+                            if (regId.Length > 0 && shortItem.Length > 0)
+                                map[regId] = shortItem;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            return map;
+        }
+
+        private static void RewriteAmmoTypes(string path, Dictionary<string, string> ammoRegistry)
+        {
+            if (ammoRegistry == null || ammoRegistry.Count == 0 || !File.Exists(path)) return;
+            string text = File.ReadAllText(path, Encoding.UTF8);
+            if (text.IndexOf("AmmoType", StringComparison.OrdinalIgnoreCase) < 0) return;
+            bool changed = false;
+            string rewritten = AmmoTypeFieldRx.Replace(text, m =>
+            {
+                string regId = m.Groups[2].Value.Trim();
+                string item;
+                if (ammoRegistry.TryGetValue(regId, out item))
+                {
+                    changed = true;
+                    return m.Groups[1].Value + item + m.Groups[3].Value;
+                }
+                return m.Value;
+            });
+            if (changed)
+                File.WriteAllText(path, rewritten, new UTF8Encoding(false));
+        }
+
+        private static void TranslateModItemModels(string media, KeyValuePair<string, string>[] selected, string log)
+        {
+            var models = selected.Where(f => f.Key.StartsWith(@"media\models_X\", StringComparison.OrdinalIgnoreCase))
+                .Select(f => new KeyValuePair<string, string>(f.Key.Substring(@"media\".Length), f.Value))
+                .ToArray();
+            if (models.Length == 0) return;
+            var notes = new StringBuilder();
+            var gate = new object();
+            int translated = 0, refused = 0;
+            var opts = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) };
+            Parallel.ForEach(models, opts, entry =>
+            {
+                string staged = Path.Combine(media, entry.Key);
+                if (!File.Exists(staged)) return;
+                if (entry.Key.EndsWith(".x", StringComparison.OrdinalIgnoreCase))
+                {
+                    byte[] raw = File.ReadAllBytes(staged);
+                    string problem;
+                    byte[] text = ModelTranslate.XForFork(raw, out problem);
+                    if (text != null)
+                    {
+                        if (!ReferenceEquals(text, raw))
+                        {
+                            File.WriteAllBytes(staged, text);
+                            System.Threading.Interlocked.Increment(ref translated);
+                        }
+                    }
+                    else
+                    {
+                        System.Threading.Interlocked.Increment(ref refused);
+                        lock (gate) notes.Append("item-model: ").Append(entry.Value).Append(": ").Append(problem).Append("\r\n");
+                        try { File.Delete(staged); } catch { }
+                    }
+                }
+                else if (entry.Key.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase))
+                {
+                    string target = staged.Substring(0, staged.Length - 4) + ".x";
+                    string problem;
+                    byte[] text = ModelTranslate.FbxToX(File.ReadAllBytes(staged), null, out problem);
+                    if (text != null)
+                    {
+                        File.WriteAllBytes(target, text);
+                        System.Threading.Interlocked.Increment(ref translated);
+                    }
+                    else
+                    {
+                        System.Threading.Interlocked.Increment(ref refused);
+                        lock (gate) notes.Append("item-model: ").Append(entry.Value).Append(": ").Append(problem).Append("\r\n");
+                    }
+                }
+                else if (entry.Key.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
+                {
+                    string target = staged.Substring(0, staged.Length - 4) + ".x";
+                    string problem;
+                    byte[] text = GlbTranslate.GlbToX(File.ReadAllBytes(staged), out problem);
+                    if (text != null)
+                    {
+                        File.WriteAllBytes(target, text);
+                        System.Threading.Interlocked.Increment(ref translated);
+                    }
+                    else
+                    {
+                        System.Threading.Interlocked.Increment(ref refused);
+                        lock (gate) notes.Append("item-model: ").Append(entry.Value).Append(": ").Append(problem).Append("\r\n");
+                    }
+                }
+            });
+            try
+            {
+                File.AppendAllText(log, "world_items models translated=" + translated + " refused=" + refused + "\r\n" + notes);
+            }
+            catch { }
+        }
+
+        private static readonly Regex StripModRefRx = new Regex(
+            @"(?m)(^[ \t]*(?:WeaponSprite|MagazineType|AmmoBox|StaticModel|WorldStaticModel)[ \t]*=[ \t]*)[A-Za-z0-9_]+\.([A-Za-z0-9_.\-]+)([ \t]*[,}\r\n])",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+        private static void AppendModWeaponsAndModels(string media, KeyValuePair<string, string>[] selected,
+            Dictionary<string, string> aliases, Dictionary<string, string> ammoRegistry, string log)
+        {
+            string weaponTxt = Path.Combine(media, @"scripts\generated\items\weapon.txt");
+            string modelsWeaponsTxt = Path.Combine(media, @"scripts\generated\models_weapons.txt");
+            if (!File.Exists(weaponTxt) || !File.Exists(modelsWeaponsTxt)) return;
+
+            var existingWeapons = new HashSet<string>(
+                DeclaredItems(File.ReadAllText(weaponTxt, Encoding.UTF8)).Select(d => d.Name.Value),
+                StringComparer.OrdinalIgnoreCase);
+            var existingModels = new HashSet<string>(
+                Regex.Matches(File.ReadAllText(modelsWeaponsTxt, Encoding.UTF8), @"(?m)^\s*model\s+([A-Za-z0-9_.\-]+)")
+                    .Cast<Match>().Select(m => m.Groups[1].Value),
+                StringComparer.OrdinalIgnoreCase);
+
+            var weaponBlocks = new StringBuilder();
+            var modelBlocks = new StringBuilder();
+            int addedWeapons = 0, addedModels = 0;
+
+            foreach (var entry in selected.Where(f => IsScript(f.Key)))
+            {
+                string src;
+                try { src = File.ReadAllText(entry.Value, Encoding.UTF8); }
+                catch { continue; }
+
+                // Extract weapon item blocks (ItemType = base:weapon or Type = Weapon)
+                if (src.IndexOf("item", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    foreach (var d in DeclaredItems(src, readText: true))
+                    {
+                        string body = src.Substring(d.BodyStart, d.BodyEnd - d.BodyStart);
+                        bool isWeapon = Regex.IsMatch(body, @"(?mi)^\s*(?:ItemType\s*=\s*base:weapon|Type\s*=\s*Weapon)\b");
+                        if (!isWeapon) continue;
+                        string nativeName;
+                        if (!aliases.TryGetValue(d.FullName, out nativeName))
+                            nativeName = d.Name.Value;
+                        if (!existingWeapons.Add(nativeName)) continue;
+
+                        string cleanBody = StripModRefRx.Replace(body, "$1$2$3");
+                        if (ammoRegistry != null && ammoRegistry.Count > 0)
+                        {
+                            cleanBody = AmmoTypeFieldRx.Replace(cleanBody, m =>
+                            {
+                                string resolved;
+                                return ammoRegistry.TryGetValue(m.Groups[2].Value.Trim(), out resolved)
+                                    ? m.Groups[1].Value + resolved + m.Groups[3].Value
+                                    : m.Value;
+                            });
+                        }
+                        weaponBlocks.Append("\r\n    item ").Append(nativeName).Append("\r\n    {").Append(cleanBody).Append("}\r\n");
+                        addedWeapons++;
+                    }
+                }
+
+                // Extract model blocks for weapons.imsh.cbor / world_models.wmdl.cbor
+                if (src.IndexOf("model", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    foreach (Match mm in Regex.Matches(src, @"(?m)^[ \t]*model[ \t]+([A-Za-z0-9_.\-]+)[ \t\r\n]*\{"))
+                    {
+                        string mName = mm.Groups[1].Value.Trim();
+                        int dot = mName.LastIndexOf('.');
+                        if (dot >= 0) mName = mName.Substring(dot + 1);
+                        if (!existingModels.Add(mName)) continue;
+                        int open = mm.Index + mm.Length - 1;
+                        int depth = 1, pos = open + 1;
+                        while (pos < src.Length && depth > 0)
+                        {
+                            char c = src[pos++];
+                            if (c == '{') depth++;
+                            else if (c == '}') depth--;
+                        }
+                        if (depth == 0)
+                        {
+                            string mBody = src.Substring(open, pos - open);
+                            // pzrbak does not understand PZ's mesh = path|SubMeshName syntax; strip |SubMeshName so it loads path.x.
+                            mBody = Regex.Replace(mBody, @"(?mi)(^\s*mesh\s*=\s*[^|\r\n,}]+)\|[^,\r\n}]+", "$1");
+                            modelBlocks.Append("\r\n    model ").Append(mName).Append("\r\n    ").Append(mBody).Append("\r\n");
+                            addedModels++;
+                        }
+                    }
+                }
+            }
+
+            if (addedWeapons > 0)
+            {
+                string txt = File.ReadAllText(weaponTxt, Encoding.UTF8);
+                int close = txt.LastIndexOf('}');
+                if (close > 0)
+                    File.WriteAllText(weaponTxt, txt.Insert(close, weaponBlocks.ToString()), new UTF8Encoding(false));
+            }
+            if (addedModels > 0)
+            {
+                string txt = File.ReadAllText(modelsWeaponsTxt, Encoding.UTF8);
+                int close = txt.LastIndexOf('}');
+                if (close > 0)
+                    File.WriteAllText(modelsWeaponsTxt, txt.Insert(close, modelBlocks.ToString()), new UTF8Encoding(false));
+            }
+            try { File.AppendAllText(log, "world_items staged modWeapons=" + addedWeapons + " modModels=" + addedModels + "\r\n"); } catch { }
+        }
+
+        private static Dictionary<string, string> BuildItemAmmoMap(Dictionary<string, string> input, string[] scripts,
+            Dictionary<string, string> aliases, Dictionary<string, string> ammoRegistry)
+        {
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (ammoRegistry == null || ammoRegistry.Count == 0) return result;
+            foreach (string script in scripts)
+            {
+                string src;
+                try { src = File.ReadAllText(input[script], Encoding.UTF8); }
+                catch { continue; }
+                if (src.IndexOf("AmmoType", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                foreach (var d in DeclaredItems(src, readText: true))
+                {
+                    if (d.Text == null) continue;
+                    string rawAmmo;
+                    if (!d.Text.TryGetValue("ammotype", out rawAmmo) || string.IsNullOrEmpty(rawAmmo)) continue;
+                    string resolved;
+                    if (!ammoRegistry.TryGetValue(rawAmmo.Trim(), out resolved)) continue;
+                    string name;
+                    if (!aliases.TryGetValue(d.FullName, out name)) name = d.Name.Value;
+                    result[name] = resolved;
+                }
+            }
+            return result;
+        }
+
+        private static void PatchMagazineAmmo(string itemsTablePath, Dictionary<string, string> input, string[] scripts,
+            Dictionary<string, string> aliases, Dictionary<string, string> ammoRegistry)
+        {
+            if (!File.Exists(itemsTablePath) || ammoRegistry == null || ammoRegistry.Count == 0) return;
+            var itemAmmo = BuildItemAmmoMap(input, scripts, aliases, ammoRegistry);
+            if (itemAmmo.Count == 0) return;
+            var lines = File.ReadAllLines(itemsTablePath, Encoding.UTF8);
+            bool changed = false;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                int tab = lines[i].IndexOf('\t');
+                if (tab <= 0) continue;
+                string name = lines[i].Substring(0, tab);
+                string ammo;
+                if (!itemAmmo.TryGetValue(name, out ammo)) continue;
+                int magIdx = lines[i].IndexOf("\tmag=;", StringComparison.Ordinal);
+                if (magIdx >= 0)
+                {
+                    lines[i] = lines[i].Substring(0, magIdx) + "\tmag=" + ammo + ";" + lines[i].Substring(magIdx + 6);
+                    changed = true;
+                }
+            }
+            if (changed)
+                File.WriteAllLines(itemsTablePath, lines, new UTF8Encoding(false));
+        }
+
+        private static void PatchWeaponsAmmoItems(string weaponsCborPath, Dictionary<string, string> input, string[] scripts,
+            Dictionary<string, string> aliases, Dictionary<string, string> ammoRegistry, string log)
+        {
+            if (!File.Exists(weaponsCborPath) || ammoRegistry == null || ammoRegistry.Count == 0) return;
+            var itemAmmo = BuildItemAmmoMap(input, scripts, aliases, ammoRegistry);
+            if (itemAmmo.Count == 0) return;
+            try
+            {
+                var pack = new TownPack(weaponsCborPath, "IMSH", 2);
+                byte[] raw = pack.Read("weapons");
+                if (raw == null || raw.Length == 0) return;
+                string text = Encoding.UTF8.GetString(raw);
+                var lines = text.Split('\n');
+                bool changed = false;
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string line = lines[i].TrimEnd('\r');
+                    int sp = line.IndexOf(' ');
+                    if (sp <= 0) continue;
+                    string name = line.Substring(0, sp);
+                    string ammo;
+                    if (!itemAmmo.TryGetValue(name, out ammo)) continue;
+                    int emptyIdx = line.IndexOf(" AmmoItem  ", StringComparison.Ordinal);
+                    if (emptyIdx >= 0)
+                    {
+                        lines[i] = line.Substring(0, emptyIdx) + " AmmoItem " + ammo + " " + line.Substring(emptyIdx + " AmmoItem  ".Length);
+                        changed = true;
+                    }
+                    else if (line.IndexOf(" AmmoItem ", StringComparison.Ordinal) < 0)
+                    {
+                        int rangedIdx = line.IndexOf(" Ranged ", StringComparison.Ordinal);
+                        if (rangedIdx >= 0)
+                        {
+                            lines[i] = line.Insert(rangedIdx, " AmmoItem " + ammo);
+                            changed = true;
+                        }
+                    }
+                }
+                if (changed)
+                {
+                    string tmp = weaponsCborPath + ".tmp";
+                    pack.Write(tmp,
+                        new Dictionary<string, byte[]>(StringComparer.Ordinal) { { "weapons", Encoding.UTF8.GetBytes(string.Join("\n", lines)) } },
+                        new Dictionary<string, List<byte[]>>(StringComparer.Ordinal));
+                    File.Copy(tmp, weaponsCborPath, true);
+                    try { File.Delete(tmp); } catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                try { File.AppendAllText(log, "PatchWeaponsAmmoItems: " + ex.Message + "\r\n"); } catch { }
+            }
+        }
+
+        private static string[] Rows(string iconKey, string baseKey, string cache, Declaration[] declarations, Dictionary<string, string> aliases,
             bool merged)
         {
             var rows = new[] { Items, Icons }.Select(file => {
                 string relative = file.Replace('\\', '/');
-                return "asset\tdata/" + relative + "\tworkshop-bridge/runtime/baked/" + key + "/" + relative;
+                return "asset\tdata/" + relative + "\tworkshop-bridge/runtime/baked/" + iconKey + "/" + relative;
             }).ToList();
+            foreach (string extra in new[] { WeaponsMesh, WorldModels, BagModels })
+            {
+                if (File.Exists(Path.Combine(cache, extra)))
+                {
+                    string relative = extra.Replace('\\', '/');
+                    rows.Add("asset\tdata/" + relative + "\tworkshop-bridge/runtime/baked/" + baseKey + "/" + relative);
+                }
+            }
             var baked = new HashSet<string>(NativeNames(Path.Combine(cache, Items)), StringComparer.Ordinal);
             foreach (var group in declarations.GroupBy(item => item.FullName, StringComparer.Ordinal))
             {

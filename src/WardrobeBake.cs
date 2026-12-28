@@ -337,6 +337,22 @@ namespace PzreWorkshopBridge
                 File.WriteAllBytes(Path.Combine(media, target), text);
                 System.Threading.Interlocked.Increment(ref localTranslated);
             });
+            Parallel.ForEach(models.Where(entry => entry.Key.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)), parallelOptions, file =>
+            {
+                string name = file.Key.Substring(0, file.Key.Length - 4);
+                string target;
+                if (!stagedX.TryGetValue(name, out target)) target = name + ".x";
+                string problem;
+                byte[] text = GlbTranslate.GlbToX(File.ReadAllBytes(Path.Combine(media, file.Key)), out problem);
+                if (text == null)
+                {
+                    System.Threading.Interlocked.Increment(ref localRefused);
+                    lock (gate) notes.Append("model: ").Append(file.Value).Append(": ").Append(problem).Append("\r\n");
+                    return;
+                }
+                File.WriteAllBytes(Path.Combine(media, target), text);
+                System.Threading.Interlocked.Increment(ref localTranslated);
+            });
             translated = localTranslated;
             refused = localRefused;
             if (notes.Length != 0)
@@ -574,7 +590,7 @@ namespace PzreWorkshopBridge
                     string relative = ModelRoot + model;
                     if (Path.GetExtension(model).Length == 0)
                     {
-                        foreach (string extension in new[] { ".x", ".fbx", ".obj" })
+                        foreach (string extension in new[] { ".x", ".fbx", ".glb", ".obj" })
                             referencedModels.Add(relative + extension);
                     }
                     else

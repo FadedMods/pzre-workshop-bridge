@@ -1223,6 +1223,12 @@ namespace PzreWorkshopBridge
                 // Unpack site 5 (spatial chunk-bucket query @ 0x675FC0, pairs with call 0x54D760 @ 0x67621A)
                 new { Rva = 0x6760E2, Expect = new byte[] { 0xC1, 0xF9, 0x0D }, Replace = new byte[] { 0xC1, 0xF9, 0x0F } },
                 new { Rva = 0x6760E9, Expect = new byte[] { 0x41, 0x81, 0xE0, 0xFF, 0x1F, 0x00, 0x00 }, Replace = new byte[] { 0x41, 0x81, 0xE0, 0xFF, 0x7F, 0x00, 0x00 } },
+
+                // 3 LLVM-folded pack sites: (tile_y >> 3) << 13 folded into (tile_y & -8) << 10 -> << 12
+                // 0x557625 and 0x557899 are inside the 0x54FD20 roof/upper-floor hiding solver!
+                new { Rva = 0x54FBF6, Expect = new byte[] { 0xC1, 0xE7, 0x0A }, Replace = new byte[] { 0xC1, 0xE7, 0x0C } },
+                new { Rva = 0x557625, Expect = new byte[] { 0xC1, 0xE1, 0x0A }, Replace = new byte[] { 0xC1, 0xE1, 0x0C } },
+                new { Rva = 0x557899, Expect = new byte[] { 0xC1, 0xE1, 0x0A }, Replace = new byte[] { 0xC1, 0xE1, 0x0C } },
             };
 
             foreach (var p in patches)
