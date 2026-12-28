@@ -1097,21 +1097,26 @@ namespace PzreWorkshopBridge
 
         private static string InferPresetDepthMap(string tilesetName, HashSet<string> props)
         {
-            if (props.Contains("WallNW") || props.Contains("WallNWTrans"))
+            if (props.Contains("WallNW") || props.Contains("WallNWTrans") || props.Contains("UnbreakableWindowNW"))
                 return "preset_depthmaps_01_6";
             if (props.Contains("WallSE"))
                 return "preset_depthmaps_01_7";
             if (props.Contains("WallW") || props.Contains("WallWTrans") ||
                 props.Contains("WindowW") || props.Contains("windowFW") || props.Contains("windowW") ||
-                props.Contains("DoorWallW") || props.Contains("doorW"))
+                props.Contains("UnbreakableWindowW") ||
+                props.Contains("DoorWallW") || props.Contains("DoorWallWTrans") ||
+                props.Contains("doorW") || props.Contains("doorFrW"))
                 return "preset_depthmaps_01_4";
             if (props.Contains("WallN") || props.Contains("WallNTrans") ||
                 props.Contains("WindowN") || props.Contains("windowFN") || props.Contains("windowN") ||
-                props.Contains("DoorWallN") || props.Contains("doorN"))
+                props.Contains("UnbreakableWindowN") ||
+                props.Contains("DoorWallN") || props.Contains("DoorWallNTrans") ||
+                props.Contains("doorN") || props.Contains("doorFrN"))
                 return "preset_depthmaps_01_5";
+            if (props.Contains("WestRoofB") || props.Contains("WestRoofM") || props.Contains("WestRoofT") ||
+                tilesetName.IndexOf("roof", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "preset_depthmaps_01_4";
             if (props.Contains("solidfloor") || props.Contains("FloorOverlay") || props.Contains("FloorMaterial"))
-                return "preset_depthmaps_01_0";
-            if (tilesetName.IndexOf("roof", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "preset_depthmaps_01_0";
             return null;
         }
