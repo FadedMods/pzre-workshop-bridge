@@ -1147,8 +1147,8 @@ namespace PzreWorkshopBridge
         }
 
         // Bumps PZ:RE's worldmap.odin double-buffered CPU GPU staging arenas from 10 MiB (0x00A00000)
-        // to 64 MiB (0x04000000) so mega-maps (e.g. 412x356 cells) do not trigger
-        // "panic: gpu: an arena of 10485760 bytes (CPU) has ... left ... worldmap_draw_quads".
+        // to 256 MiB (0x10000000). 64 MiB still panicked on Bryansk: worldmap_draw_quads asked for
+        // 45,248 bytes with 4,320 left in a 67,108,864-byte arena.
         private static void PatchWorldMapGpuArena(byte[] image)
         {
             // Signature: 48 8D 0D <disp32> BA 00 00 A0 00 45 31 C0 49 89 F9 E8
@@ -1162,11 +1162,11 @@ namespace PzreWorkshopBridge
                     image[i + 15] == 0x49 && image[i + 16] == 0x89 && image[i + 17] == 0xF9 &&
                     image[i + 18] == 0xE8)
                 {
-                    // Replace mov edx, 0x00A00000 (10 MiB) with mov edx, 0x04000000 (64 MiB).
+                    // Replace mov edx, 0x00A00000 (10 MiB) with mov edx, 0x10000000 (256 MiB).
                     image[i + 8] = 0x00;
                     image[i + 9] = 0x00;
                     image[i + 10] = 0x00;
-                    image[i + 11] = 0x04;
+                    image[i + 11] = 0x10;
                 }
             }
         }
@@ -1223,6 +1223,9 @@ namespace PzreWorkshopBridge
                 // Unpack site 5 (spatial chunk-bucket query @ 0x675FC0, pairs with call 0x54D760 @ 0x67621A)
                 new { Rva = 0x6760E2, Expect = new byte[] { 0xC1, 0xF9, 0x0D }, Replace = new byte[] { 0xC1, 0xF9, 0x0F } },
                 new { Rva = 0x6760E9, Expect = new byte[] { 0x41, 0x81, 0xE0, 0xFF, 0x1F, 0x00, 0x00 }, Replace = new byte[] { 0x41, 0x81, 0xE0, 0xFF, 0x7F, 0x00, 0x00 } },
+
+                // Missed unpack: tile >> 3 then and 0x1FFF. Leaving the 13-bit mask aliases chunks past X/Y 65,536.
+                new { Rva = 0x549DC8, Expect = new byte[] { 0x25, 0xFF, 0x1F, 0x00, 0x00 }, Replace = new byte[] { 0x25, 0xFF, 0x7F, 0x00, 0x00 } },
 
                 // 3 LLVM-folded pack sites: (tile_y >> 3) << 13 folded into (tile_y & -8) << 10 -> << 12
                 // 0x557625 and 0x557899 are inside the 0x54FD20 roof/upper-floor hiding solver!

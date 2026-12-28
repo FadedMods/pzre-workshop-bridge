@@ -191,7 +191,7 @@ constexpr uintptr_t ef4PrimaryZombiePlayers = 0x290b768;
 constexpr size_t ef4IslandPlayers = 0xea00;
 constexpr size_t vehicleDefinitionName = 0x80;
 constexpr size_t bridgePlayerVehicle = 0xa640;
-constexpr float worldLastTile = 8192 * 8 - 1;
+inline float worldLastTile() noexcept { return static_cast<float>(worldTileLimit() - 1); }
 constexpr int64_t maxRows = INT32_MAX;
 
 template<typename T>
@@ -391,7 +391,7 @@ void appendZombies(const unsigned char* image, const unsigned char* world, void*
     // all rows and skips the grid's mutable per-square sampling cache.
     const auto query = reinterpret_cast<ZombieGridRows>(image + layout.zombieGridRows);
     DynamicArray<int32_t> rows{{nullptr, 0}, 0, allocator};
-    query(world, 0.f, 0.f, worldLastTile, worldLastTile, &rows, 0, context);
+    query(world, 0.f, 0.f, worldLastTile(), worldLastTile(), &rows, 0, context);
     if (!rows.values.valid(rows.values.size))
         return;
     zombies.reserve(zombies.size() + static_cast<size_t>(rows.values.size));
@@ -835,7 +835,7 @@ bool editWorkshopZombie(const unsigned char* image, void* context, ZombieState& 
     switch (edit) {
     case ZombieEdit::X:
     case ZombieEdit::Y: {
-        if (value < 0 || value >= worldLastTile + 1)
+        if (value < 0 || value >= worldLastTile() + 1)
             return false;
         const XY next{edit == ZombieEdit::X ? value : actor.x, edit == ZombieEdit::Y ? value : actor.y};
         if (!moveZombieRow(image, rows, context, row, next))
@@ -921,7 +921,7 @@ std::optional<uint32_t> createDirectedZombie(const unsigned char* image, void* c
     const auto* collection = image && eightELayout() ? image + familyPrimaryZombies.current() : fiveAcZombieCollection(image);
     if (!collection || !context || networkRole() != NetworkRole::Standalone ||
         !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(facingX) ||
-        !std::isfinite(facingY) || x < 0 || y < 0 || x >= worldLastTile + 1 || y >= worldLastTile + 1 ||
+        !std::isfinite(facingY) || x < 0 || y < 0 || x >= worldLastTile() + 1 || y >= worldLastTile() + 1 ||
         z < -32 || z >= 32 || std::floor(z) != z)
         return std::nullopt;
     const auto tile = townTileSurface(image, static_cast<int>(x), static_cast<int>(y), static_cast<int>(z), context);
@@ -1472,7 +1472,7 @@ void TownRoomIndex::build(const unsigned char* image)
         for (int64_t j = 0; j < room.rects.size; ++j) {
             const auto& rect = room.rects.data[j];
             if (rect.x < 0 || rect.y < 0 || rect.w <= 0 || rect.h <= 0 ||
-                rect.w > 65536 - rect.x || rect.h > 65536 - rect.y)
+                rect.w > worldTileLimit() - rect.x || rect.h > worldTileLimit() - rect.y)
                 continue;
             for (int y = rect.y / bucket; y <= (rect.y + rect.h - 1) / bucket; ++y) {
                 for (int x = rect.x / bucket; x <= (rect.x + rect.w - 1) / bucket; ++x) {
@@ -1490,9 +1490,9 @@ std::vector<int32_t> TownRoomIndex::intersect(const unsigned char* image, int x,
 {
     const ReadableScope memory;
     std::vector<int32_t> result;
-    const int right = static_cast<int>(std::min<int64_t>(65536, static_cast<int64_t>(x) + w));
-    const int bottom = static_cast<int>(std::min<int64_t>(65536, static_cast<int64_t>(y) + h));
-    if (w <= 0 || h <= 0 || right <= 0 || bottom <= 0 || x >= 65536 || y >= 65536)
+    const int right = static_cast<int>(std::min<int64_t>(worldTileLimit(), static_cast<int64_t>(x) + w));
+    const int bottom = static_cast<int>(std::min<int64_t>(worldTileLimit(), static_cast<int64_t>(y) + h));
+    if (w <= 0 || h <= 0 || right <= 0 || bottom <= 0 || x >= worldTileLimit() || y >= worldTileLimit())
         return result;
     std::unordered_set<int32_t> seen;
     for (int by = std::max(y, 0) / bucket; by <= (bottom - 1) / bucket; ++by) {
@@ -1640,7 +1640,7 @@ std::optional<ZombieCombatTarget> findEf4ZombieCombatTarget(const unsigned char*
 {
     const auto allocator = frameAllocator(context);
     if (!ef4Layout() || !image || !allocator || !std::isfinite(x) || !std::isfinite(y) ||
-        x < 0 || x >= worldLastTile + 1.f || y < 0 || y >= worldLastTile + 1.f)
+        x < 0 || x >= worldLastTile() + 1.f || y < 0 || y >= worldLastTile() + 1.f)
         return std::nullopt;
     const auto query = reinterpret_cast<ZombieGridRows>(image + ef4World.zombieGridRows);
     const auto find = [&](const unsigned char* world) -> std::optional<ZombieCombatTarget> {
@@ -1656,7 +1656,7 @@ std::optional<ZombieCombatTarget> findEf4ZombieCombatTarget(const unsigned char*
         constexpr float margin = 2.f;
         DynamicArray<int32_t> rows{{nullptr, 0}, 0, *allocator};
         query(world, std::max(0.f, x - margin), std::max(0.f, y - margin),
-            std::min(worldLastTile, x + margin), std::min(worldLastTile, y + margin), &rows, 0, context);
+            std::min(worldLastTile(), x + margin), std::min(worldLastTile(), y + margin), &rows, 0, context);
         if (!rows.values.valid(rows.values.size))
             return std::nullopt;
         for (int64_t i = 0; i < rows.values.size; ++i) {

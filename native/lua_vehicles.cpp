@@ -677,7 +677,7 @@ int LuaGrid::vehicleValue(lua_State* l)
             const auto x = luaL_checkinteger(l, 2);
             const auto y = luaL_checkinteger(l, 3);
             const auto z = luaL_checkinteger(l, 4);
-            lua_pushboolean(l, x >= 0 && x < 65536 && y >= 0 && y < 65536 && z >= -32 && z < 32 &&
+            lua_pushboolean(l, x >= 0 && x < worldTileLimit() && y >= 0 && y < worldTileLimit() && z >= -32 && z < 32 &&
                 vehicleIntersectsTile(*vehicle, static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)));
             break;
         }

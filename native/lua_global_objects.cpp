@@ -33,13 +33,14 @@ end
 
 local function coordinate(x, y, z)
     x, y, z = math.tointeger(x), math.tointeger(y), math.tointeger(z)
-    assert(x and y and z and x >= 0 and x < 65536 and y >= 0 and y < 65536 and z >= -32 and z < 32,
+    local edge = pzreWorldTileLimit or 65536
+    assert(x and y and z and x >= 0 and x < edge and y >= 0 and y < edge and z >= -32 and z < 32,
         "Invalid global-object square")
-    return ((z + 32) * 65536 + x) * 65536 + y
+    return ((z + 32) * edge + x) * edge + y
 end
 
 local function chunkKey(x, y)
-    return (x // 8) * 8192 + y // 8
+    return (x // 8) * (pzreWorldChunkAxis or 8192) + y // 8
 end
 
 local function insertAt(system, object)
@@ -148,11 +149,11 @@ function System:removeObject(object)
     end
 end
 
-function System:hasObjectsInChunk(x, y) return self.chunks[x * 8192 + y] ~= nil end
+function System:hasObjectsInChunk(x, y) return self.chunks[x * (pzreWorldChunkAxis or 8192) + y] ~= nil end
 
 function System:getObjectsInChunk(x, y)
     local result = list()
-    for _, object in pairs(self.chunks[x * 8192 + y] or {}) do result[#result + 1] = object end
+    for _, object in pairs(self.chunks[x * (pzreWorldChunkAxis or 8192) + y] or {}) do result[#result + 1] = object end
     return result
 end
 
@@ -161,7 +162,7 @@ function System:getObjectsAdjacentTo(x, y, z)
     for dy = -1, 1 do
         for dx = -1, 1 do
             local xx, yy = x + dx, y + dy
-            if (dx ~= 0 or dy ~= 0) and xx >= 0 and xx < 65536 and yy >= 0 and yy < 65536 then
+            if (dx ~= 0 or dy ~= 0) and xx >= 0 and xx < (pzreWorldTileLimit or 65536) and yy >= 0 and yy < (pzreWorldTileLimit or 65536) then
                 local object = self:getObjectAt(xx, yy, z)
                 if object then result[#result + 1] = object end
             end

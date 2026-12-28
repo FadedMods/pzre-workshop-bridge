@@ -92,8 +92,10 @@
 #include <cstdio>
 #include <new>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <memory>
 #include <mutex>
 #include <regex>
@@ -1446,6 +1448,45 @@ ActiveMods.getById("default")
             // In a direct world launch there is no character-creation screen.
             // The stock initWorld callback checks MainScreen.instance before
             // using a menu descriptor. Publish the instance only in play.
+            {
+                int mapMinX = 0, mapMinY = 0, mapMaxX = 77, mapMaxY = 62;
+                fs::path cells;
+                const auto baked = config.bakedAssets.find("data/town/cells.txt");
+                if (baked != config.bakedAssets.end()) {
+                    cells = fs::u8path(baked->second);
+                    if (!cells.is_absolute()) {
+                        const auto runtime = config.profilePath.parent_path();
+                        const auto fork = runtime.parent_path().parent_path();
+                        if (fs::exists(fork / cells)) cells = fork / cells;
+                        else if (fs::exists(runtime / cells)) cells = runtime / cells;
+                    }
+                }
+                if (!cells.empty() && fs::exists(cells)) {
+                    std::ifstream input(cells);
+                    std::string line;
+                    while (std::getline(input, line)) {
+                        if (line.rfind("box ", 0) != 0) continue;
+                        std::istringstream parse(line.substr(4));
+                        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+                        if (parse >> x0 >> y0 >> x1 >> y1 && x1 >= x0 && y1 >= y0) {
+                            mapMinX = x0; mapMinY = y0; mapMaxX = x1; mapMaxY = y1;
+                        }
+                        break;
+                    }
+                }
+                lua_pushinteger(l, worldTileLimit());
+                lua_setglobal(l, "pzreWorldTileLimit");
+                lua_pushinteger(l, worldChunkAxis());
+                lua_setglobal(l, "pzreWorldChunkAxis");
+                lua_pushinteger(l, mapMinX);
+                lua_setglobal(l, "pzreMapMinX");
+                lua_pushinteger(l, mapMinY);
+                lua_setglobal(l, "pzreMapMinY");
+                lua_pushinteger(l, mapMaxX);
+                lua_setglobal(l, "pzreMapMaxX");
+                lua_pushinteger(l, mapMaxY);
+                lua_setglobal(l, "pzreMapMaxY");
+            }
             if (luaL_dostring(l, R"lua(
 MainScreen = MainScreen or {}
 do
@@ -1456,20 +1497,26 @@ do
         local panel=UIElement.new(widget)
         local rawApi=newApi()
         local state={cx=0.0, cy=0.0, zoom=14.0, bools={Isometric=false}}
+        local minX, minY = pzreMapMinX or 0, pzreMapMinY or 0
+        local maxX, maxY = pzreMapMaxX or 77, pzreMapMaxY or 62
         local api=setmetatable({
             getCenterWorldX=function() return state.cx end,
             getCenterWorldY=function() return state.cy end,
             getZoomF=function() return state.zoom end,
             centerOn=function(_, x, y) state.cx=tonumber(x) or state.cx; state.cy=tonumber(y) or state.cy end,
             setZoom=function(_, z) state.zoom=tonumber(z) or state.zoom end,
-            getMinXInCells=function() return 0 end,
-            getMinYInCells=function() return 0 end,
-            getMaxXInCells=function() return 66 end,
-            getMaxYInCells=function() return 53 end,
-            getWidthInCells=function() return 67 end,
-            getHeightInCells=function() return 54 end,
-            getWidthInSquares=function() return 67 * 256 end,
-            getHeightInSquares=function() return 54 * 256 end,
+            getMinXInCells=function() return minX end,
+            getMinYInCells=function() return minY end,
+            getMaxXInCells=function() return maxX end,
+            getMaxYInCells=function() return maxY end,
+            getWidthInCells=function() return maxX - minX + 1 end,
+            getHeightInCells=function() return maxY - minY + 1 end,
+            getMinXInSquares=function() return minX * 256 end,
+            getMinYInSquares=function() return minY * 256 end,
+            getMaxXInSquares=function() return (maxX + 1) * 256 - 1 end,
+            getMaxYInSquares=function() return (maxY + 1) * 256 - 1 end,
+            getWidthInSquares=function() return (maxX - minX + 1) * 256 end,
+            getHeightInSquares=function() return (maxY - minY + 1) * 256 end,
             isIsometric=function() return state.bools.Isometric == true end,
             getBoolean=function(_, k) return state.bools[k] == true end,
             setBoolean=function(_, k, v) state.bools[k] = (v == true) end,
@@ -1512,6 +1559,66 @@ do
         Events.OnGameStart.Add(patchHotbar)
     end
     patchHotbar()
+end
+do
+    local known = {}
+    local function cellKey(x, y) return tostring(x) .. "_" .. tostring(y) end
+    local visited = {
+        setKnownInSquares = function(_, x1, y1, x2, y2)
+            x1, y1 = math.floor(tonumber(x1) or 0), math.floor(tonumber(y1) or 0)
+            x2, y2 = math.floor(tonumber(x2) or x1), math.floor(tonumber(y2) or y1)
+            if x2 < x1 then x1, x2 = x2, x1 end
+            if y2 < y1 then y1, y2 = y2, y1 end
+            for y = math.floor(y1 / 256), math.floor(y2 / 256) do
+                for x = math.floor(x1 / 256), math.floor(x2 / 256) do
+                    known[cellKey(x, y)] = true
+                end
+            end
+        end,
+        isKnownInSquares = function(_, x1, y1, x2, y2)
+            local x = math.floor(((tonumber(x1) or 0) + (tonumber(x2) or x1 or 0)) / 2 / 256)
+            local y = math.floor(((tonumber(y1) or 0) + (tonumber(y2) or y1 or 0)) / 2 / 256)
+            return known[cellKey(x, y)] == true
+        end,
+        forget = function() known = {} end,
+    }
+    WorldMapVisited = WorldMapVisited or {
+        getInstance = function() return visited end,
+        Reset = function() known = {} end,
+    }
+    WorldMapVisitedServer = WorldMapVisitedServer or WorldMapVisited
+    local function markAroundPlayer()
+        local player = getSpecificPlayer and getSpecificPlayer(0)
+        if not player or not player.getX then return end
+        local x, y = player:getX(), player:getY()
+        visited:setKnownInSquares(x - 80, y - 80, x + 80, y + 80)
+    end
+    if Events and Events.OnTick and Events.OnTick.Add then Events.OnTick.Add(markAroundPlayer) end
+    if Events and Events.OnGameStart and Events.OnGameStart.Add then Events.OnGameStart.Add(markAroundPlayer) end
+end
+do
+    local function patchMapClose()
+        if type(ISWorldMap) ~= "table" or type(ISWorldMap.close) ~= "function" or ISWorldMap._pzreClosePatched then return end
+        local orig = ISWorldMap.close
+        ISWorldMap.close = function(self, ...)
+            if self then
+                if self.keyUI then self.keyUI:setVisible(false) end
+                if self.symbolsUI then
+                    if self.symbolsUI.undisplay then self.symbolsUI:undisplay() end
+                    self.symbolsUI:setVisible(false)
+                end
+            end
+            local ok, err = pcall(orig, self, ...)
+            if self and UIManager and UIManager.RemoveElement then
+                if self.javaObject then UIManager.RemoveElement(self.javaObject) end
+                UIManager.RemoveElement(self)
+            end
+            if not ok then error(err) end
+        end
+        ISWorldMap._pzreClosePatched = true
+    end
+    if Events and Events.OnGameStart and Events.OnGameStart.Add then Events.OnGameStart.Add(patchMapClose) end
+    patchMapClose()
 end
 )lua") != LUA_OK) {
                 log("Cannot install world map widget", lua_tostring(l, -1));
@@ -6728,7 +6835,11 @@ if MapUtils == nil then
     initDefaultTextLayersV3 = _noop,
     overlayPaper = _noop,
     renderDarkModeOverlay = _noop,
-    revealKnownArea = _noop,
+    revealKnownArea = function(mapUI)
+      local api = mapUI and mapUI.javaObject and mapUI.javaObject.getAPIv1 and mapUI.javaObject:getAPIv1()
+      if not api or not WorldMapVisited then return end
+      WorldMapVisited.getInstance():setKnownInSquares(api:getMinXInSquares(), api:getMinYInSquares(), api:getMaxXInSquares(), api:getMaxYInSquares())
+    end,
   }, { __index = function() return _noop end })
 end
   if MapSpawnSelect == nil then

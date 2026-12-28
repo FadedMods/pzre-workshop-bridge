@@ -273,7 +273,7 @@ jint JNICALL readTownContainer(JNIEnv*, jclass, jlong world, jint x, jint y, jin
 {
     const auto* image = inventoryWorld(world);
     auto* context = NativeFishFrame::gridContextFor(image);
-    constexpr int mapEdge = 8192 * 8;
+    const int mapEdge = worldTileLimit();
     if (!context || x < 0 || x >= mapEdge || y < 0 || y >= mapEdge || z < -32 || z >= 32 || sprite < 0 || occurrence < 0)
         return 0;
     const auto slot = de755TownContainerSlot(image, x, y, z, static_cast<uint32_t>(sprite),

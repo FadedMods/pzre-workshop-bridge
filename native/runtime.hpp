@@ -240,6 +240,10 @@ bool eightELayout() noexcept;
 bool d4Layout() noexcept;
 bool b1Layout() noexcept;
 bool a56Layout() noexcept;
+// 1b6561cfb's launch image widens town chunk keys from 13 to 15 bits, so mega-maps can use
+// 32,768 chunks / 262,144 tiles on each axis. Older layouts stay at the original 8,192 / 65,536.
+inline int worldChunkAxis() noexcept { return b1Layout() ? 32768 : 8192; }
+inline int worldTileLimit() noexcept { return worldChunkAxis() * 8; }
 
 struct FamilyRva {
     uintptr_t eightE;

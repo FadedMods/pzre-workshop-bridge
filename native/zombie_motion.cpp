@@ -1,4 +1,5 @@
 #include "zombie_motion.hpp"
+#include "runtime.hpp"
 #include <windows.h>
 #include <array>
 #include <atomic>
@@ -13,7 +14,7 @@ constexpr uintptr_t thinkRva = 0x004e7130;
 constexpr uintptr_t setGoalRva = 0x004e8530;
 constexpr uintptr_t inspectClimbRva = 0x004fae00;
 constexpr uintptr_t beginClimbRva = 0x004fb2e0;
-constexpr int mapSize = 65536;
+inline int mapSize() noexcept { return worldTileLimit(); }
 
 struct Point { float x; float y; };
 struct Cell { int x; int y; int z; };
@@ -131,7 +132,7 @@ std::optional<Motions> take(void* collection, int64_t row) noexcept
 
 bool inMap(Point p) noexcept
 {
-    return p.x >= 0.f && p.x < mapSize && p.y >= 0.f && p.y < mapSize;
+    return p.x >= 0.f && p.x < mapSize() && p.y >= 0.f && p.y < mapSize();
 }
 
 bool canSteer(ZombieMode mode) noexcept
@@ -161,7 +162,7 @@ std::optional<Cell> windowDestination(Cell from, const ZombieWindowEdge& edge) n
 
 bool canCross(const unsigned char* image, void* context, Cell from, Cell to, ZombieClimb kind) noexcept
 {
-    if (to.x < 0 || to.x >= mapSize || to.y < 0 || to.y >= mapSize)
+    if (to.x < 0 || to.x >= mapSize() || to.y < 0 || to.y >= mapSize())
         return false;
     using Inspect = ZombieClimb (*)(int64_t, int64_t, int64_t, int64_t, int64_t, uint8_t, void*);
     const auto inspect = reinterpret_cast<Inspect>(image + inspectClimbRva);

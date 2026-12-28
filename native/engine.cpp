@@ -11,6 +11,7 @@
 #include "native_survivors.hpp"
 #include "survivor_state.hpp"
 #include "fork_world.hpp"
+#include "mega_map_tiles.hpp"
 #include "loot.hpp"
 #include "lua_inventory.hpp"
 #include "lua_sandbox.hpp"
@@ -40,6 +41,7 @@
 #include <map>
 #include <initializer_list>
 #include <iterator>
+#include <vector>
 #include <limits>
 #include <mutex>
 #include <stdexcept>
@@ -1018,7 +1020,10 @@ void patchMegaMapVehicleChunks(const unsigned char* image) noexcept
 const ModOverlays& startup(const unsigned char* image, void* context)
 {
     static std::once_flag megaMapOnce;
-    std::call_once(megaMapOnce, [image] { patchMegaMapVehicleChunks(image); });
+    std::call_once(megaMapOnce, [image] {
+        patchMegaMapVehicleChunks(image);
+        pzre::installMegaMapTiles(image);
+    });
     static const ModOverlays overlays = runMods(image, true, context);
     return overlays;
 }
@@ -1374,6 +1379,30 @@ std::optional<std::wstring> redirectImportedFile(const wchar_t* path)
     if (lowered.rfind(L"spv/", 0) == 0 || spv != std::wstring::npos) {
         auto key = spv == std::wstring::npos ? lowered : lowered.substr(spv + 1);
         const auto asset = bakedPaths.find(key);
+        fs::path source;
+        if (asset != bakedPaths.end() && regularFile(asset->second))
+            source = asset->second;
+        else
+            source = gameFolder() / fs::path(key);
+        if (pzre::b1Layout() && regularFile(source.wstring()) &&
+            (key.find(L"town.entry.town_vs.spv") != std::wstring::npos ||
+             key.find(L"town.entry.town_water_vs.spv") != std::wstring::npos ||
+             key.find(L"town.entry.town_puddle_vs.spv") != std::wstring::npos ||
+             key.find(L"town.entry.town_vispoly_vs.spv") != std::wstring::npos)) {
+            std::ifstream input(source, std::ios::binary);
+            const std::vector<unsigned char> original((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+            if (const auto rewritten = pzre::rewriteMegaMapShader(original)) {
+                const fs::path file = gameFolder() / L"workshop-bridge" / L"runtime" / L"mega-spv" / source.filename();
+                fs::create_directories(file.parent_path());
+                std::ofstream stream(file, std::ios::binary | std::ios::trunc);
+                stream.write(reinterpret_cast<const char*>(rewritten->data()), static_cast<std::streamsize>(rewritten->size()));
+                stream.close();
+                if (stream) {
+                    rememberRedirect(key);
+                    return file.wstring();
+                }
+            }
+        }
         if (asset != bakedPaths.end() && regularFile(asset->second)) {
             rememberRedirect(key);
             return asset->second;
@@ -2618,6 +2647,7 @@ void townFrame(const unsigned char* image, void* context, bool graphical, float 
             return;
         }
         const auto player = pzre::de755Player(image, context);
+        pzre::updateMegaMapOrigin(image, context);
         const pzre::NativeSurvivorFrame survivorFrame(playing && player ? image : nullptr, context);
         const pzre::NativePlayerVitalsFrame vitalsFrame(playerWorldOpen && player ? image : nullptr,
             context, playing && standalone);

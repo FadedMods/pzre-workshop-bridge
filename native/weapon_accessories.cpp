@@ -1,4 +1,5 @@
 #include "weapon_accessories.hpp"
+#include "runtime.hpp"
 #include "java_values.hpp"
 #include "lua_inventory.hpp"
 #include "native_survivors.hpp"
@@ -290,7 +291,7 @@ using Noise = void (*)(const int32_t*, int32_t, uint32_t, uint32_t, uint32_t, ui
 jboolean JNICALL emitNoise(JNIEnv*, jclass, jlong world, jint x, jint y, jint z, jint radius, jint volume) noexcept
 {
     auto* context = nativeSurvivorContext(static_cast<uint64_t>(world), true);
-    if (!context || x < 0 || x >= 65536 || y < 0 || y >= 65536 || z < -32 || z >= 32 ||
+    if (!context || x < 0 || x >= worldTileLimit() || y < 0 || y >= worldTileLimit() || z < -32 || z >= 32 ||
         radius <= 0 || volume < 0)
         return JNI_FALSE;
     const std::array<int32_t, 3> position{x, y, z};

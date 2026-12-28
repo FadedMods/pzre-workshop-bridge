@@ -21,7 +21,7 @@ constexpr char animalDataClass[] = "pzre.AnimalData";
 constexpr char animalBehaviorClass[] = "pzre.AnimalBehavior";
 constexpr char saveKey[] = "pzre.animal-world";
 constexpr int saveVersion = 1;
-constexpr int worldEdge = 8192 * 8;
+inline int worldEdge() noexcept { return worldTileLimit(); }
 char cacheKey, listKey, breedKey, hostKey;
 
 struct Handle {
@@ -40,7 +40,7 @@ enum class DataOperation { Size, MaxSize, Age, Weight, SetAge, SetWeight };
 
 bool validPosition(double x, double y, double z) noexcept
 {
-    return x >= 0 && y >= 0 && x < worldEdge && y < worldEdge && z >= -32 && z < 32;
+    return x >= 0 && y >= 0 && x < worldEdge() && y < worldEdge() && z >= -32 && z < 32;
 }
 
 bool setFacing(float& facing, double x, double y) noexcept
@@ -452,7 +452,7 @@ void LuaAnimals::readRanches(const fs::path& file)
         auto& tile = ranch.origin;
         if (!(fields >> ranch.rule >> tile.x >> tile.y >> tile.z >> ranch.width >> ranch.height) ||
             !validPosition(tile.x, tile.y, tile.z) || ranch.width < 1 || ranch.height < 1 ||
-            ranch.width > worldEdge - tile.x || ranch.height > worldEdge - tile.y)
+            ranch.width > worldEdge() - tile.x || ranch.height > worldEdge() - tile.y)
             continue;
         ranch.key = ranch.rule + ":" + std::to_string(tile.x) + "," + std::to_string(tile.y) + "," +
             std::to_string(tile.z) + ":" + std::to_string(ranch.width) + "x" + std::to_string(ranch.height);
@@ -946,7 +946,7 @@ int LuaAnimals::set(lua_State* l)
             const auto x = luaL_checkinteger(l, 2);
             const auto y = luaL_checkinteger(l, 3);
             const auto z = luaL_checkinteger(l, 4);
-            if (x < 0 || x >= worldEdge || y < 0 || y >= worldEdge || z < -32 || z >= 32)
+            if (x < 0 || x >= worldEdge() || y < 0 || y >= worldEdge() || z < -32 || z >= 32)
                 return luaL_error(l, "Animal destination is outside the map");
             queuePath(animal, {static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)});
             break;

@@ -135,6 +135,7 @@ private:
     static int addCellTileObject(lua_State* l);
     static int world(lua_State* l);
     static int worldName(lua_State* l);
+    static int setDrawWorld(lua_State* l);
     static int worldSeed(lua_State* l);
     void exposeZombies(lua_State* l);
     void pushZombieList(lua_State* l) const;

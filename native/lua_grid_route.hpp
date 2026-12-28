@@ -23,7 +23,7 @@ public:
     bool canStep(Tile from, Tile to);
 private:
     LuaGrid& grid;
-    static constexpr int worldEdge = 8192 * 8;
+    static int worldEdge() noexcept { return worldTileLimit(); }
     static constexpr unsigned maxRouteNodes = 768;
     static constexpr int maxRouteLength = 48;
     bool clearRoute(float x, float y, Tile from, Tile to);
@@ -31,7 +31,7 @@ private:
 
 inline bool GridRoute::canStep(Tile from, Tile to)
 {
-    if (from.z != to.z || to.x < 0 || to.y < 0 || to.x >= worldEdge || to.y >= worldEdge || to.z < -32 || to.z >= 32)
+    if (from.z != to.z || to.x < 0 || to.y < 0 || to.x >= worldEdge() || to.y >= worldEdge() || to.z < -32 || to.z >= 32)
         return false;
     const int dx = to.x - from.x;
     const int dy = to.y - from.y;
@@ -92,7 +92,7 @@ inline std::vector<GridRoute::Tile> GridRoute::findRoute(float x, float y, Tile 
     std::priority_queue<Candidate, std::vector<Candidate>, std::greater<Candidate>> frontier;
     frontier.emplace(remaining(from), 0);
     std::unordered_map<uint32_t, int> best;
-    const auto key = [](Tile tile) { return static_cast<uint32_t>(tile.y) * worldEdge + static_cast<uint32_t>(tile.x); };
+    const auto key = [](Tile tile) { return static_cast<uint32_t>(tile.y) * static_cast<uint32_t>(worldEdge()) + static_cast<uint32_t>(tile.x); };
     best.emplace(key(from), 0);
     constexpr std::array<std::array<int, 2>, 8> directions{{
         {1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}

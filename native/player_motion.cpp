@@ -27,7 +27,7 @@ constexpr size_t inputBytes = 0xc4;
 constexpr size_t inputInteract = 0x15;
 constexpr size_t inputCurtain = 0x16;
 constexpr float nativeUnits = 16.f;
-constexpr float worldSize = 65536.f;
+inline float worldSize() noexcept { return static_cast<float>(worldTileLimit()); }
 
 struct Horizontal { float x, y; };
 
@@ -191,9 +191,9 @@ std::optional<Ef4PlayerPose> setEf4PlayerCoordinate(uint64_t world, Ef4PlayerCoo
         write(actor + zOffset, z);
         controls(world).lastZ = z;
     } else {
-        if (value < 0. || value >= worldSize)
+        if (value < 0. || value >= worldSize())
             return std::nullopt;
-        const auto at = std::min(static_cast<float>(value), std::nextafter(worldSize, 0.f)) * nativeUnits;
+        const auto at = std::min(static_cast<float>(value), std::nextafter(worldSize(), 0.f)) * nativeUnits;
         const size_t component = axis == Ef4PlayerCoordinate::X ? 0 : sizeof(float);
         write(actor + positionOffset + component, at);
         write(actor + nextOffset + component, at);

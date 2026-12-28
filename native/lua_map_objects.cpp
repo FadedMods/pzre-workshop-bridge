@@ -17,7 +17,7 @@ namespace pzre {
 namespace {
 constexpr uintptr_t installTownChunkRva = 0x66b010;
 constexpr int chunkWidth = 8;
-constexpr int chunksPerAxis = 8192;
+inline int chunksPerAxis() noexcept { return worldChunkAxis(); }
 constexpr int chunkDispatchLimit = 8;
 constexpr std::string_view chunkHistory = "bridge-mapobjects-chunk-history";
 constexpr const char* phaseNames[] = {"OnNewWithSprite", "OnLoadWithSprite"};
@@ -26,8 +26,8 @@ struct NativeChunk {
     int32_t x;
     int32_t y;
 
-    bool valid() const noexcept { return x >= 0 && y >= 0 && x < chunksPerAxis && y < chunksPerAxis; }
-    lua_Integer key() const noexcept { return y * chunksPerAxis + x; }
+    bool valid() const noexcept { return x >= 0 && y >= 0 && x < chunksPerAxis() && y < chunksPerAxis(); }
+    lua_Integer key() const noexcept { return y * chunksPerAxis() + x; }
 };
 
 std::mutex activatedLock;

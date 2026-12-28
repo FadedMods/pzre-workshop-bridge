@@ -784,7 +784,7 @@ namespace PzreWorkshopBridge
             {
                 try
                 {
-                    string txt = File.ReadAllText(xmlPath, Encoding.UTF8);
+                    string txt = ReadMapText(xmlPath);
                     foreach (Match m in cellRx.Matches(txt))
                         modCells[m.Groups[1].Value + "," + m.Groups[2].Value] = m.Value;
                 }
@@ -840,7 +840,7 @@ namespace PzreWorkshopBridge
             {
                 try
                 {
-                    string txt = File.ReadAllText(objPath, Encoding.UTF8);
+                    string txt = ReadMapText(objPath);
                     int open = txt.IndexOf('{');
                     int close = txt.LastIndexOf('}');
                     if (open < 0 || close <= open) continue;
@@ -1115,7 +1115,7 @@ namespace PzreWorkshopBridge
                 return "preset_depthmaps_01_5";
             if (props.Contains("WestRoofB") || props.Contains("WestRoofM") || props.Contains("WestRoofT") ||
                 tilesetName.IndexOf("roof", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "preset_depthmaps_01_4";
+                return null; // Wall presets flatten sloped roofs. Keep a real DEPTH_roofs sheet when the mod ships one.
             if (props.Contains("solidfloor") || props.Contains("FloorOverlay") || props.Contains("FloorMaterial"))
                 return "preset_depthmaps_01_0";
             return null;
@@ -1605,11 +1605,11 @@ namespace PzreWorkshopBridge
                     foreach (var dm in maps)
                     {
                         if (!string.IsNullOrEmpty(dm.WorldMapAnnotationsLua) && File.Exists(dm.WorldMapAnnotationsLua))
-                            LinkOrCopy(dm.WorldMapAnnotationsLua, Path.Combine(muldraugh, "worldmap-annotations.lua"));
+                            WriteMapText(Path.Combine(muldraugh, "worldmap-annotations.lua"), ReadMapText(dm.WorldMapAnnotationsLua));
                         if (!string.IsNullOrEmpty(dm.StreetsXml) && File.Exists(dm.StreetsXml))
-                            LinkOrCopy(dm.StreetsXml, Path.Combine(muldraugh, "streets.xml"));
+                            WriteMapText(Path.Combine(muldraugh, "streets.xml"), ReadMapText(dm.StreetsXml));
                         if (!string.IsNullOrEmpty(dm.WorldMapForestXml) && File.Exists(dm.WorldMapForestXml))
-                            LinkOrCopy(dm.WorldMapForestXml, Path.Combine(muldraugh, "worldmap-forest.xml"));
+                            WriteMapText(Path.Combine(muldraugh, "worldmap-forest.xml"), ReadMapText(dm.WorldMapForestXml));
                         if (!string.IsNullOrEmpty(dm.ForestPyramidZip) && File.Exists(dm.ForestPyramidZip))
                             LinkOrCopy(dm.ForestPyramidZip, Path.Combine(muldraugh, "forest.pyramid.zip"));
                         if (!string.IsNullOrEmpty(dm.BasementsLua) && File.Exists(dm.BasementsLua))
@@ -1619,6 +1619,7 @@ namespace PzreWorkshopBridge
                 StageAndMergeCells(stockMuldraugh, muldraugh, maps, standalone, cacheRoot);
                 MergeWorldMapXml(Path.Combine(muldraugh, "worldmap.xml"), maps);
                 MergeObjectsLua(Path.Combine(muldraugh, "objects.lua"), maps);
+                SynthesizeWaterObjects(Path.Combine(muldraugh, "objects.lua"), Path.Combine(muldraugh, "worldmap.xml"));
 
                 Directory.CreateDirectory(cacheRoot);
                 string pzreDir = Path.Combine(forkRoot, "pzre");
@@ -2042,6 +2043,89 @@ namespace PzreWorkshopBridge
             string b = baseDir.TrimEnd('\\', '/') + "\\";
             if (!fullPath.StartsWith(b, StringComparison.OrdinalIgnoreCase)) return null;
             return fullPath.Substring(b.Length).Replace('\\', '/');
+        }
+
+        private static string ReadMapText(string path)
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            int start = 0;
+            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+                start = 3;
+            try
+            {
+                return new UTF8Encoding(false, true).GetString(bytes, start, bytes.Length - start);
+            }
+            catch (DecoderFallbackException)
+            {
+                // Russian map packs commonly store annotations and streets as Windows-1251.
+                return Encoding.GetEncoding(1251).GetString(bytes, start, bytes.Length - start);
+            }
+        }
+
+        private static void WriteMapText(string path, string text)
+        {
+            if (File.Exists(path)) File.Delete(path);
+            File.WriteAllText(path, text ?? "", new UTF8Encoding(false));
+        }
+
+        // Custom maps often ship water tiles and worldmap water polygons without WaterFlow/WaterZone
+        // objects. PZ:RE then bakes "water: 0 flows, 0 zones" and the in-world water draws black.
+        private static void SynthesizeWaterObjects(string objectsPath, string worldMapXmlPath)
+        {
+            if (!File.Exists(objectsPath) || !File.Exists(worldMapXmlPath)) return;
+            string objects = ReadMapText(objectsPath);
+            if (objects.IndexOf("WaterFlow", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                objects.IndexOf("WaterZone", StringComparison.OrdinalIgnoreCase) >= 0)
+                return;
+
+            var additions = new StringBuilder();
+            int added = 0;
+            var cellRx = new Regex(@"<cell\s+x=""(-?\d+)""\s+y=""(-?\d+)""[^>]*>([\s\S]*?)</cell>", RegexOptions.Compiled);
+            var featureRx = new Regex(@"<feature>([\s\S]*?)</feature>", RegexOptions.Compiled);
+            var pointRx = new Regex(@"<point\s+x=""(-?\d+)""\s+y=""(-?\d+)""", RegexOptions.Compiled);
+            string xml = ReadMapText(worldMapXmlPath);
+            foreach (Match cell in cellRx.Matches(xml))
+            {
+                int cellX = int.Parse(cell.Groups[1].Value, CultureInfo.InvariantCulture);
+                int cellY = int.Parse(cell.Groups[2].Value, CultureInfo.InvariantCulture);
+                foreach (Match feature in featureRx.Matches(cell.Groups[3].Value))
+                {
+                    string body = feature.Groups[1].Value;
+                    if (body.IndexOf("name=\"water\"", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+                    foreach (Match point in pointRx.Matches(body))
+                    {
+                        int px = int.Parse(point.Groups[1].Value, CultureInfo.InvariantCulture);
+                        int py = int.Parse(point.Groups[2].Value, CultureInfo.InvariantCulture);
+                        if (px < minX) minX = px;
+                        if (py < minY) minY = py;
+                        if (px > maxX) maxX = px;
+                        if (py > maxY) maxY = py;
+                    }
+                    if (minX == int.MaxValue) continue;
+                    int worldX = cellX * 256 + minX;
+                    int worldY = cellY * 256 + minY;
+                    int width = Math.Max(1, maxX - minX);
+                    int height = Math.Max(1, maxY - minY);
+                    additions.Append("  { name = \"\", type = \"WaterZone\", x = ").Append(worldX)
+                        .Append(", y = ").Append(worldY).Append(", z = 0, width = ").Append(width)
+                        .Append(", height = ").Append(height)
+                        .Append(", properties = { WaterGround = false, WaterShore = false } },\r\n");
+                    additions.Append("  { name = \"\", type = \"WaterFlow\", x = ").Append(worldX + width / 2)
+                        .Append(", y = ").Append(worldY + height / 2)
+                        .Append(", z = 0, width = 1, height = 1, properties = { WaterDirection = 0, WaterSpeed = 0.4 } },\r\n");
+                    added++;
+                    if (added >= 20000) break;
+                }
+                if (added >= 20000) break;
+            }
+            if (added == 0) return;
+            int close = objects.LastIndexOf('}');
+            if (close < 0) return;
+            int prev = close - 1;
+            while (prev >= 0 && char.IsWhiteSpace(objects[prev])) prev--;
+            string sep = (prev >= 0 && objects[prev] != ',' && objects[prev] != '{') ? ",\n" : "\n";
+            WriteMapText(objectsPath, objects.Insert(close, sep + additions));
         }
     }
 }

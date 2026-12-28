@@ -1043,7 +1043,7 @@ void LuaGrid::indexZombieTiles()
     if (zombieTilesIndexed)
         return;
     const auto& currentZombies = zombieSnapshot();
-    constexpr float mapEdge = 8192.f * 8.f;
+    const float mapEdge = static_cast<float>(worldTileLimit());
     zombiesByTile.clear();
     zombiesByTile.reserve(currentZombies.size());
     for (size_t index = 0; index < currentZombies.size(); ++index) {
@@ -1145,7 +1145,7 @@ int LuaGrid::zombiePath(lua_State* l)
     const float x = static_cast<float>(luaL_checknumber(l, 2)) + offset;
     const float y = static_cast<float>(luaL_checknumber(l, 3)) + offset;
     const float z = static_cast<float>(luaL_checknumber(l, 4));
-    if (!(x >= 0 && y >= 0 && x < 65536 && y < 65536 && z >= -32 && z < 32))
+    if (!(x >= 0 && y >= 0 && x < worldTileLimit() && y < worldTileLimit() && z >= -32 && z < 32))
         return 0;
     const auto* actor = findZombie(world.zombieSnapshot(), path->id);
     if (!actor || actor->dead)

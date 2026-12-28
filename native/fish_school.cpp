@@ -41,8 +41,8 @@ constexpr uintptr_t deb8BeginSplashRva = 0x4d0270;
 constexpr uintptr_t deb8SplashAtTileRva = 0x4d21f0;
 constexpr uintptr_t deb8ViewBoundsRva = 0x2c586a0;
 constexpr int tilesPerChunk = 8;
-constexpr int worldChunkCount = 0x2000;
-constexpr int worldSize = worldChunkCount * tilesPerChunk;
+inline int worldChunkCount() noexcept { return worldChunkAxis(); }
+inline int worldSize() noexcept { return worldTileLimit(); }
 constexpr int tilesPerRasterFloor = 0x4000;
 constexpr int solidFloorFlag = 1;
 constexpr int waterFloorFlag = 2;
@@ -268,12 +268,12 @@ jboolean JNICALL zombieFall(JNIEnv* env, jclass type, jlong world, jint id, jboo
 
 bool validTile(int x, int y, int z) noexcept
 {
-    return x >= 0 && x < worldSize && y >= 0 && y < worldSize && z >= -32 && z < 32;
+    return x >= 0 && x < worldSize() && y >= 0 && y < worldSize() && z >= -32 && z < 32;
 }
 
 bool validChunk(int x, int y) noexcept
 {
-    return x >= 0 && x < worldChunkCount && y >= 0 && y < worldChunkCount;
+    return x >= 0 && x < worldChunkCount() && y >= 0 && y < worldChunkCount();
 }
 
 bool waterAt(int x, int y) noexcept
@@ -616,7 +616,7 @@ int luaAbundance(lua_State* l)
 {
     const auto x = luaL_checkinteger(l, 2);
     const auto y = luaL_checkinteger(l, 3);
-    const double value = x >= 0 && x < worldSize && y >= 0 && y < worldSize
+    const double value = x >= 0 && x < worldSize() && y >= 0 && y < worldSize()
         ? readAbundance<Result, Ef4Rva, Deb8Rva>(static_cast<int>(x), static_cast<int>(y)) : 0.0;
     lua_pushnumber(l, value);
     return 1;

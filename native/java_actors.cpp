@@ -85,7 +85,7 @@ jboolean JNICALL emitWorldSound(JNIEnv*, jclass, jlong world, jint x, jint y, ji
 {
     if ((!fiveAcLayout() && !ef4Layout()) || GetCurrentThreadId() != activeThread.load(std::memory_order_acquire) ||
         static_cast<uint64_t>(world) != worldSaveState().revision || networkRole() != NetworkRole::Standalone ||
-        x < 0 || x >= 65536 || y < 0 || y >= 65536 || z < -32 || z >= 32 || radius <= 0 || volume < 0)
+        x < 0 || x >= worldTileLimit() || y < 0 || y >= worldTileLimit() || z < -32 || z >= 32 || radius <= 0 || volume < 0)
         return JNI_FALSE;
     const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
     auto* context = NativeFishFrame::contextFor(image);

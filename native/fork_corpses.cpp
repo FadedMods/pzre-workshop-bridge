@@ -26,7 +26,7 @@ constexpr size_t idField = 0x28;
 constexpr size_t heightField = 0x50;
 constexpr size_t femaleField = 0x1e0;
 constexpr float levelTolerance = 0.001f;
-constexpr int mapEdge = 8192 * 8;
+inline int mapEdge() noexcept { return worldTileLimit(); }
 
 template<class T>
 struct Slice {
@@ -108,8 +108,8 @@ void readNativeCorpses(const unsigned char* image, std::vector<NativeCorpse>& co
             const auto id = ids.data[row];
             const auto position = positions.data[row];
             const float height = heights.data[row] + levelTolerance;
-            if (!id || carried.count(id) || !(position.x >= 0.f && position.x < mapEdge &&
-                position.y >= 0.f && position.y < mapEdge && height >= -32.f && height < 32.f))
+            if (!id || carried.count(id) || !(position.x >= 0.f && position.x < mapEdge() &&
+                position.y >= 0.f && position.y < mapEdge() && height >= -32.f && height < 32.f))
                 continue;
             corpses.push_back({registry, row, id, position.x, position.y, heights.data[row],
                 static_cast<int32_t>(std::floor(height)), females.data[row] != 0});

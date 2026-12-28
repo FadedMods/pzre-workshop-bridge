@@ -110,7 +110,7 @@ T read(const unsigned char* address) noexcept
 
 bool inMap(int x, int y, int z) noexcept
 {
-    return x >= 0 && x < 65536 && y >= 0 && y < 65536 && z >= -32 && z < 32;
+    return x >= 0 && x < worldTileLimit() && y >= 0 && y < worldTileLimit() && z >= -32 && z < 32;
 }
 
 std::optional<uint8_t> direction(int dx, int dy) noexcept

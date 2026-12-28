@@ -146,7 +146,7 @@ struct TownRoom {
 
 struct TownRoomIndex {
     static constexpr int bucket = 128;
-    static constexpr int columns = 65536 / bucket;
+    static constexpr int columns = 262144 / bucket;
     std::unordered_map<int, std::vector<int32_t>> rooms;
     void build(const unsigned char* image);
     std::vector<int32_t> intersect(const unsigned char* image, int x, int y, int w, int h, bool buildings) const;

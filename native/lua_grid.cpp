@@ -1,4 +1,5 @@
 #include "lua_grid.hpp"
+#include "runtime.hpp"
 #include "fish_school.hpp"
 #include "lua_animals.hpp"
 #include "lua_array_list.hpp"
@@ -17,9 +18,9 @@ namespace pzre {
 namespace {
 // The native terrain collision lookup used to find the support under the local player.
 constexpr uintptr_t tileFloor = 0x6f1550;
-constexpr int chunksPerAxis = 8192;
 constexpr int chunkWidth = 8;
-constexpr int mapEdge = chunksPerAxis * chunkWidth;
+inline int chunksPerAxis() noexcept { return worldChunkAxis(); }
+inline int mapEdge() noexcept { return worldTileLimit(); }
 constexpr const char* squareClass = luaTileSquareClass;
 constexpr const char* corpseClass = "pzre.IsoDeadBody";
 char cellKey;
@@ -233,7 +234,7 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
             for (int i = 0; i < 6; ++i) {
                 const auto value = luaL_checknumber(state, 2 + i);
                 const bool level = i % 3 == 2;
-                if (!(value >= (level ? -32 : 0) && value < (level ? 32 : mapEdge))) {
+                if (!(value >= (level ? -32 : 0) && value < (level ? 32 : mapEdge()))) {
                     lua_pushliteral(state, "Blocked");
                     return 1;
                 }
@@ -268,6 +269,7 @@ void LuaGrid::expose(lua_State* l, LuaInventory& liveInventory, LuaAnimals& anim
         lua_newtable(l);
         method("getCell", cell);
         method("getWorld", worldName);
+        method("setDrawWorld", setDrawWorld);
         if (fiveAcLayout()) {
             lua_pushlightuserdata(l, this);
             lua_pushcclosure(l, worldSeed, 1);
@@ -498,7 +500,7 @@ void LuaGrid::refreshPlayerTile() noexcept
 {
     const auto* player = playerPosition;
     playerTile.reset();
-    if (player && player->x >= 0.f && player->x < mapEdge && player->y >= 0.f && player->y < mapEdge &&
+    if (player && player->x >= 0.f && player->x < mapEdge() && player->y >= 0.f && player->y < mapEdge() &&
         player->z >= -32.f && player->z < 32.f)
         playerTile = tileKey(static_cast<int>(player->x), static_cast<int>(player->y),
             static_cast<int>(std::floor(player->z)));
@@ -523,7 +525,7 @@ const std::vector<ZombieState>& LuaGrid::zombieSnapshot()
 bool LuaGrid::solidFloor(int x, int y, int z) const noexcept
 {
     const auto* game = tileImage();
-    if (!game || !context || x < 0 || y < 0 || x >= mapEdge || y >= mapEdge || z < -32 || z >= 32)
+    if (!game || !context || x < 0 || y < 0 || x >= mapEdge() || y >= mapEdge() || z < -32 || z >= 32)
         return false;
     if (townGridReadsAvailable())
         return de755TileFloor(game, x, y, z, context).value_or(false);
@@ -546,7 +548,7 @@ std::optional<std::array<int, 3>> LuaGrid::inventoryFloor(lua_State* l, int inde
 
 void LuaGrid::pushKnownSquare(lua_State* l, double x, double y, double z) const
 {
-    if (!(x >= 0 && y >= 0 && x < mapEdge && y < mapEdge && z >= -32 && z < 32)) {
+    if (!(x >= 0 && y >= 0 && x < mapEdge() && y < mapEdge() && z >= -32 && z < 32)) {
         lua_pushnil(l);
         return;
     }
@@ -570,7 +572,7 @@ void LuaGrid::pushKnownSquare(lua_State* l, double x, double y, double z) const
 
 void LuaGrid::pushSquare(lua_State* l, double x, double y, double z) const
 {
-    if (!(x >= 0 && y >= 0 && x < mapEdge && y < mapEdge && z >= -32 && z < 32)) {
+    if (!(x >= 0 && y >= 0 && x < mapEdge() && y < mapEdge() && z >= -32 && z < 32)) {
         lua_pushnil(l);
         return;
     }
@@ -649,6 +651,11 @@ int LuaGrid::worldName(lua_State* l)
     const auto name = nativeSaveWorldName();
     lua_pushlstring(l, name.data(), name.size());
     return 1;
+}
+
+int LuaGrid::setDrawWorld(lua_State*)
+{
+    return 0;
 }
 
 int LuaGrid::worldSeed(lua_State* l)
@@ -735,9 +742,9 @@ int LuaGrid::chunk(lua_State* l)
         wx = position.x / chunkWidth;
         wy = position.y / chunkWidth;
     }
-    if (wx >= 0 && wy >= 0 && wx < chunksPerAxis && wy < chunksPerAxis &&
+    if (wx >= 0 && wy >= 0 && wx < chunksPerAxis() && wy < chunksPerAxis() &&
         de755TownChunkLoaded(world.tileImage(), static_cast<int>(wx), static_cast<int>(wy), world.context)) {
-        pushLocation(l, Chunk, static_cast<int32_t>(wy * chunksPerAxis + wx), world.generation);
+        pushLocation(l, Chunk, static_cast<int32_t>(wy * chunksPerAxis() + wx), world.generation);
     } else {
         lua_pushnil(l);
     }
@@ -750,9 +757,9 @@ int LuaGrid::chunkField(lua_State* l)
     const auto id = checkedLocation(l, Chunk, world.tileImage(), world.generation);
     const std::string_view field(luaL_checkstring(l, 2));
     if (field == "wx") {
-        lua_pushinteger(l, id % chunksPerAxis);
+        lua_pushinteger(l, id % chunksPerAxis());
     } else if (field == "wy") {
-        lua_pushinteger(l, id / chunksPerAxis);
+        lua_pushinteger(l, id / chunksPerAxis());
     } else {
         luaL_getmetatable(l, locationClasses[Chunk]);
         lua_pushvalue(l, 2);
@@ -772,8 +779,8 @@ int LuaGrid::chunkSquare(lua_State* l)
         lua_pushnil(l);
         return 1;
     }
-    world.pushSquare(l, static_cast<double>(id % chunksPerAxis * chunkWidth + x),
-        static_cast<double>(id / chunksPerAxis * chunkWidth + y), static_cast<double>(z));
+    world.pushSquare(l, static_cast<double>(id % chunksPerAxis() * chunkWidth + x),
+        static_cast<double>(id / chunksPerAxis() * chunkWidth + y), static_cast<double>(z));
     return 1;
 }
 
@@ -1132,7 +1139,7 @@ int LuaGrid::freeTile(lua_State* l)
     if (room && world.context) {
         for (size_t i = 0; i < room->rectCount; ++i) {
             const auto& r = room->rects[i];
-            if (r.x < 0 || r.y < 0 || r.w <= 0 || r.h <= 0 || r.w > 65536 - r.x || r.h > 65536 - r.y)
+            if (r.x < 0 || r.y < 0 || r.w <= 0 || r.h <= 0 || r.w > mapEdge() - r.x || r.h > mapEdge() - r.y)
                 continue;
             for (int y = r.y; y < r.y + r.h; ++y) {
                 for (int x = r.x; x < r.x + r.w; ++x) {
