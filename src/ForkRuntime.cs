@@ -1009,6 +1009,8 @@ namespace PzreWorkshopBridge
                     imports.Add(new ImportHook("PzreFirearmTracer", 0x47a040, 0x473479));
                     // Both calls of worldmap_draw_quads in record_worldmap_pass: skip a batch the arena cannot hold.
                     imports.Add(new ImportHook("PzreWorldMapDrawQuads", 0x37a060, 0x378d15, 0x378d4a));
+                    // The one call of cut_buildings: add the roomless bays and balconies above the player to what it hides.
+                    imports.Add(new ImportHook("PzreCutBuildings", 0x558680, 0x55046a));
                 }
                 if (layout == "a56fb6516")
                 {

@@ -20,7 +20,7 @@ add_library(pzre_lua STATIC ${lua_sources})
 target_include_directories(pzre_lua PUBLIC "${lua_dir}")
 target_compile_options(pzre_lua PRIVATE /EHsc /MP4 /Zi)
 
-add_library(PzreWorkshopRuntime SHARED engine.cpp lua_host.cpp lua_inventory.cpp lua_grid.cpp lua_tile_objects.cpp lua_vehicles.cpp lua_animals.cpp animal_render.cpp animal_animation.cpp lua_global_objects.cpp lua_skills.cpp lua_core.cpp lua_keyboard.cpp lua_mod_data.cpp lua_registries.cpp lua_wardrobe.cpp lua_ui_assets.cpp save_hooks.cpp stock_values.cpp java_host.cpp java_lua.cpp java_menu.cpp loot.cpp character_preview.cpp character_outfits.cpp world_feed.cpp ui_text.cpp fjl_runtime.cpp context_menu.cpp fork_click.cpp fork_world.cpp mega_map_tiles.cpp)
+add_library(PzreWorkshopRuntime SHARED engine.cpp lua_host.cpp lua_inventory.cpp lua_grid.cpp lua_tile_objects.cpp lua_vehicles.cpp lua_animals.cpp animal_render.cpp animal_animation.cpp lua_global_objects.cpp lua_skills.cpp lua_core.cpp lua_keyboard.cpp lua_mod_data.cpp lua_registries.cpp lua_wardrobe.cpp lua_ui_assets.cpp save_hooks.cpp stock_values.cpp java_host.cpp java_lua.cpp java_menu.cpp loot.cpp character_preview.cpp character_outfits.cpp world_feed.cpp ui_text.cpp fjl_runtime.cpp context_menu.cpp fork_click.cpp fork_world.cpp mega_map_tiles.cpp orphan_cutaway.cpp)
 target_sources(PzreWorkshopRuntime PRIVATE fpe_simulation.cpp java_actors.cpp java_transactions.cpp actor_pose.cpp ragdoll_bridge.cpp
     native_survivors.cpp survivor_draw.cpp survivor_state.cpp survivor_traversal.cpp survivor_equipment.cpp animation_variables.cpp
     lua_array_list.cpp directx_mesh.cpp fish_school.cpp item_model_render.cpp java_item_factory.cpp
