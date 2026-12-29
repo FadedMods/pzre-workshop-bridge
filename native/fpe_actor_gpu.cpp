@@ -2,6 +2,7 @@
 #include "fpe_actor_channel.hpp"
 #include "fpe_actor_gpu_shaders.hpp"
 #include "fork_perspective.hpp"
+#include "older_gpu.hpp"
 #include "runtime.hpp"
 
 #include <windows.h>
@@ -988,8 +989,17 @@ VkShaderModule createShader(const DeviceApi& api, const std::vector<uint32_t>& w
         return VK_NULL_HANDLE;
     VkShaderModuleCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    info.codeSize = words.size() * sizeof(uint32_t);
-    info.pCode = words.data();
+    // These start from the game's own shader files, and this path bypasses the game's Vulkan entry points.
+    std::vector<uint32_t> adapted;
+    try {
+        adapted = olderGpuShader(words.data(), words.size());
+    }
+    catch (const std::bad_alloc&) {
+        return VK_NULL_HANDLE;
+    }
+    const auto& code = adapted.empty() ? words : adapted;
+    info.codeSize = code.size() * sizeof(uint32_t);
+    info.pCode = code.data();
     VkShaderModule shader = VK_NULL_HANDLE;
     return api.CreateShaderModule(api.device, &info, nullptr, &shader) == VK_SUCCESS ? shader : VK_NULL_HANDLE;
 }

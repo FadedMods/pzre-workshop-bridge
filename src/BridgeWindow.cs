@@ -56,6 +56,9 @@ namespace PzreWorkshopBridge
         private readonly CheckBox safeVulkan = new BridgeCheckBox {
             Text = "Safe Vulkan", AutoSize = true
         };
+        private readonly CheckBox olderGpu = new BridgeCheckBox {
+            Text = "Older Intel GPU", AutoSize = true
+        };
         private readonly CheckBox devDebug = new BridgeCheckBox {
             Text = "Dev debug", AutoSize = true
         };
@@ -110,6 +113,10 @@ namespace PzreWorkshopBridge
         };
         private Panel modsBodyPanel;
         private bool showingMapsTab;
+        private TableLayoutPanel supportPanel;
+        private readonly List<TableLayoutPanel> toolbars = new List<TableLayoutPanel>();
+        private Size designedMinimum;
+        private float[] designedSupport;
 
         private bool TryMod(WorkshopMod mod) { return WorkshopMod.CanTryRuntime(mod) || forced.Contains(mod.Id); }
         private readonly BridgeButton viewProfile = new BridgeButton("View profile", false) { Width = 122 };
@@ -149,8 +156,8 @@ namespace PzreWorkshopBridge
             Text = ForkInstall.AppName;
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterScreen;
-            MinimumSize = new Size(960, 620);
-            ClientSize = new Size(1140, 720);
+            MinimumSize = new Size(960, 644);
+            ClientSize = new Size(1220, 720);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Ink;
             ForeColor = Paper;
@@ -252,8 +259,9 @@ namespace PzreWorkshopBridge
             replaceNativeUi.ForeColor = Paper;
             classicVanillaUi.ForeColor = Paper;
             safeVulkan.ForeColor = Paper;
+            olderGpu.ForeColor = Paper;
             devDebug.ForeColor = Paper;
-            tips.SetToolTip(language, "Game and mod translations where available. Missing text stays in English. Save with Load mods or Launch.");
+            tips.SetToolTip(language, "Language for this window, the game and mods, where translations are available. Missing text stays in English. Load mods or Launch saves it for the game.");
 
             var support = new TableLayoutPanel {
                 Dock = DockStyle.Right, Width = 448, BackColor = Color.Transparent,
@@ -265,7 +273,7 @@ namespace PzreWorkshopBridge
             support.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
             support.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             support.Controls.Add(new Label {
-                Text = "GAME LANGUAGE", AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Bottom,
+                Text = "LANGUAGE", AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Bottom,
                 Font = new Font("Segoe UI", 7.8f, FontStyle.Bold), ForeColor = Muted, BackColor = Color.Transparent, Margin = new Padding(0, 0, 0, 2)
             }, 0, 0);
             profileMods.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
@@ -289,11 +297,14 @@ namespace PzreWorkshopBridge
             tips.SetToolTip(copyLogs, "Copy a compatibility report and review it before sharing. Nothing is uploaded.");
             support.Controls.Add(copyLogs, 2, 1);
             header.Controls.Add(support);
+            supportPanel = support;
             var divider = new Panel { Dock = DockStyle.Top, Height = 2, BackColor = Accent };
 
             var body = new TableLayoutPanel {
                 Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(18, 14, 18, 12), TabIndex = 1
             };
+            // Without this the page keeps its widest width and runs off the right edge of a small window.
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -387,7 +398,31 @@ namespace PzreWorkshopBridge
             infoFrame.Controls.Add(infoAccent);
             body.Controls.Add(infoFrame, 0, 4);
 
-            var actions = Toolbar(5, includeLocal, replaceNativeUi, classicVanillaUi, safeVulkan, devDebug, new Panel { Height = 1 }, restore, load, launch);
+            // The options wrap onto a second line when the window or the language needs the room.
+            // Its height follows its real width: left to AutoSize, the row reserves room for one option per line.
+            var options = new FlowLayoutPanel { Anchor = AnchorStyles.Left | AnchorStyles.Right, WrapContents = true, Height = 36 };
+            foreach (var option in new[] { includeLocal, replaceNativeUi, classicVanillaUi, safeVulkan, olderGpu, devDebug })
+            {
+                option.Margin = new Padding(0, 6, 12, 2);
+                options.Controls.Add(option);
+            }
+            var actions = Toolbar(0, options, restore, load, launch);
+            options.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            fitOptions = () =>
+            {
+                int room = body.ClientSize.Width - body.Padding.Horizontal - actions.Margin.Horizontal -
+                    new Control[] { restore, load, launch }.Sum(button => button.Width + button.Margin.Horizontal);
+                int used = 0, lines = 1, line = 0;
+                foreach (Control option in options.Controls)
+                {
+                    int width = option.Width + option.Margin.Horizontal;
+                    line = Math.Max(line, option.Height + option.Margin.Vertical);
+                    if (used > 0 && used + width > room) { lines++; used = 0; }
+                    used += width;
+                }
+                options.Height = Math.Max(36, lines * line);
+            };
+            body.SizeChanged += (sender, args) => fitOptions();
             actions.Margin = new Padding(0, 12, 0, 0);
             classicVanillaUi.CheckedChanged += (sender, args) =>
             {
@@ -406,6 +441,7 @@ namespace PzreWorkshopBridge
             tips.SetToolTip(replaceNativeUi, "Use the selected mods' interface during play and on the title and pause screens on supported builds. The fork UI returns when mods have nothing to draw.");
             tips.SetToolTip(classicVanillaUi, "Inject stock Project Zomboid's classic Lua HUD, inventory, hotbar, sidebar, and skills UI in place of PZ:RE's fork UI — even with no UI mods enabled.");
             tips.SetToolTip(safeVulkan, "Disable third-party Vulkan overlay layers and scalarize PhysicalStorageBuffer struct loads (fixes AMD Vega / Ryzen 4000-5000 iGPU ERROR_UNKNOWN startup crashes).");
+            tips.SetToolTip(olderGpu, "For older Intel graphics (such as UHD Graphics G1) that crash at startup with missing shaderInt64 or VK_EXT_extended_dynamic_state3. Experimental. Cards that have these features are not affected.");
             tips.SetToolTip(devDebug, "Opt-in verbose Dev Debug logging: writes timestamped Lua tracebacks, API fallback callers, UI events, and world position heartbeats to dev-debug.log.");
             body.Controls.Add(actions, 0, 5);
 
@@ -432,7 +468,7 @@ namespace PzreWorkshopBridge
                             bakeProgressBar.SetProgress(null);
                             return;
                         }
-                        if (msg.Length > 0) status.Text = msg;
+                        if (msg.Length > 0) status.Text = BridgeText.Progress(msg);
                         bakeProgressBar.SetProgress(frac);
                         if (!bakeProgressHost.Visible) bakeProgressHost.Visible = true;
                     }));
@@ -479,11 +515,78 @@ namespace PzreWorkshopBridge
             tips.SetToolTip(includeLocal, "Include Zomboid\\mods and local Workshop projects.");
             tips.SetToolTip(launch, "Save the checked mods and start PZ: RE with that selection.");
             tips.SetToolTip(load, "Save the checked mods. A new item bake can take up to 7 minutes, and crafting up to 4. A saved bake is reused.");
-            details.Text = "Check the mods you want to use, then click Launch. Load mods saves the selection for later.";
+            details.Text = DetailsHint;
             status.Text = "Looking for PZ: RE...";
             LoadArtwork();
             RefreshPresetsList(null);
+            toolbars.AddRange(new[] { path, presetBar, filters });
+            language.SelectedIndexChanged += (sender, args) => ApplyLanguage();
             Shown += async (sender, args) => await RefreshList();
+        }
+
+        private void ApplyLanguage()
+        {
+            if (language.SelectedIndex < 0) return;
+            BridgeText.Use(StockTranslations.Codes[language.SelectedIndex]);
+            if (designedSupport == null)
+            {
+                designedMinimum = MinimumSize;
+                designedSupport = supportPanel.ColumnStyles.Cast<ColumnStyle>().Select(column => column.Width)
+                    .Concat(new[] { (float)supportPanel.Width }).ToArray();
+            }
+            SuspendLayout();
+            try
+            {
+                BridgeText.Apply(this, tips);
+                supportPanel.ColumnStyles[1].Width = Math.Max(designedSupport[1], viewProfile.Width + viewProfile.Margin.Horizontal);
+                supportPanel.ColumnStyles[2].Width = Math.Max(designedSupport[2], copyLogs.Width + copyLogs.Margin.Horizontal);
+                supportPanel.Width = (int)(designedSupport[3] + supportPanel.ColumnStyles[1].Width - designedSupport[1] +
+                    supportPanel.ColumnStyles[2].Width - designedSupport[2]);
+                if (presetBox.Items.Count > 0)
+                {
+                    bool previous = updating;
+                    updating = true;
+                    try { presetBox.Items[0] = T("(Select preset...)"); }
+                    finally { updating = previous; }
+                }
+            }
+            finally { ResumeLayout(true); }
+            UpdateSandboxButtonLabel(selectionRoot);
+            mapOverlapPanel.ApplyLanguage();
+            ShowMapsTabCount();
+            foreach (var row in modRows.Values)
+            {
+                var mod = (WorkshopMod)row.Tag;
+                row.Cells[3].Value = CompatibilityLabel(mod);
+                row.Cells[4].Value = SourceLabel(mod);
+            }
+            if (catalog != null) FilterMods();
+            // Longer translations must not push buttons off the window, or squeeze the list when the options wrap.
+            int needed = toolbars.Max(bar => ToolbarWidth(bar)) + modsBodyPanel.Padding.Horizontal + Width - ClientSize.Width;
+            MinimumSize = new Size(Math.Min(Math.Max(designedMinimum.Width, needed), Screen.FromControl(this).WorkingArea.Width),
+                designedMinimum.Height);
+            fitOptions();
+            ShowDetails();
+            if (scanStatus != null && status.Text == shownScanStatus)
+                status.Text = shownScanStatus = scanStatus();
+        }
+
+        // The finished scan's status line, kept so that it can be shown again in another language.
+        private Func<string> scanStatus;
+        private Action fitOptions;
+        private string shownScanStatus;
+
+        private static string T(string english) { return BridgeText.T(english); }
+        private static string F(string english, params object[] values) { return BridgeText.F(english, values); }
+
+        private static string CompatibilityLabel(WorkshopMod mod)
+        {
+            return T(mod.RuntimeBlocker == null ? mod.Status : "Dependency blocked");
+        }
+
+        private static string SourceLabel(WorkshopMod mod)
+        {
+            return mod.WorkshopId ?? T(mod.WorkshopDraft ? "Workshop draft" : "Local");
         }
 
         private void SwitchMainTab(bool mapsTab)
@@ -508,8 +611,16 @@ namespace PzreWorkshopBridge
                 var mod = modRows.TryGetValue(id, out row) ? row.Tag as WorkshopMod : null;
                 if (mod != null) selected.Add(mod);
             }
-            int shared = mapOverlapPanel.RefreshMaps(catalog, selected.ToArray());
-            tabMapsBtn.Text = shared > 0 ? "Map Overlaps (" + shared + ")" : "Map Overlaps";
+            sharedMapCells = mapOverlapPanel.RefreshMaps(catalog, selected.ToArray());
+            ShowMapsTabCount();
+        }
+
+        private int sharedMapCells;
+
+        private void ShowMapsTabCount()
+        {
+            tabMapsBtn.Text = T("Map Overlaps") + (sharedMapCells > 0 ? " (" + sharedMapCells + ")" : "");
+            BridgeText.Fit(tabMapsBtn);
         }
 
         private ModPreset BuildCurrentPreset(string name)
@@ -540,7 +651,7 @@ namespace PzreWorkshopBridge
             try
             {
                 presetBox.Items.Clear();
-                presetBox.Items.Add("(Select preset...)");
+                presetBox.Items.Add(T("(Select preset...)"));
                 foreach (string name in ModPresetStore.ListPresets())
                     presetBox.Items.Add(name);
                 if (!string.IsNullOrEmpty(selectName))
@@ -561,19 +672,19 @@ namespace PzreWorkshopBridge
         {
             if (selectionOrder.Length == 0)
             {
-                SetStatus("Check at least one mod before saving a preset.");
+                SetStatus(T("Check at least one mod before saving a preset."));
                 return;
             }
-            string defaultName = presetBox.SelectedIndex > 0 ? presetBox.SelectedItem.ToString() : "My Modpack";
-            string name = PromptInput("Save Mod Preset", "Preset name:", defaultName);
+            string defaultName = presetBox.SelectedIndex > 0 ? presetBox.SelectedItem.ToString() : T("My Modpack");
+            string name = PromptInput(T("Save Mod Preset"), T("Preset name:"), defaultName);
             if (string.IsNullOrWhiteSpace(name)) return;
             try
             {
                 ModPresetStore.SavePreset(BuildCurrentPreset(name.Trim()));
                 RefreshPresetsList(name.Trim());
-                SetStatus("Saved preset \"" + name.Trim() + "\" (" + selectionOrder.Length + " mods).");
+                SetStatus(F("Saved preset \"{0}\" ({1} mods).", name.Trim(), selectionOrder.Length));
             }
-            catch (Exception ex) { SetStatus("Could not save preset: " + ex.Message); }
+            catch (Exception ex) { SetStatus(F("Could not save preset: {0}", ex.Message)); }
         }
 
         private void DeleteSelectedPreset()
@@ -582,7 +693,7 @@ namespace PzreWorkshopBridge
             string name = presetBox.SelectedItem.ToString();
             ModPresetStore.DeletePreset(name);
             RefreshPresetsList(null);
-            SetStatus("Deleted preset \"" + name + "\".");
+            SetStatus(F("Deleted preset \"{0}\".", name));
         }
 
         private void ApplySelectedPreset()
@@ -593,20 +704,20 @@ namespace PzreWorkshopBridge
             try
             {
                 var preset = ModPresetStore.LoadPreset(name);
-                ApplyImportedPreset(preset, false, "Preset: " + name, false);
+                ApplyImportedPreset(preset, false, F("Preset: {0}", name), false);
             }
-            catch (Exception ex) { SetStatus("Could not load preset: " + ex.Message); }
+            catch (Exception ex) { SetStatus(F("Could not load preset: {0}", ex.Message)); }
         }
 
         private void ExportModList()
         {
             if (selectionOrder.Length == 0)
             {
-                SetStatus("Check at least one mod before exporting.");
+                SetStatus(T("Check at least one mod before exporting."));
                 return;
             }
             using (var dlg = new SaveFileDialog {
-                Title = "Export PZ:RE Mod List",
+                Title = T("Export PZ:RE Mod List"),
                 Filter = "JSON Mod List (*.json)|*.json|Plain Text Mod List (*.txt)|*.txt",
                 FileName = (presetBox.SelectedIndex > 0 ? presetBox.SelectedItem.ToString() : "pzre-modlist") + ".json"
             })
@@ -616,9 +727,9 @@ namespace PzreWorkshopBridge
                 {
                     var preset = BuildCurrentPreset(Path.GetFileNameWithoutExtension(dlg.FileName));
                     ModPresetStore.ExportToFile(dlg.FileName, preset);
-                    SetStatus("Exported " + preset.Mods.Count + " mods to " + Path.GetFileName(dlg.FileName) + ".");
+                    SetStatus(F("Exported {0} mods to {1}.", preset.Mods.Count, Path.GetFileName(dlg.FileName)));
                 }
-                catch (Exception ex) { SetStatus("Export failed: " + ex.Message); }
+                catch (Exception ex) { SetStatus(F("Export failed: {0}", ex.Message)); }
             }
         }
 
@@ -626,11 +737,11 @@ namespace PzreWorkshopBridge
         {
             if (catalog == null)
             {
-                SetStatus("Wait for mod scan to finish before importing.");
+                SetStatus(T("Wait for mod scan to finish first."));
                 return;
             }
             using (var dlg = new OpenFileDialog {
-                Title = "Import PZ:RE Mod List",
+                Title = T("Import PZ:RE Mod List"),
                 Filter = "Mod Lists (*.json;*.txt)|*.json;*.txt|JSON (*.json)|*.json|Text (*.txt)|*.txt|All files (*.*)|*.*"
             })
             {
@@ -640,7 +751,7 @@ namespace PzreWorkshopBridge
                     var preset = ModPresetStore.ImportFromFile(dlg.FileName);
                     ApplyImportedPreset(preset, true, Path.GetFileName(dlg.FileName), true);
                 }
-                catch (Exception ex) { SetStatus("Import failed: " + ex.Message); }
+                catch (Exception ex) { SetStatus(F("Import failed: {0}", ex.Message)); }
             }
         }
 
@@ -671,7 +782,7 @@ namespace PzreWorkshopBridge
                 {
                     if (!Catalog.IsEmbedded(mod, req) && !byId.ContainsKey(req))
                     {
-                        string msg = mod.Name + " requires " + req + " (missing)";
+                        string msg = F("{0} requires {1} (missing)", mod.Name, req);
                         if (!unresolvedDeps.Contains(msg)) unresolvedDeps.Add(msg);
                     }
                 }
@@ -695,8 +806,8 @@ namespace PzreWorkshopBridge
                 replaceNativeUi.Checked = preset.ReplaceForkUi;
             classicVanillaUi.Checked = preset.ClassicVanillaUi;
             Fill(catalog, combined, selectionRoot, true);
-            SetStatus((merge ? "Merged " : "Loaded ") + matched.Count + " mods from " + sourceLabel +
-                (missing.Count > 0 ? " (" + missing.Count + " missing)." : "."));
+            SetStatus(F(merge ? "Merged {0} mods from {1}." : "Loaded {0} mods from {1}.", matched.Count, sourceLabel) +
+                (missing.Count > 0 ? " " + F("{0} missing.", missing.Count) : ""));
         }
 
         private async Task OpenSandboxOptions()
@@ -704,13 +815,13 @@ namespace PzreWorkshopBridge
             if (busy) return;
             if (catalog == null)
             {
-                SetStatus("Wait for mod scan to finish first.");
+                SetStatus(T("Wait for mod scan to finish first."));
                 return;
             }
             string root = NormalizeRoot(fork.Text.Trim());
             if (root.Length == 0)
             {
-                SetStatus("Select your PZ: RE game folder first.");
+                SetStatus(T("Select your PZ: RE game folder first."));
                 return;
             }
             var selectedMods = selectionOrder
@@ -718,12 +829,12 @@ namespace PzreWorkshopBridge
                 .Where(m => m != null).ToList();
             if (selectedMods.Count == 0)
             {
-                SetStatus("Check at least one mod to configure its sandbox options.");
+                SetStatus(T("Check at least one mod to configure its sandbox options."));
                 return;
             }
             string lang = language.SelectedIndex >= 0 && language.SelectedIndex < StockTranslations.Codes.Length
                 ? StockTranslations.Codes[language.SelectedIndex] : "EN";
-            SetStatus("Reading mod sandbox options...");
+            SetStatus(T("Reading mod sandbox options..."));
             SetBusy(true);
             List<ModSandboxOption> options;
             Dictionary<string, string> overrides;
@@ -733,14 +844,14 @@ namespace PzreWorkshopBridge
                 overrides = await Task.Run(() => SandboxOptionsStore.LoadOverrides(root));
             }
             finally { SetBusy(false); }
-            SetStatus("Loaded " + options.Count + " mod sandbox option(s).");
+            SetStatus(F("Loaded {0} mod sandbox option(s).", options.Count));
             using (var dlg = new SandboxOptionsDialog(options, overrides, windowIcon))
             {
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                 {
                     SandboxOptionsStore.SaveOverrides(root, dlg.ResultOverrides);
                     UpdateSandboxButtonLabel(root);
-                    SetStatus("Saved " + dlg.ResultOverrides.Count + " mod sandbox override(s). Click Load mods or Launch PZ:RE to apply.");
+                    SetStatus(F("Saved {0} mod sandbox override(s). Click Load mods or Launch PZ:RE to apply.", dlg.ResultOverrides.Count));
                 }
             }
         }
@@ -761,13 +872,13 @@ namespace PzreWorkshopBridge
                 return;
             }
             if (MessageBox.Show(this,
-                "Download and install the Faded Local Mod Installer to:\n" + installDir + "?",
-                "Faded Mod Installer", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                T("Download and install the Faded Local Mod Installer to this folder?") + "\n" + installDir,
+                T("Faded Mod Installer"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
             trigger.Enabled = false;
             string oldText = trigger.Text;
-            trigger.Text = "Installing...";
-            SetStatus("Downloading Faded Local Mod Installer...");
+            trigger.Text = T("Installing...");
+            SetStatus(T("Downloading Faded Local Mod Installer..."));
             try
             {
                 string launched = await Task.Run(() =>
@@ -793,18 +904,18 @@ namespace PzreWorkshopBridge
                 });
                 if (!string.IsNullOrEmpty(launched))
                 {
-                    SetStatus("Installed and launched Faded Local Mod Installer.");
+                    SetStatus(T("Installed and launched Faded Local Mod Installer."));
                     OpenReportTarget(this, launched);
                 }
                 else
                 {
-                    SetStatus("Downloaded installer, opening releases page.");
+                    SetStatus(T("Downloaded installer, opening releases page."));
                     OpenReportTarget(this, releaseUrl);
                 }
             }
             catch (Exception error)
             {
-                SetStatus("Could not download installer: " + error.Message);
+                SetStatus(F("Could not download installer: {0}", error.Message));
                 OpenReportTarget(this, releaseUrl);
             }
             finally
@@ -820,7 +931,8 @@ namespace PzreWorkshopBridge
         private void UpdateSandboxButtonLabel(string root)
         {
             int countOverrides = string.IsNullOrEmpty(root) ? 0 : SandboxOptionsStore.LoadOverrides(root).Count;
-            sandboxBtn.Text = countOverrides > 0 ? "Sandbox (" + countOverrides + ")" : "Sandbox options";
+            sandboxBtn.Text = countOverrides > 0 ? F("Sandbox ({0})", countOverrides) : T("Sandbox options");
+            BridgeText.Fit(sandboxBtn);
         }
 
         private string PromptInput(string title, string prompt, string defaultValue)
@@ -834,8 +946,8 @@ namespace PzreWorkshopBridge
                 f.HandleCreated += (s, e) => { try { int dark = 1; DwmSetWindowAttribute(f.Handle, 20, ref dark, sizeof(int)); } catch { } };
                 var lbl = new Label { Text = prompt, Left = 16, Top = 14, AutoSize = true, ForeColor = Muted };
                 var tb = new TextBox { Text = defaultValue, Left = 16, Top = 38, Width = 348, BackColor = Field, ForeColor = Paper, BorderStyle = BorderStyle.FixedSingle };
-                var ok = new BridgeButton("Save", true) { Left = 260, Top = 78, Width = 104, DialogResult = DialogResult.OK };
-                var cancel = new BridgeButton("Cancel", false) { Left = 152, Top = 78, Width = 98, DialogResult = DialogResult.Cancel };
+                var ok = new BridgeButton(T("Save"), true) { Left = 260, Top = 78, Width = 104, DialogResult = DialogResult.OK };
+                var cancel = new BridgeButton(T("Cancel"), false) { Left = 152, Top = 78, Width = 98, DialogResult = DialogResult.Cancel };
                 f.Controls.AddRange(new Control[] { lbl, tb, cancel, ok });
                 f.AcceptButton = ok;
                 f.CancelButton = cancel;
@@ -863,6 +975,16 @@ namespace PzreWorkshopBridge
                     Icon = windowIcon;
             }
             catch (ArgumentException) { }
+        }
+
+        // The narrowest a toolbar can be: its stretching column may shrink, its buttons may not.
+        private static int ToolbarWidth(TableLayoutPanel bar)
+        {
+            int width = 0;
+            foreach (Control item in bar.Controls)
+                width += item.Margin.Horizontal + (bar.ColumnStyles[bar.GetColumn(item)].SizeType == SizeType.Percent
+                    ? (item is Panel && item.Controls.Count == 0 ? 0 : 140) : item.Width);
+            return width;
         }
 
         private static TableLayoutPanel Toolbar(int fill, params Control[] items)
@@ -944,7 +1066,7 @@ namespace PzreWorkshopBridge
         {
             string chosen;
             using (var picker = new FolderBrowserDialog {
-                Description = "Select the PZ: RE folder containing pz.exe", SelectedPath = fork.Text, ShowNewFolderButton = false
+                Description = T("Select the PZ: RE folder containing pz.exe"), SelectedPath = fork.Text, ShowNewFolderButton = false
             })
             {
                 if (picker.ShowDialog(this) != DialogResult.OK)
@@ -973,20 +1095,26 @@ namespace PzreWorkshopBridge
             return directory.Parent == null ? directory.FullName : directory.FullName.TrimEnd('\\', '/');
         }
 
+        private const string DetailsHint = "Check the mods you want to use, then click Launch. Load mods saves the selection for later.";
+        private string shownHint = DetailsHint;
+
         private void ShowDetails()
         {
             if (updating)
                 return;
             var mod = grid.CurrentRow == null ? null : grid.CurrentRow.Tag as WorkshopMod;
-            dependencies.Text = "Dependencies  " + (mod == null ? "Select a mod" : mod.Requires.Length == 0 ? "None" :
+            dependencies.Text = T("Dependencies") + "  " + (mod == null ? T("Select a mod") : mod.Requires.Length == 0 ? T("None") :
                 string.Join(", ", mod.Requires.Select(id => DescribeDependency(mod, id))));
             tips.SetToolTip(dependencies, dependencies.Text);
             if (mod == null)
+            {
+                if (details.Text == shownHint) details.Text = shownHint = T(DetailsHint);
                 return;
-            details.Text = mod.Id + "  \u00b7  " + mod.ContentVersion + "  \u00b7  " + mod.Detail +
+            }
+            details.Text = mod.Id + "  \u00b7  " + mod.ContentVersion + "  \u00b7  " + BridgeText.Detail(mod.Detail) +
                 (mod.RuntimeBlocker == null ? "" : Environment.NewLine + mod.RuntimeBlocker) +
-                (mod.LoadModAfter.Length == 0 ? "" : Environment.NewLine + "Load after  " + string.Join(", ", mod.LoadModAfter)) +
-                (mod.LoadModBefore.Length == 0 ? "" : Environment.NewLine + "Load before  " + string.Join(", ", mod.LoadModBefore)) +
+                (mod.LoadModAfter.Length == 0 ? "" : Environment.NewLine + T("Load after") + "  " + string.Join(", ", mod.LoadModAfter)) +
+                (mod.LoadModBefore.Length == 0 ? "" : Environment.NewLine + T("Load before") + "  " + string.Join(", ", mod.LoadModBefore)) +
                 Environment.NewLine + mod.Folder;
         }
 
@@ -995,12 +1123,12 @@ namespace PzreWorkshopBridge
             DataGridViewRow row;
             if (Catalog.IsEmbedded(mod, id))
                 return id + (id.Equals("ZombieBuddy", StringComparison.OrdinalIgnoreCase)
-                    ? " (compatibility API via FJL)" : " (built in)");
+                    ? T(" (compatibility API via FJL)") : T(" (built in)"));
             if (!modRows.TryGetValue(id, out row))
-                return id + " (missing)";
+                return id + T(" (missing)");
             var required = (WorkshopMod)row.Tag;
             string name = required.Name == id ? id : required.Name + " [" + id + "]";
-            return name + (row.Cells[0].ReadOnly ? " (blocked)" : Equals(row.Cells[0].Value, true) ? " (checked)" : " (available)");
+            return name + T(row.Cells[0].ReadOnly ? " (blocked)" : Equals(row.Cells[0].Value, true) ? " (checked)" : " (available)");
         }
 
         private void ToggleForced()
@@ -1013,8 +1141,8 @@ namespace PzreWorkshopBridge
             if (now) forced.Add(mod.Id); else forced.Remove(mod.Id);
             string[] keep = selectionOrder;
             Fill(catalog, keep, selectionRoot);
-            SetStatus(now ? mod.Name + " will be tried anyway on this build. It can still fail; check the startup report."
-                : mod.Name + " is back to normal compatibility checks.");
+            SetStatus(F(now ? "{0} will be tried anyway on this build. It can still fail; check the startup report."
+                : "{0} is back to normal compatibility checks.", mod.Name));
         }
 
         private void Toggle(DataGridViewRow row)
@@ -1030,14 +1158,14 @@ namespace PzreWorkshopBridge
             var parent = enable ? null : resolved.FirstOrDefault(m => m.Requires.Contains(mod.Id) && !Catalog.IsEmbedded(m, mod.Id));
             if (parent != null)
             {
-                SetStatus(parent.Name + " requires " + mod.Name + ". Uncheck " + parent.Name + " first.");
+                SetStatus(F("{0} requires {1}. Uncheck {0} first.", parent.Name, mod.Name));
                 UpdateChecks(selectionOrder);
                 return;
             }
             string[] order = resolved.Select(m => m.Id).ToArray();
             string[] added = order.Except(requested).ToArray();
             UpdateChecks(order);
-            SetStatus(order.Length + " checked." + (added.Length == 0 ? "" : " Also selected " + string.Join(", ", added) + "."));
+            SetStatus(F("{0} checked.", order.Length) + (added.Length == 0 ? "" : " " + F("Also selected {0}.", string.Join(", ", added))));
         }
 
         private void UpdateChecks(string[] order)
@@ -1097,11 +1225,11 @@ namespace PzreWorkshopBridge
                     grid.CurrentCell = grid.Rows[grid.Rows.GetFirstRow(DataGridViewElementStates.Visible)].Cells[2];
             }
             finally { updating = false; }
-            count.Text = selectionOrder.Length + " selected  /  " + visible + " shown";
+            count.Text = F("{0} selected  /  {1} shown", selectionOrder.Length, visible);
             ShowDetails();
             if (visible == 0)
-                details.Text = modRows.Count == 0 ? "No mods found. Check the game folder and scan settings." :
-                    "No matching mods. Clear the search or turn off Selected only.";
+                details.Text = T(modRows.Count == 0 ? "No mods found. Check the game folder and scan settings." :
+                    "No matching mods. Clear the search or turn off Selected only.");
         }
 
         private void SortSelection()
@@ -1112,8 +1240,8 @@ namespace PzreWorkshopBridge
             var conflicts = new List<string>();
             var order = ModOrder.Sort(catalog, selectionOrder, conflicts);
             Fill(catalog, order, selectionRoot, true);
-            SetStatus("Sorted " + order.Length + " mods. " + (conflicts.Count == 0 ?
-                "Load mods or Launch saves this order." : conflicts[0]));
+            SetStatus(F("Sorted {0} mods.", order.Length) + " " + (conflicts.Count == 0 ?
+                T("Load mods or Launch saves this order.") : conflicts[0]));
             if (conflicts.Count != 0)
                 tips.SetToolTip(status, string.Join(Environment.NewLine, conflicts));
         }
@@ -1121,7 +1249,7 @@ namespace PzreWorkshopBridge
         private async Task PrepareSelection(bool start)
         {
             grid.EndEdit();
-            await Work("Reading Workshop and local mods...", async () =>
+            await Work(T("Reading Workshop and local mods..."), async () =>
             {
                 string root = await FindFork();
                 if (root.Length == 0)
@@ -1130,7 +1258,7 @@ namespace PzreWorkshopBridge
                 var runtime = new ForkRuntime(installation);
                 string[] ids = CurrentSelection(root) ?? await Task.Run(() => runtime.SelectedMods());
                 Catalog catalog = await Scan();
-                SetStatus("Preparing " + ids.Length + " selected mod(s). New asset bakes can take several minutes.");
+                SetStatus(F("Preparing {0} selected mod(s). New asset bakes can take several minutes.", ids.Length));
                 byte[] profile = null;
                 bool useModUi = replaceNativeUi.Checked;
                 bool useClassicUi = classicVanillaUi.Checked;
@@ -1145,12 +1273,13 @@ namespace PzreWorkshopBridge
                 tips.SetToolTip(status, string.Join(Environment.NewLine,
                     new[] { bake }.Concat(catalog.Warnings.Take(8)).Where(message => !string.IsNullOrWhiteSpace(message))));
                 if (!start)
-                    return "Saved " + ids.Length + " selected mod(s)." + (bake == null ? "" : " " + bake);
+                    return F("Saved {0} selected mod(s).", ids.Length) + (bake == null ? "" : " " + bake);
                 StopWatchingReport();
                 bool profiling = profileMods.Checked;
                 bool safeVk = safeVulkan.Checked;
                 bool debug = devDebug.Checked;
-                Process game = await Task.Run(() => runtime.Launch(profile, true, profiling, safeVk, debug));
+                bool older = olderGpu.Checked;
+                Process game = await Task.Run(() => runtime.Launch(profile, true, profiling, safeVk, debug, older));
                 if (profiling)
                 {
                     profiledPid = game.Id;
@@ -1158,7 +1287,7 @@ namespace PzreWorkshopBridge
                     profileStarted = game.StartTime.ToUniversalTime();
                 }
                 WatchReport(root, game);
-                return "Started PZ: RE. Waiting for the runtime startup report.";
+                return T("Started PZ: RE. Waiting for the runtime startup report.");
             }, start);
         }
 
@@ -1181,7 +1310,7 @@ namespace PzreWorkshopBridge
         {
             string[] ids = CurrentSelection(root);
             return new CompatibilityReport(root, version.Text.Trim(), includeLocal.Checked, replaceNativeUi.Checked,
-                ids == null ? null : catalog, ids ?? new string[0], StockTranslations.Codes[language.SelectedIndex]);
+                ids == null ? null : catalog, ids ?? new string[0], StockTranslations.Codes[language.SelectedIndex], safeVulkan.Checked, olderGpu.Checked);
         }
 
         // Invalid path input can itself be the launch error the user wants to report.
@@ -1221,7 +1350,7 @@ namespace PzreWorkshopBridge
             }
             catch (Exception error)
             {
-                MessageBox.Show(this, error.Message, "Could not copy logs", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, error.Message, T("Could not copy logs"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally
             {
@@ -1238,8 +1367,8 @@ namespace PzreWorkshopBridge
             if (string.IsNullOrEmpty(text) || (current && !text.StartsWith("Workshop Bridge  |  Lua mod profiler  |  PID " +
                     profiledPid + "\r\n", StringComparison.Ordinal)))
             {
-                MessageBox.Show(this, "Check Profile mods and click Launch. The first report appears after mod startup. " +
-                    "Play for at least five seconds for frame timings.", "Lua mod profiler");
+                MessageBox.Show(this, T("Check Profile mods and click Launch. The first report appears after mod startup. " +
+                    "Play for at least five seconds for frame timings."), T("Lua mod profiler"));
                 return;
             }
             using (var dialog = ReportWindow(text, root, false, true))
@@ -1294,7 +1423,7 @@ namespace PzreWorkshopBridge
                     raw.Visible = show;
                     if (summary != null) {
                         summary.Visible = !show;
-                        toggle.Text = show ? "Summary" : "Full report";
+                        toggle.Text = T(show ? "Summary" : "Full report");
                     }
                     if (show) preview.Focus();
                     else summary.SelectNextControl(null, true, true, true, false);
@@ -1312,11 +1441,11 @@ namespace PzreWorkshopBridge
                     try
                     {
                         Clipboard.SetText(preview.Text, TextDataFormat.UnicodeText);
-                        heading.Text = "Profile copied to clipboard";
+                        heading.Text = T("Profile copied to clipboard");
                     }
                     catch (System.Runtime.InteropServices.ExternalException)
                     {
-                        heading.Text = "Clipboard busy. Press Ctrl+A, then Ctrl+C to copy.";
+                        heading.Text = T("Clipboard busy. Press Ctrl+A, then Ctrl+C to copy.");
                         showRaw(true);
                     }
                 };
@@ -1340,12 +1469,12 @@ namespace PzreWorkshopBridge
                             ? (lastLaunch != null && lastLaunch.Matches(root) ? lastLaunch : CurrentReport(root)).Build()
                             : preview.Text;
                         string zipPath = CompatibilityReport.ExportDebugBundle(root, compatText);
-                        heading.Text = "Saved " + Path.GetFileName(zipPath);
+                        heading.Text = F("Saved {0}", Path.GetFileName(zipPath));
                         Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + zipPath + "\"") { UseShellExecute = true });
                     }
                     catch (Exception ex)
                     {
-                        MessageBox.Show(dialog, ex.Message, "Could not export debug bundle", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show(dialog, ex.Message, T("Could not export debug bundle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }
                 };
                 tips.SetToolTip(exportZip, "Bundle compatibility report, full loaded.tsv, dev-debug.log, crash dumps, and pzrbak.log into one zip for Discord or GitHub.");
@@ -1360,6 +1489,7 @@ namespace PzreWorkshopBridge
             dialog.Controls.Add(buttons);
             dialog.Controls.Add(notice);
             dialog.Controls.Add(heading);
+            BridgeText.Apply(dialog, tips);
             dialog.Shown += (sender, args) =>
             {
                 if (summary != null) {
@@ -1380,7 +1510,7 @@ namespace PzreWorkshopBridge
             }
             catch (System.ComponentModel.Win32Exception error)
             {
-                MessageBox.Show(dialog, error.Message + Environment.NewLine + target, "Could not open link or folder");
+                MessageBox.Show(dialog, error.Message + Environment.NewLine + target, T("Could not open link or folder"));
             }
         }
 
@@ -1401,17 +1531,15 @@ namespace PzreWorkshopBridge
                     text.IndexOf("\ndone\t", StringComparison.Ordinal) >= 0)
                 {
                     ready = true;
-                    ShowReport(text);
-                    launchLog.Record(status.Text);
+                    launchLog.Record(ShowReport(text));
                     reportTimer.Interval = 2000;
                 }
                 if (game.HasExited)
                 {
-                    string outcome = (ready ? "PZ: RE exited." : "PZ: RE exited before reporting mod startup.") +
-                        " Exit code " + game.ExitCode + ".";
-                    launchLog.Record(outcome);
+                    string exited = ready ? "PZ: RE exited." : "PZ: RE exited before reporting mod startup.";
+                    launchLog.Record(exited + " Exit code " + game.ExitCode + ".");
                     if (!ready || game.ExitCode != 0)
-                        status.Text = outcome + " Click Copy logs for details.";
+                        status.Text = T(exited) + " " + F("Exit code {0}.", game.ExitCode) + " " + T("Click Copy logs for details.");
                     StopWatchingReport();
                 }
             };
@@ -1446,7 +1574,7 @@ namespace PzreWorkshopBridge
             catch (UnauthorizedAccessException) { return null; }
         }
 
-        private void ShowReport(string text)
+        private string ShowReport(string text)
         {
             int luaOk = 0;
             int luaFail = 0;
@@ -1481,7 +1609,7 @@ namespace PzreWorkshopBridge
                 else if (part[0] == "file")
                 {
                     if (part[1].IndexOf("items.txt", StringComparison.OrdinalIgnoreCase) >= 0)
-                        files.Add("The game opened the baked item list.");
+                        files.Add(T("The game opened the baked item list."));
                     else if (files.Count < 8)
                         files.Add(part[1]);
                 }
@@ -1508,17 +1636,20 @@ namespace PzreWorkshopBridge
                 }
             }
             int failures = luaFail + javaFail + runtimeErrors;
-            status.Text = luaOk + " Lua script(s) and " + javaOk + " Java plugin(s) started." +
+            status.Text = F("{0} Lua script(s) and {1} Java plugin(s) started.", luaOk, javaOk) +
+                (failures == 0 ? "" : " " + F("{0} startup error(s).", failures)) +
+                (javaSkipped == 0 ? "" : " " + F("{0} Java archive(s) skipped.", javaSkipped));
+            details.Text = files.Count + problems.Count == 0 ? T("The fork reported a clean mod startup.") :
+                string.Join(Environment.NewLine, files.Concat(problems));
+            return luaOk + " Lua script(s) and " + javaOk + " Java plugin(s) started." +
                 (failures == 0 ? "" : " " + failures + " startup error(s).") +
                 (javaSkipped == 0 ? "" : " " + javaSkipped + " Java archive(s) skipped.");
-            details.Text = files.Count + problems.Count == 0 ? "The fork reported a clean mod startup." :
-                string.Join(Environment.NewLine, files.Concat(problems));
         }
 
         private async Task RefreshList()
         {
             grid.EndEdit();
-            await Work("Reading Workshop and local mods...", async () =>
+            await Work(T("Reading Workshop and local mods..."), async () =>
             {
                 string root = await FindFork();
                 string[] selected = CurrentSelection(root);
@@ -1541,9 +1672,10 @@ namespace PzreWorkshopBridge
                 }
                 Catalog catalog = await Scan();
                 Fill(catalog, selected, root);
-                if (root.Length == 0)
-                    return catalog.Mods.Count + " mods found. Browse to the folder that contains pz.exe.";
-                return catalog.Mods.Count + " mods found." + (catalog.Warnings.Count == 0 ? "" : " " + catalog.Warnings.Count + " scan warning(s).");
+                scanStatus = () => F("{0} mods found.", catalog.Mods.Count) + (root.Length == 0
+                    ? " " + T("Browse to the folder that contains pz.exe.")
+                    : catalog.Warnings.Count == 0 ? "" : " " + F("{0} scan warning(s).", catalog.Warnings.Count));
+                return shownScanStatus = scanStatus();
             });
         }
 
@@ -1559,9 +1691,7 @@ namespace PzreWorkshopBridge
             foreach (var mod in ordered ? resolved.Concat(catalog.Mods.Except(resolved)) : catalog.Mods)
             {
                 bool allowed = available.Contains(mod.Id);
-                string compatibility = mod.RuntimeBlocker == null ? mod.Status : "Dependency blocked";
-                int index = grid.Rows.Add(false, null, mod.Name, compatibility,
-                    mod.WorkshopId ?? (mod.WorkshopDraft ? "Workshop draft" : "Local"));
+                int index = grid.Rows.Add(false, null, mod.Name, CompatibilityLabel(mod), SourceLabel(mod));
                 var row = grid.Rows[index];
                 modRows.Add(mod.Id, row);
                 row.Tag = mod;
@@ -1579,21 +1709,18 @@ namespace PzreWorkshopBridge
             UpdateChecks(resolved.Select(m => m.Id).ToArray());
             UpdateSandboxButtonLabel(root);
             if (missing.Length > 0)
-                details.Text = "Selection unavailable with these scan settings. " + string.Join(", ", missing);
+                details.Text = T("Selection unavailable with these scan settings.") + " " + string.Join(", ", missing);
             tips.SetToolTip(status, string.Join(Environment.NewLine, catalog.Warnings.Take(8)));
         }
 
         private async Task Restore()
         {
-            await Work("Clearing the runtime profile...", async () =>
+            await Work(T("Clearing the runtime profile..."), async () =>
             {
                 StopWatchingReport();
                 string root = await FindFork();
-                string result = await Task.Run(() =>
-                {
-                    new ForkRuntime(new ForkInstall(root)).ClearProfile();
-                    return "Cleared the runtime profile. The game will start without these mods.";
-                });
+                await Task.Run(() => new ForkRuntime(new ForkInstall(root)).ClearProfile());
+                string result = T("Cleared the runtime profile. The game will start without these mods.");
                 Fill(await Scan(), new string[0], root);
                 return result;
             });
@@ -1616,7 +1743,7 @@ namespace PzreWorkshopBridge
         {
             if (busy)
             {
-                status.Text = busyMessage + " Still working.";
+                status.Text = busyMessage + " " + T("Still working.");
                 return;
             }
             busy = true;
@@ -1628,8 +1755,8 @@ namespace PzreWorkshopBridge
             }
             catch (Exception error)
             {
-                status.Text = error.Message;
-                details.Text = error.Message;
+                status.Text = T(error.Message);
+                details.Text = T(error.Message);
                 if (launching)
                 {
                     lastLaunch = CurrentReport(ReportRoot());
@@ -1662,6 +1789,7 @@ namespace PzreWorkshopBridge
             replaceNativeUi.Enabled = !value;
             classicVanillaUi.Enabled = !value;
             safeVulkan.Enabled = !value;
+            olderGpu.Enabled = !value;
             version.Enabled = !value;
             fork.ReadOnly = value;
             grid.Enabled = !value;

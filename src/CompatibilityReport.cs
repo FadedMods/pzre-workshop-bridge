@@ -24,14 +24,16 @@ namespace PzreWorkshopBridge
         private string outcome;
         private string build;
 
-        internal CompatibilityReport(string root, string stock, bool local, bool modUi, Catalog catalog, string[] order, string language)
+        internal CompatibilityReport(string root, string stock, bool local, bool modUi, Catalog catalog, string[] order, string language,
+            bool safeVulkan = false, bool olderGpu = false)
         {
             this.root = root;
             runtime = root.Length == 0 ? null : Path.Combine(root, "workshop-bridge", "runtime");
             var text = new StringBuilder();
             text.AppendLine("PZ: RE Workshop Bridge " + Assembly.GetExecutingAssembly().GetName().Version);
             text.AppendLine("Stock " + Clean(stock) + " | Language " + language + " | Local mods " + (local ? "on" : "off") +
-                " | Replace fork UI " + (modUi ? "on" : "off"));
+                " | Replace fork UI " + (modUi ? "on" : "off") +
+                " | Safe Vulkan " + (safeVulkan ? "on" : "off") + " | Older Intel GPU " + (olderGpu ? "on" : "off"));
             text.AppendLine("Mod order (" + order.Length + ")");
             for (int i = 0; i < order.Length; i++)
             {
@@ -186,6 +188,8 @@ namespace PzreWorkshopBridge
                     foreach (var line in problems.Concat(warnings).Distinct().Take(6))
                         report.AppendLine("Java log - " + Clean(line));
                 }
+                foreach (var line in Read("older-gpu.txt", 8192, started).Split('\n').Where(l => l.Trim().Length > 0).Take(8))
+                    report.AppendLine("Older GPU mode - " + Clean(line));
                 AppendCrash(report, pid, started);
                 AppendDevDebugTail(report, started);
             }
@@ -221,6 +225,7 @@ namespace PzreWorkshopBridge
                 TryAddFile(zip, Path.Combine(runtimeDir, "loaded.tsv"), "loaded.tsv");
                 TryAddFile(zip, Path.Combine(runtimeDir, "dev-debug.log"), "dev-debug.log");
                 TryAddFile(zip, Path.Combine(runtimeDir, "mod-profile.txt"), "mod-profile.txt");
+                TryAddFile(zip, Path.Combine(runtimeDir, "older-gpu.txt"), "older-gpu.txt");
                 TryAddFile(zip, Path.Combine(runtimeDir, "legacy", "FadedJavaLoader", "logs", "legacy-java.log"), "legacy-java.log");
 
                 string crashDir = Path.Combine(root, "logs");

@@ -35,6 +35,10 @@ Press **Ctrl+F** to search by name, ID or source. Press **Esc** in the search fi
 
 On `d4f04ee7b`, `8e26fe268`, `f95f254a1`, `5ac21e1a8` and `deb8f98f7`, select **Replace fork UI** for mods that supply their own interface. A Lua panel can claim the screen with `UIManager.setSceneReplacement(panel, true)`. The bridge also recognizes legacy HUDs that hide or move the stock moodle widget while drawing their own. The fork's native UI drawing and input pause while the replacement is visible. Ordinary popups render over the fork HUD, which returns when the replacement gives up control.
 
+**Language** at the top of the window sets the language of the launcher, the game and mods: English, Russian, Polish, Simplified Chinese, German or Spanish. Text without a translation stays in English, and so do logs. The launcher text is in `assets/bridge-ui.tsv`.
+
+**Older Intel GPU** is an experimental option for cards such as Intel UHD Graphics G1, where the game stops at startup because `shaderInt64` or `VK_EXT_extended_dynamic_state3` is missing. It does nothing on cards that have both. If the game still crashes, select **Safe Vulkan** too.
+
 The scanner discovers Steam Workshop app `108600` across configured libraries and layers the eligible Build 42 folder over `common`. The stock build field defaults to `42.23.0`. Each launcher start passes a copy of the prepared profile to both Lua and Java. The bundled FJL 0.6.19 and ZombieBuddy adapter were tested together on Windows x64 Java 25. The launcher can use the Steam game’s `jre64`. The fork writes startup results to `workshop-bridge/runtime/loaded.tsv` and Java diagnostics to `workshop-bridge/runtime/legacy/FadedJavaLoader/logs/legacy-java.log`. [The Indie Stone’s Build 42 mod layout](https://projectzomboid.com/blog/news/2024/08/tidy-up-time/)
 
 The launcher satisfies `FadedJavaLoaderBridge` dependencies for selected mods that carry FJL archives. Lua can query the embedded loader’s availability, version, and plugin manifest and call registered Java exports through `FadedJavaLoaderBridge`. The original helper mod remains available as a separate, explicit selection.
@@ -193,6 +197,8 @@ The tested **Faded More Variety Loot** package adds zombie loot at its default r
 The item binding follows the documented vanilla `ScriptManager` and `Item` names. The Lua and Java APIs enumerate native item definitions and support weight edits. The loot binding exposes native pools in the vanilla tables and passes accepted edits to the fork's own parser. Room routing and vehicle definitions still need their own asset bindings. [The Indie Stone’s ScriptManager](https://projectzomboid.com/modding/zombie/scripting/ScriptManager.html) · [Item](https://projectzomboid.com/modding/zombie/scripting/objects/Item.html) · [ItemPickerJava](https://projectzomboid.com/modding/zombie/inventory/ItemPickerJava.html)
 
 ## Build and verify
+
+Release numbers follow [VERSIONING.md](VERSIONING.md).
 
 Run `.\build.ps1` with CMake, Visual Studio 2022 Build Tools for x64 C++, a Windows SDK, a JDK, and the .NET Framework compiler. The build reads the FJL agent from the stock game’s `FadedJavaLoader` folder. Use `-FjlAgentJar` to supply a build-time FJL agent JAR from another location. The Windows EXE packages that runtime, the JNI bridge, and Lua’s license. The Lua source is the Lua 5.4.9 distribution used by the VEIN framework. The EXE uses the player’s installed Java runtime. [Lua license](https://www.lua.org/license.html) · [JNI Invocation API](https://docs.oracle.com/en/java/javase/25/docs/specs/jni/invocation.html)
 

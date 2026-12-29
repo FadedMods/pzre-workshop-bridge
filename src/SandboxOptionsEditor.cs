@@ -429,8 +429,9 @@ namespace PzreWorkshopBridge
             Controls.Add(footerTop);
             Controls.Add(divider);
             Controls.Add(header);
+            BridgeText.Apply(this);
 
-            pages = new List<string> { "All Mods" };
+            pages = new List<string> { BridgeText.T("All Mods") };
             pages.AddRange(pageTotals.Keys.OrderBy(p => p, StringComparer.OrdinalIgnoreCase));
             foreach (string p in pages)
                 pageList.Items.Add(p);
@@ -517,7 +518,7 @@ namespace PzreWorkshopBridge
         {
             int modCount = 0;
             foreach (int c in pageModified.Values) modCount += c;
-            summaryLabel.Text = allOptions.Count + " options across " + pageTotals.Count + " mod pages   ·   " + modCount + " modified";
+            summaryLabel.Text = BridgeText.F("{0} options across {1} mod pages   ·   {2} modified", allOptions.Count, pageTotals.Count, modCount);
             summaryLabel.ForeColor = modCount > 0 ? AccentBright : Muted;
         }
 
@@ -525,10 +526,10 @@ namespace PzreWorkshopBridge
         {
             if (grid.CurrentRow == null || grid.CurrentRow.Index < 0 || grid.CurrentRow.Index >= visibleOptions.Count)
             {
-                hintTitle.Text = allOptions.Count == 0 ? "No custom sandbox options" : "Select an option";
-                hintLabel.Text = allOptions.Count == 0
+                hintTitle.Text = BridgeText.T(allOptions.Count == 0 ? "No custom sandbox options" : "Select an option");
+                hintLabel.Text = BridgeText.T(allOptions.Count == 0
                     ? "None of your currently checked mods declare custom sandbox-options.txt settings."
-                    : "Click any option to see its full description and default value. Click Value to toggle booleans/enums or edit numbers/text.";
+                    : "Click any option to see its full description and default value. Click Value to toggle booleans/enums or edit numbers/text.");
                 return;
             }
             var o = visibleOptions[grid.CurrentRow.Index];
@@ -536,7 +537,7 @@ namespace PzreWorkshopBridge
                 ? ", range " + (o.Min.HasValue ? o.Min.Value.ToString(CultureInfo.InvariantCulture) : "...") + ".." +
                   (o.Max.HasValue ? o.Max.Value.ToString(CultureInfo.InvariantCulture) : "...")
                 : "";
-            hintTitle.Text = o.Label + "   [" + o.Name + "  ·  " + o.Type + range + "  ·  default: " + FormatDisplayValue(o, o.DefaultValue) + "]";
+            hintTitle.Text = o.Label + "   [" + o.Name + "  ·  " + o.Type + range + "  ·  " + BridgeText.T("default:") + " " + FormatDisplayValue(o, o.DefaultValue) + "]";
             hintLabel.Text = o.Tooltip;
         }
 
@@ -605,7 +606,7 @@ namespace PzreWorkshopBridge
         private static string FormatDisplayValue(ModSandboxOption o, string raw)
         {
             if (o.Type == "boolean")
-                return raw.Equals("true", StringComparison.OrdinalIgnoreCase) ? "Enabled (true)" : "Disabled (false)";
+                return raw.Equals("true", StringComparison.OrdinalIgnoreCase) ? BridgeText.T("Enabled (true)") : BridgeText.T("Disabled (false)");
             if (o.Type == "enum" && o.EnumLabels != null && o.EnumLabels.Length > 0)
             {
                 int idx;
@@ -625,7 +626,7 @@ namespace PzreWorkshopBridge
                 case 1: e.Value = o.Label; break;
                 case 2: e.Value = FormatDisplayValue(o, CurrentRawValue(o)); break;
                 case 3: e.Value = FormatDisplayValue(o, o.DefaultValue); break;
-                case 4: e.Value = workingOverrides.ContainsKey(o.Name) ? "Reset" : ""; break;
+                case 4: e.Value = workingOverrides.ContainsKey(o.Name) ? BridgeText.T("Reset") : ""; break;
             }
         }
 
@@ -738,7 +739,7 @@ namespace PzreWorkshopBridge
             if (o.Type == "boolean")
             {
                 bool b = text.Equals("true", StringComparison.OrdinalIgnoreCase) || text == "1" ||
-                    text.StartsWith("enabled", StringComparison.OrdinalIgnoreCase);
+                    text.StartsWith("enabled", StringComparison.OrdinalIgnoreCase) || text == BridgeText.T("Enabled (true)");
                 SetOptionValue(o, b ? "true" : "false");
             }
             else if (o.Type == "integer")

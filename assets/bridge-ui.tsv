@@ -1,0 +1,285 @@
+EN	RU	PL	CN	DE	ES
+Local mods	Локальные моды	Mody lokalne	本地模组	Lokale Mods	Mods locales
+Replace fork UI	Интерфейс модов	Interfejs modów	替换分支界面	Mod-Oberfläche	Interfaz de mods
+Classic PZ UI	Классический интерфейс PZ	Klasyczny interfejs PZ	经典 PZ 界面	Klassische PZ-Oberfläche	Interfaz clásica de PZ
+Safe Vulkan	Безопасный Vulkan	Bezpieczny Vulkan	安全 Vulkan	Sicheres Vulkan	Vulkan seguro
+Older Intel GPU	Старая графика Intel	Starsza grafika Intel	旧款 Intel 显卡	Ältere Intel-GPU	GPU Intel antigua
+Dev debug	Отладка	Debugowanie	开发调试	Entwickler-Debug	Depuración
+Selected only	Только выбранные	Tylko wybrane	仅显示已选	Nur ausgewählte	Solo seleccionados
+Profile mods	Профилировать моды	Profiluj mody	分析模组性能	Mods profilieren	Perfilar mods
+Launch PZ:RE	Запустить PZ:RE	Uruchom PZ:RE	启动 PZ:RE	PZ:RE starten	Iniciar PZ:RE
+Load mods	Загрузить моды	Wczytaj mody	加载模组	Mods laden	Cargar mods
+Refresh	Обновить	Odśwież	刷新	Aktualisieren	Actualizar
+Restore	Сбросить	Przywróć	还原	Zurücksetzen	Restaurar
+Auto-sort	Автосортировка	Autosortuj	自动排序	Auto-Sortierung	Ordenar
+Copy logs	Копировать логи	Kopiuj logi	复制日志	Logs kopieren	Copiar registros
+Save preset	Сохранить набор	Zapisz zestaw	保存预设	Preset speichern	Guardar ajuste
+Delete	Удалить	Usuń	删除	Löschen	Eliminar
+Export list	Экспорт списка	Eksportuj listę	导出列表	Liste exportieren	Exportar lista
+Import list	Импорт списка	Importuj listę	导入列表	Liste importieren	Importar lista
+Sandbox options	Настройки песочницы	Opcje sandboxa	沙盒选项	Sandbox-Optionen	Opciones sandbox
+Sandbox ({0})	Песочница ({0})	Sandbox ({0})	沙盒 ({0})	Sandbox ({0})	Sandbox ({0})
+Force try	Всё равно пробовать	Wymuś próbę	强制尝试	Trotzdem testen	Forzar prueba
+Mods	Моды	Mody	模组	Mods	Mods
+Map Overlaps	Пересечения карт	Nakładanie map	地图重叠	Kartenüberlappung	Mapas superpuestos
+View profile	Открыть профиль	Pokaż profil	查看分析	Profil anzeigen	Ver perfil
+Browse	Обзор	Przeglądaj	浏览	Durchsuchen	Examinar
+Faded Mod Installer	Установщик модов Faded	Instalator modów Faded	Faded 模组安装器	Faded Mod-Installer	Instalador de mods Faded
+WORKSHOP MOD BRIDGE  ·  STEAM WORKSHOP & LOCAL MODS	WORKSHOP MOD BRIDGE  ·  STEAM WORKSHOP И ЛОКАЛЬНЫЕ МОДЫ	WORKSHOP MOD BRIDGE  ·  STEAM WORKSHOP I MODY LOKALNE	WORKSHOP MOD BRIDGE  ·  STEAM 创意工坊与本地模组	WORKSHOP MOD BRIDGE  ·  STEAM WORKSHOP & LOKALE MODS	WORKSHOP MOD BRIDGE  ·  STEAM WORKSHOP Y MODS LOCALES
+LANGUAGE	ЯЗЫК	JĘZYK	语言	SPRACHE	IDIOMA
+Game folder	Папка игры	Folder gry	游戏文件夹	Spielordner	Carpeta del juego
+Stock build	Версия PZ	Wersja PZ	原版版本	PZ-Version	Versión de PZ
+Presets	Наборы	Zestawy	预设	Presets	Ajustes
+Search (Ctrl+F)	Поиск (Ctrl+F)	Szukaj (Ctrl+F)	搜索 (Ctrl+F)	Suche (Strg+F)	Buscar (Ctrl+F)
+(Select preset...)	(Выберите набор...)	(Wybierz zestaw...)	（选择预设...）	(Preset wählen...)	(Elegir ajuste...)
+Use	Вкл.	Użyj	启用	Aktiv	Usar
+Order	Порядок	Kolejność	顺序	Folge	Orden
+Mod	Мод	Mod	模组	Mod	Mod
+Compatibility	Совместимость	Zgodność	兼容性	Kompatibilität	Compatibilidad
+Source	Источник	Źródło	来源	Quelle	Origen
+Search by mod name, ID or source	Поиск по названию, ID или источнику	Szukaj po nazwie, ID lub źródle	按模组名称、ID 或来源搜索	Nach Modname, ID oder Quelle suchen	Buscar por nombre, ID u origen
+Game language	Язык игры	Język gry	游戏语言	Spielsprache	Idioma del juego
+Saved mod presets	Сохранённые наборы модов	Zapisane zestawy modów	已保存的模组预设	Gespeicherte Mod-Presets	Ajustes de mods guardados
+PZ: RE game folder	Папка игры PZ: RE	Folder gry PZ: RE	PZ: RE 游戏文件夹	PZ: RE-Spielordner	Carpeta de PZ: RE
+Stock game build	Версия оригинальной игры	Wersja oryginalnej gry	原版游戏版本	Version des Originalspiels	Versión del juego original
+Mod details and messages	Сведения о моде и сообщения	Szczegóły moda i komunikaty	模组详情与消息	Mod-Details und Meldungen	Detalles del mod y mensajes
+Available mods	Доступные моды	Dostępne mody	可用模组	Verfügbare Mods	Mods disponibles
+Visit FadedMods.com for mods, updates, and guides.	Моды, обновления и руководства на FadedMods.com.	Mody, aktualizacje i poradniki na FadedMods.com.	访问 FadedMods.com 获取模组、更新和指南。	Mods, Updates und Anleitungen auf FadedMods.com.	Mods, actualizaciones y guías en FadedMods.com.
+Download and launch the Faded Local Mod Installer.	Скачать и запустить Faded Local Mod Installer.	Pobierz i uruchom Faded Local Mod Installer.	下载并启动 Faded Local Mod Installer。	Faded Local Mod Installer herunterladen und starten.	Descarga e inicia Faded Local Mod Installer.
+Language for this window, the game and mods, where translations are available. Missing text stays in English. Load mods or Launch saves it for the game.	Язык этого окна, игры и модов, если есть перевод. Остальной текст остаётся на английском. Для игры выбор сохраняется кнопкой «Загрузить моды» или «Запустить».	Język tego okna, gry i modów, jeśli istnieje tłumaczenie. Brakujący tekst pozostaje po angielsku. Dla gry zapisuje go przycisk Wczytaj mody lub Uruchom.	此窗口、游戏和模组的语言（如有翻译）。缺少的文本保持英文。点击“加载模组”或“启动”后为游戏保存。	Sprache für dieses Fenster, das Spiel und die Mods, sofern übersetzt. Fehlender Text bleibt Englisch. „Mods laden“ oder „Starten“ speichert sie für das Spiel.	Idioma de esta ventana, del juego y de los mods, si hay traducción. El texto que falte queda en inglés. Cargar mods o Iniciar lo guarda para el juego.
+Time Lua scripts, events and widgets on launch. Profiling adds overhead. Leave off for normal play.	Замерять время Lua-скриптов, событий и виджетов. Замедляет игру. Для обычной игры не включайте.	Mierzy czas skryptów Lua, zdarzeń i widżetów. Spowalnia grę. Do zwykłej gry zostaw wyłączone.	启动后统计 Lua 脚本、事件和控件的耗时。会增加开销，正常游玩请关闭。	Misst die Zeit von Lua-Skripten, Ereignissen und Widgets. Kostet Leistung. Für normales Spielen ausgeschaltet lassen.	Mide el tiempo de scripts Lua, eventos y widgets. Reduce el rendimiento. Déjalo desactivado para jugar normalmente.
+Review the latest local timings, including the slowest gameplay frames. Updates every five seconds during play.	Последние локальные замеры, включая самые медленные кадры. Обновляются каждые пять секунд во время игры.	Ostatnie lokalne pomiary, w tym najwolniejsze klatki. Aktualizowane co pięć sekund podczas gry.	查看最新的本地耗时数据，包括最慢的游戏帧。游戏中每五秒更新一次。	Die neuesten lokalen Messwerte, auch die langsamsten Frames. Wird im Spiel alle fünf Sekunden aktualisiert.	Consulta las últimas mediciones locales, incluidos los fotogramas más lentos. Se actualiza cada cinco segundos durante la partida.
+Copy a compatibility report and review it before sharing. Nothing is uploaded.	Скопировать отчёт о совместимости. Проверьте его перед отправкой. Ничего не загружается в сеть.	Kopiuje raport zgodności. Przejrzyj go przed udostępnieniem. Nic nie jest wysyłane.	复制兼容性报告，分享前请先检查。不会上传任何内容。	Kopiert einen Kompatibilitätsbericht. Vor dem Teilen prüfen. Es wird nichts hochgeladen.	Copia un informe de compatibilidad. Revísalo antes de compartirlo. No se sube nada.
+Switch between saved mod selection presets.	Переключение между сохранёнными наборами модов.	Przełącza zapisane zestawy modów.	在已保存的模组预设之间切换。	Zwischen gespeicherten Mod-Presets wechseln.	Cambia entre los ajustes de mods guardados.
+Save the current checked mods and load order as a reusable preset.	Сохранить отмеченные моды и порядок загрузки как набор.	Zapisuje zaznaczone mody i kolejność jako zestaw.	将当前勾选的模组和加载顺序保存为预设。	Speichert die markierten Mods und ihre Reihenfolge als Preset.	Guarda los mods marcados y su orden de carga como ajuste.
+Delete the currently selected preset.	Удалить выбранный набор.	Usuwa wybrany zestaw.	删除当前选中的预设。	Löscht das ausgewählte Preset.	Elimina el ajuste seleccionado.
+Export the current mod selection and load order to a JSON or TXT file.	Экспортировать выбор модов и порядок загрузки в файл JSON или TXT.	Eksportuje wybór modów i kolejność do pliku JSON lub TXT.	将当前模组选择和加载顺序导出为 JSON 或 TXT 文件。	Exportiert Mod-Auswahl und Reihenfolge in eine JSON- oder TXT-Datei.	Exporta la selección de mods y el orden de carga a un archivo JSON o TXT.
+Import a saved mod list (JSON or TXT), highlighting missing mods and dependencies.	Импортировать список модов (JSON или TXT) с указанием недостающих модов и зависимостей.	Importuje listę modów (JSON lub TXT) i wskazuje brakujące mody oraz zależności.	导入模组列表（JSON 或 TXT），并标出缺少的模组和依赖项。	Importiert eine Mod-Liste (JSON oder TXT) und zeigt fehlende Mods und Abhängigkeiten.	Importa una lista de mods (JSON o TXT) e indica los mods y dependencias que faltan.
+Pre-configure mod-specific sandbox-options.txt settings before launching PZ: RE.	Настроить параметры песочницы модов до запуска PZ: RE.	Ustaw opcje sandboxa modów przed uruchomieniem PZ: RE.	在启动 PZ: RE 之前预先配置模组的沙盒设置。	Sandbox-Einstellungen der Mods vor dem Start von PZ: RE festlegen.	Configura las opciones sandbox de los mods antes de iniciar PZ: RE.
+Find a name, mod ID or source (Ctrl+F). Press Esc to clear.	Поиск по названию, ID или источнику (Ctrl+F). Esc — очистить.	Szukaj nazwy, ID lub źródła (Ctrl+F). Esc czyści pole.	查找名称、模组 ID 或来源 (Ctrl+F)。按 Esc 清除。	Name, Mod-ID oder Quelle suchen (Strg+F). Esc leert das Feld.	Busca un nombre, ID u origen (Ctrl+F). Pulsa Esc para borrar.
+Let a blocked mod try to run on this PZ: RE build anyway. It can still fail in the game; check the startup report.	Разрешить заблокированному моду попробовать запуститься в этой сборке PZ: RE. В игре он всё равно может не работать; смотрите отчёт о запуске.	Pozwala zablokowanemu modowi spróbować działać w tej wersji PZ: RE. Nadal może zawieść w grze; sprawdź raport startowy.	让被阻止的模组仍尝试在此 PZ: RE 版本上运行。它在游戏中仍可能失败，请查看启动报告。	Lässt einen gesperrten Mod trotzdem auf diesem PZ: RE-Build starten. Er kann im Spiel weiterhin fehlschlagen; siehe Startbericht.	Permite que un mod bloqueado intente funcionar en esta versión de PZ: RE. Aún puede fallar en el juego; revisa el informe de inicio.
+Order all checked mods by dependency and load rules. Load mods or Launch saves the order.	Упорядочить отмеченные моды по зависимостям и правилам загрузки. Порядок сохраняется кнопкой «Загрузить моды» или «Запустить».	Układa zaznaczone mody według zależności i reguł wczytywania. Kolejność zapisuje Wczytaj mody lub Uruchom.	按依赖关系和加载规则排列所有勾选的模组。点击“加载模组”或“启动”保存顺序。	Ordnet markierte Mods nach Abhängigkeiten und Laderegeln. „Mods laden“ oder „Starten“ speichert die Reihenfolge.	Ordena los mods marcados según dependencias y reglas de carga. Cargar mods o Iniciar guarda el orden.
+Clear the saved runtime profile. The next launch will start without these mods.	Очистить сохранённый профиль. Следующий запуск будет без этих модов.	Czyści zapisany profil. Następne uruchomienie nastąpi bez tych modów.	清除已保存的运行配置。下次启动将不带这些模组。	Löscht das gespeicherte Profil. Der nächste Start erfolgt ohne diese Mods.	Borra el perfil guardado. El próximo inicio será sin estos mods.
+Use the selected mods' interface during play and on the title and pause screens on supported builds. The fork UI returns when mods have nothing to draw.	Использовать интерфейс выбранных модов в игре, на титульном экране и в паузе (в поддерживаемых сборках). Если модам нечего рисовать, возвращается интерфейс PZ:RE.	Używa interfejsu wybranych modów w grze, na ekranie tytułowym i w pauzie (w obsługiwanych wersjach). Interfejs PZ:RE wraca, gdy mody nic nie rysują.	在受支持的版本中，游戏内、标题和暂停界面使用所选模组的界面。模组没有内容可绘制时恢复 PZ:RE 界面。	Verwendet die Oberfläche der gewählten Mods im Spiel sowie im Titel- und Pausenbildschirm (auf unterstützten Builds). Zeichnen die Mods nichts, erscheint wieder die PZ:RE-Oberfläche.	Usa la interfaz de los mods elegidos durante la partida y en las pantallas de título y pausa (en versiones compatibles). La interfaz de PZ:RE vuelve cuando los mods no dibujan nada.
+Inject stock Project Zomboid's classic Lua HUD, inventory, hotbar, sidebar, and skills UI in place of PZ:RE's fork UI — even with no UI mods enabled.	Классические HUD, инвентарь, панель быстрого доступа, боковая панель и навыки Project Zomboid вместо интерфейса PZ:RE — даже без модов интерфейса.	Klasyczny HUD, ekwipunek, pasek skrótów, panel boczny i umiejętności Project Zomboid zamiast interfejsu PZ:RE — nawet bez modów interfejsu.	用原版 Project Zomboid 的经典 HUD、物品栏、快捷栏、侧边栏和技能界面替换 PZ:RE 界面，即使未启用界面模组。	Klassisches HUD, Inventar, Schnellleiste, Seitenleiste und Fertigkeiten von Project Zomboid statt der PZ:RE-Oberfläche – auch ohne UI-Mods.	HUD, inventario, barra rápida, barra lateral y habilidades clásicos de Project Zomboid en lugar de la interfaz de PZ:RE, incluso sin mods de interfaz.
+Disable third-party Vulkan overlay layers and scalarize PhysicalStorageBuffer struct loads (fixes AMD Vega / Ryzen 4000-5000 iGPU ERROR_UNKNOWN startup crashes).	Отключает сторонние оверлеи Vulkan и упрощает чтение памяти в шейдерах. Исправляет вылеты ERROR_UNKNOWN при запуске на AMD Vega / Ryzen 4000-5000.	Wyłącza obce nakładki Vulkan i upraszcza odczyt pamięci w shaderach. Naprawia awarie ERROR_UNKNOWN przy starcie na AMD Vega / Ryzen 4000-5000.	禁用第三方 Vulkan 覆盖层并简化着色器的内存读取。修复 AMD Vega / Ryzen 4000-5000 核显启动时的 ERROR_UNKNOWN 崩溃。	Deaktiviert fremde Vulkan-Overlays und vereinfacht Speicherzugriffe der Shader. Behebt ERROR_UNKNOWN-Abstürze beim Start auf AMD Vega / Ryzen 4000-5000.	Desactiva las capas superpuestas de Vulkan de terceros y simplifica las lecturas de memoria de los shaders. Corrige los cierres ERROR_UNKNOWN al iniciar en AMD Vega / Ryzen 4000-5000.
+For older Intel graphics (such as UHD Graphics G1) that crash at startup with missing shaderInt64 or VK_EXT_extended_dynamic_state3. Experimental. Cards that have these features are not affected.	Для старой графики Intel (например, UHD Graphics G1), которая вылетает при запуске из-за отсутствия shaderInt64 или VK_EXT_extended_dynamic_state3. Экспериментально. На видеокарты с этими функциями не влияет.	Dla starszych układów Intel (np. UHD Graphics G1), które ulegają awarii przy starcie z powodu braku shaderInt64 lub VK_EXT_extended_dynamic_state3. Eksperymentalne. Nie wpływa na karty z tymi funkcjami.	适用于因缺少 shaderInt64 或 VK_EXT_extended_dynamic_state3 而在启动时崩溃的旧款 Intel 显卡（如 UHD Graphics G1）。实验性功能。不影响已支持这些功能的显卡。	Für ältere Intel-Grafik (z. B. UHD Graphics G1), die beim Start wegen fehlendem shaderInt64 oder VK_EXT_extended_dynamic_state3 abstürzt. Experimentell. Karten mit diesen Funktionen sind nicht betroffen.	Para gráficos Intel antiguos (como UHD Graphics G1) que se cierran al iniciar por falta de shaderInt64 o VK_EXT_extended_dynamic_state3. Experimental. No afecta a las tarjetas que ya tienen estas funciones.
+Opt-in verbose Dev Debug logging: writes timestamped Lua tracebacks, API fallback callers, UI events, and world position heartbeats to dev-debug.log.	Подробный журнал отладки: ошибки Lua, вызовы API, события интерфейса и позиция в мире записываются в dev-debug.log.	Szczegółowy dziennik: błędy Lua, wywołania API, zdarzenia interfejsu i pozycja w świecie trafiają do dev-debug.log.	详细调试日志：将 Lua 错误、API 调用、界面事件和世界位置写入 dev-debug.log。	Ausführliches Debug-Protokoll: schreibt Lua-Fehler, API-Aufrufe, UI-Ereignisse und Weltposition in dev-debug.log.	Registro detallado: guarda errores de Lua, llamadas a la API, eventos de interfaz y posición en el mundo en dev-debug.log.
+Include Zomboid\mods and local Workshop projects.	Включить Zomboid\mods и локальные проекты Workshop.	Uwzględnij Zomboid\mods i lokalne projekty Workshop.	包含 Zomboid\mods 和本地创意工坊项目。	Zomboid\mods und lokale Workshop-Projekte einbeziehen.	Incluye Zomboid\mods y los proyectos locales de Workshop.
+Save the checked mods and start PZ: RE with that selection.	Сохранить отмеченные моды и запустить с ними PZ: RE.	Zapisuje zaznaczone mody i uruchamia z nimi PZ: RE.	保存勾选的模组并以此启动 PZ: RE。	Speichert die markierten Mods und startet PZ: RE damit.	Guarda los mods marcados e inicia PZ: RE con ellos.
+Save the checked mods. A new item bake can take up to 7 minutes, and crafting up to 4. A saved bake is reused.	Сохранить отмеченные моды. Первая подготовка предметов занимает до 7 минут, рецептов — до 4. Готовый результат используется повторно.	Zapisuje zaznaczone mody. Pierwsze przygotowanie przedmiotów trwa do 7 minut, a receptur do 4. Gotowy wynik jest używany ponownie.	保存勾选的模组。首次烘焙物品最多需要 7 分钟，制作配方最多 4 分钟。已保存的结果会重复使用。	Speichert die markierten Mods. Neue Gegenstände brauchen bis zu 7 Minuten, Rezepte bis zu 4. Fertige Ergebnisse werden wiederverwendet.	Guarda los mods marcados. Preparar objetos nuevos puede tardar hasta 7 minutos y las recetas hasta 4. El resultado guardado se reutiliza.
+Check the mods you want to use, then click Launch. Load mods saves the selection for later.	Отметьте нужные моды и нажмите «Запустить». «Загрузить моды» сохраняет выбор на потом.	Zaznacz mody i kliknij Uruchom. Wczytaj mody zapisuje wybór na później.	勾选要使用的模组，然后点击“启动”。“加载模组”会保存选择供以后使用。	Markiere die gewünschten Mods und klicke auf „Starten“. „Mods laden“ speichert die Auswahl für später.	Marca los mods que quieras usar y pulsa Iniciar. Cargar mods guarda la selección para más tarde.
+Looking for PZ: RE...	Поиск PZ: RE...	Szukanie PZ: RE...	正在查找 PZ: RE...	PZ: RE wird gesucht...	Buscando PZ: RE...
+Reading Workshop and local mods...	Чтение модов Workshop и локальных модов...	Wczytywanie modów z Workshop i lokalnych...	正在读取创意工坊和本地模组...	Workshop- und lokale Mods werden gelesen...	Leyendo mods de Workshop y locales...
+{0} mods found.	Найдено модов: {0}.	Znalezione mody: {0}.	找到 {0} 个模组。	{0} Mods gefunden.	{0} mods encontrados.
+{0} scan warning(s).	Предупреждений: {0}.	Ostrzeżenia: {0}.	{0} 条扫描警告。	{0} Warnung(en).	{0} advertencia(s).
+Browse to the folder that contains pz.exe.	Укажите папку с pz.exe.	Wskaż folder zawierający pz.exe.	请选择包含 pz.exe 的文件夹。	Wähle den Ordner mit pz.exe.	Busca la carpeta que contiene pz.exe.
+PZ: RE was not found. Browse to the folder that contains pz.exe.	PZ: RE не найдена. Укажите папку с pz.exe.	Nie znaleziono PZ: RE. Wskaż folder zawierający pz.exe.	未找到 PZ: RE。请选择包含 pz.exe 的文件夹。	PZ: RE wurde nicht gefunden. Wähle den Ordner mit pz.exe.	No se encontró PZ: RE. Busca la carpeta que contiene pz.exe.
+Select the PZ: RE folder containing pz.exe	Выберите папку PZ: RE с файлом pz.exe	Wybierz folder PZ: RE zawierający pz.exe	选择包含 pz.exe 的 PZ: RE 文件夹	PZ: RE-Ordner mit pz.exe auswählen	Selecciona la carpeta de PZ: RE que contiene pz.exe
+{0} selected  /  {1} shown	Выбрано: {0}  /  показано: {1}	Wybrane: {0}  /  widoczne: {1}	已选 {0}  /  显示 {1}	{0} ausgewählt  /  {1} angezeigt	{0} elegidos  /  {1} visibles
+No mods found. Check the game folder and scan settings.	Моды не найдены. Проверьте папку игры и настройки поиска.	Nie znaleziono modów. Sprawdź folder gry i ustawienia.	未找到模组。请检查游戏文件夹和扫描设置。	Keine Mods gefunden. Prüfe Spielordner und Sucheinstellungen.	No se encontraron mods. Revisa la carpeta del juego y los ajustes de búsqueda.
+No matching mods. Clear the search or turn off Selected only.	Нет подходящих модов. Очистите поиск или отключите «Только выбранные».	Brak pasujących modów. Wyczyść wyszukiwanie lub wyłącz „Tylko wybrane”.	没有匹配的模组。请清除搜索或关闭“仅显示已选”。	Keine passenden Mods. Leere die Suche oder schalte „Nur ausgewählte“ aus.	No hay mods coincidentes. Borra la búsqueda o desactiva Solo seleccionados.
+Dependencies	Зависимости	Zależności	依赖项	Abhängigkeiten	Dependencias
+Select a mod	Выберите мод	Wybierz mod	选择一个模组	Mod auswählen	Selecciona un mod
+None	Нет	Brak	无	Keine	Ninguna
+Load after	Загружать после	Wczytaj po	在其后加载	Laden nach	Cargar después de
+Load before	Загружать до	Wczytaj przed	在其前加载	Laden vor	Cargar antes de
+ (compatibility API via FJL)	 (API совместимости через FJL)	 (API zgodności przez FJL)	（通过 FJL 的兼容 API）	 (Kompatibilitäts-API über FJL)	 (API de compatibilidad mediante FJL)
+ (built in)	 (встроено)	 (wbudowane)	（内置）	 (integriert)	 (integrado)
+ (missing)	 (отсутствует)	 (brak)	（缺失）	 (fehlt)	 (falta)
+ (blocked)	 (заблокирован)	 (zablokowany)	（已阻止）	 (gesperrt)	 (bloqueado)
+ (checked)	 (отмечен)	 (zaznaczony)	（已勾选）	 (markiert)	 (marcado)
+ (available)	 (доступен)	 (dostępny)	（可用）	 (verfügbar)	 (disponible)
+{0} will be tried anyway on this build. It can still fail; check the startup report.	{0}: мод всё равно будет запущен в этой сборке. Он может не работать; смотрите отчёт о запуске.	{0}: mod zostanie mimo to uruchomiony w tej wersji. Nadal może zawieść; sprawdź raport startowy.	{0} 仍将在此版本上尝试运行。它仍可能失败，请查看启动报告。	{0} wird auf diesem Build trotzdem versucht. Er kann weiterhin fehlschlagen; siehe Startbericht.	{0} se probará de todos modos en esta versión. Aún puede fallar; revisa el informe de inicio.
+{0} is back to normal compatibility checks.	{0}: снова действуют обычные проверки совместимости.	{0}: przywrócono zwykłe sprawdzanie zgodności.	{0} 已恢复正常的兼容性检查。	{0} wird wieder normal auf Kompatibilität geprüft.	{0} vuelve a las comprobaciones de compatibilidad normales.
+{0} requires {1}. Uncheck {0} first.	{0} требует {1}. Сначала снимите отметку с {0}.	{0} wymaga {1}. Najpierw odznacz {0}.	{0} 需要 {1}。请先取消勾选 {0}。	{0} benötigt {1}. Entferne zuerst die Markierung bei {0}.	{0} requiere {1}. Desmarca {0} primero.
+{0} requires {1} (missing)	{0} требует {1} (отсутствует)	{0} wymaga {1} (brak)	{0} 需要 {1}（缺失）	{0} benötigt {1} (fehlt)	{0} requiere {1} (falta)
+{0} checked.	Отмечено: {0}.	Zaznaczone: {0}.	已勾选 {0} 个。	{0} markiert.	{0} marcados.
+Also selected {0}.	Также выбраны: {0}.	Wybrano również: {0}.	同时选择了 {0}。	Zusätzlich ausgewählt: {0}.	También se seleccionó: {0}.
+Sorted {0} mods.	Упорядочено модов: {0}.	Posortowane mody: {0}.	已排序 {0} 个模组。	{0} Mods sortiert.	{0} mods ordenados.
+Load mods or Launch saves this order.	Порядок сохраняется кнопкой «Загрузить моды» или «Запустить».	Kolejność zapisuje Wczytaj mody lub Uruchom.	点击“加载模组”或“启动”保存此顺序。	„Mods laden“ oder „Starten“ speichert diese Reihenfolge.	Cargar mods o Iniciar guarda este orden.
+Preparing {0} selected mod(s). New asset bakes can take several minutes.	Подготовка выбранных модов: {0}. Новые ресурсы могут готовиться несколько минут.	Przygotowywanie wybranych modów: {0}. Nowe zasoby mogą zająć kilka minut.	正在准备 {0} 个所选模组。烘焙新资源可能需要几分钟。	{0} ausgewählte Mod(s) werden vorbereitet. Neue Inhalte können mehrere Minuten dauern.	Preparando {0} mod(s) seleccionados. Los recursos nuevos pueden tardar varios minutos.
+Saved {0} selected mod(s).	Сохранено выбранных модов: {0}.	Zapisane wybrane mody: {0}.	已保存 {0} 个所选模组。	{0} ausgewählte Mod(s) gespeichert.	{0} mod(s) seleccionados guardados.
+Started PZ: RE. Waiting for the runtime startup report.	PZ: RE запущена. Ожидание отчёта о запуске.	Uruchomiono PZ: RE. Oczekiwanie na raport startowy.	已启动 PZ: RE。正在等待启动报告。	PZ: RE gestartet. Warten auf den Startbericht.	PZ: RE iniciado. Esperando el informe de inicio.
+{0} Lua script(s) and {1} Java plugin(s) started.	Запущено скриптов Lua: {0}, плагинов Java: {1}.	Uruchomione skrypty Lua: {0}, wtyczki Java: {1}.	已启动 {0} 个 Lua 脚本和 {1} 个 Java 插件。	{0} Lua-Skript(e) und {1} Java-Plugin(s) gestartet.	{0} script(s) Lua y {1} plugin(s) Java iniciados.
+{0} startup error(s).	Ошибок запуска: {0}.	Błędy startu: {0}.	{0} 个启动错误。	{0} Startfehler.	{0} error(es) de inicio.
+{0} Java archive(s) skipped.	Пропущено архивов Java: {0}.	Pominięte archiwa Java: {0}.	跳过了 {0} 个 Java 归档。	{0} Java-Archiv(e) übersprungen.	{0} archivo(s) Java omitidos.
+The fork reported a clean mod startup.	Моды запустились без ошибок.	Mody uruchomiły się bez błędów.	模组启动正常，没有错误。	Die Mods wurden fehlerfrei gestartet.	Los mods se iniciaron sin errores.
+The game opened the baked item list.	Игра открыла подготовленный список предметов.	Gra otworzyła przygotowaną listę przedmiotów.	游戏已打开烘焙的物品列表。	Das Spiel hat die vorbereitete Gegenstandsliste geöffnet.	El juego abrió la lista de objetos preparada.
+PZ: RE exited.	PZ: RE завершила работу.	PZ: RE zakończyło działanie.	PZ: RE 已退出。	PZ: RE wurde beendet.	PZ: RE se cerró.
+PZ: RE exited before reporting mod startup.	PZ: RE закрылась до отчёта о запуске модов.	PZ: RE zakończyło działanie przed raportem startowym modów.	PZ: RE 在报告模组启动之前退出。	PZ: RE wurde vor dem Mod-Startbericht beendet.	PZ: RE se cerró antes de informar del inicio de los mods.
+Exit code {0}.	Код выхода: {0}.	Kod wyjścia: {0}.	退出代码 {0}。	Exitcode {0}.	Código de salida {0}.
+Click Copy logs for details.	Подробности — кнопка «Копировать логи».	Kliknij Kopiuj logi, aby poznać szczegóły.	点击“复制日志”查看详情。	Klicke für Details auf „Logs kopieren“.	Pulsa Copiar registros para ver los detalles.
+Selection unavailable with these scan settings.	Недоступно при текущих настройках поиска:	Niedostępne przy tych ustawieniach:	当前扫描设置下不可用：	Mit diesen Sucheinstellungen nicht verfügbar:	No disponible con estos ajustes de búsqueda:
+Clearing the runtime profile...	Очистка профиля...	Czyszczenie profilu...	正在清除运行配置...	Profil wird gelöscht...	Borrando el perfil...
+Cleared the runtime profile. The game will start without these mods.	Профиль очищен. Игра запустится без этих модов.	Wyczyszczono profil. Gra uruchomi się bez tych modów.	已清除运行配置。游戏将不带这些模组启动。	Profil gelöscht. Das Spiel startet ohne diese Mods.	Perfil borrado. El juego se iniciará sin estos mods.
+Still working.	Ещё выполняется.	Nadal trwa.	仍在进行。	Noch in Arbeit.	Aún en curso.
+Dependency blocked	Зависимость заблокирована	Zależność zablokowana	依赖项被阻止	Abhängigkeit gesperrt	Dependencia bloqueada
+Workshop draft	Черновик Workshop	Szkic Workshop	创意工坊草稿	Workshop-Entwurf	Borrador de Workshop
+Local	Локальный	Lokalny	本地	Lokal	Local
+Wrong stock build	Другая версия PZ	Inna wersja PZ	原版版本不符	Falsche PZ-Version	Versión de PZ incorrecta
+Built-in compatibility API	Встроенный API совместимости	Wbudowane API zgodności	内置兼容 API	Integrierte Kompatibilitäts-API	API de compatibilidad integrada
+Built-in loader	Встроенный загрузчик	Wbudowany loader	内置加载器	Integrierter Loader	Cargador integrado
+Legacy Java candidate	Java-мод (пробуется)	Mod Java (próba)	可尝试的旧版 Java 模组	Älterer Java-Mod (Versuch)	Mod Java (se intentará)
+Lua with Java unavailable	Lua работает, Java нет	Lua działa, Java nie	仅 Lua 可用，Java 不可用	Nur Lua, Java nicht verfügbar	Solo Lua, Java no disponible
+PZ: RE Java plugin	Java-плагин PZ: RE	Wtyczka Java PZ: RE	PZ: RE Java 插件	PZ: RE-Java-Plugin	Plugin Java de PZ: RE
+Needs JVM	Нужна JVM	Wymaga JVM	需要 JVM	Benötigt JVM	Necesita JVM
+Metadata only	Только описание	Tylko metadane	仅元数据	Nur Metadaten	Solo metadatos
+Needs native data port	Нужен перенос данных	Wymaga przeniesienia danych	需要移植原生数据	Benötigt Datenportierung	Necesita adaptar los datos
+Lua startup candidate	Lua-мод (запускается)	Mod Lua (uruchamiany)	可启动的 Lua 模组	Lua-Mod (wird gestartet)	Mod Lua (se iniciará)
+No compatible Build 42 mod.info was found.	Не найден совместимый mod.info для Build 42.	Nie znaleziono zgodnego mod.info dla Build 42.	未找到兼容 Build 42 的 mod.info。	Keine kompatible mod.info für Build 42 gefunden.	No se encontró un mod.info compatible con Build 42.
+The runtime checks the original Java entry points and patch targets at launch.	При запуске проверяются исходные точки входа Java и цели патчей.	Przy starcie sprawdzane są oryginalne punkty wejścia Java i cele łatek.	启动时会检查原始 Java 入口点和补丁目标。	Beim Start werden die originalen Java-Einstiegspunkte und Patch-Ziele geprüft.	Al iniciar se comprueban los puntos de entrada Java originales y los destinos de los parches.
+This JAR declares an entry point for the PZ: RE Workshop runtime.	Этот JAR содержит точку входа для PZ: RE Workshop.	Ten plik JAR ma punkt wejścia dla PZ: RE Workshop.	此 JAR 声明了 PZ: RE Workshop 运行时的入口点。	Diese JAR enthält einen Einstiegspunkt für die PZ: RE-Workshop-Laufzeit.	Este JAR declara un punto de entrada para PZ: RE Workshop.
+The JAR needs game classes or a Java loader API beyond this runtime.	Этому JAR нужны классы игры или API загрузчика, которых здесь нет.	Ten plik JAR wymaga klas gry lub API loadera, których tu brak.	此 JAR 需要本运行时没有的游戏类或 Java 加载器 API。	Diese JAR benötigt Spielklassen oder eine Loader-API, die hier fehlt.	El JAR necesita clases del juego o una API de cargador que aquí no existen.
+The stock game does not load this mod's JAR without a separate Java patch. Its Lua runs without it, as in a stock game where that patch is not installed.	Оригинальная игра не загружает JAR этого мода без отдельного Java-патча. Lua-часть работает и без него.	Oryginalna gra nie wczytuje pliku JAR tego moda bez osobnej łatki Java. Część Lua działa bez niego.	没有单独的 Java 补丁，原版游戏不会加载此模组的 JAR。其 Lua 部分无需它即可运行。	Das Originalspiel lädt die JAR dieses Mods nicht ohne separaten Java-Patch. Der Lua-Teil läuft auch ohne sie.	El juego original no carga el JAR de este mod sin un parche Java aparte. Su Lua funciona sin él.
+No gameplay payload in the selected layout.	В выбранной версии мода нет игрового содержимого.	Wybrana wersja moda nie zawiera treści do gry.	所选版本中没有游戏内容。	Die gewählte Mod-Version enthält keine Spielinhalte.	La versión elegida del mod no tiene contenido jugable.
+Files are present, but none are scripts the runtime starts.	Файлы есть, но среди них нет запускаемых скриптов.	Pliki istnieją, ale nie ma wśród nich uruchamianych skryptów.	存在文件，但没有可由运行时启动的脚本。	Dateien sind vorhanden, aber keine startbaren Skripte.	Hay archivos, pero ninguno es un script que se pueda iniciar.
+Check at least one mod before saving a preset.	Отметьте хотя бы один мод, чтобы сохранить набор.	Zaznacz co najmniej jeden mod przed zapisaniem zestawu.	保存预设前请至少勾选一个模组。	Markiere mindestens einen Mod, bevor du ein Preset speicherst.	Marca al menos un mod antes de guardar un ajuste.
+My Modpack	Мой набор модов	Mój zestaw modów	我的模组包	Mein Modpack	Mi paquete de mods
+Save Mod Preset	Сохранить набор модов	Zapisz zestaw modów	保存模组预设	Mod-Preset speichern	Guardar ajuste de mods
+Preset name:	Название набора:	Nazwa zestawu:	预设名称：	Preset-Name:	Nombre del ajuste:
+Saved preset "{0}" ({1} mods).	Набор «{0}» сохранён (модов: {1}).	Zapisano zestaw „{0}” (mody: {1}).	已保存预设“{0}”（{1} 个模组）。	Preset „{0}“ gespeichert ({1} Mods).	Ajuste "{0}" guardado ({1} mods).
+Could not save preset: {0}	Не удалось сохранить набор: {0}	Nie udało się zapisać zestawu: {0}	无法保存预设：{0}	Preset konnte nicht gespeichert werden: {0}	No se pudo guardar el ajuste: {0}
+Deleted preset "{0}".	Набор «{0}» удалён.	Usunięto zestaw „{0}”.	已删除预设“{0}”。	Preset „{0}“ gelöscht.	Ajuste "{0}" eliminado.
+Preset: {0}	Набор: {0}	Zestaw: {0}	预设：{0}	Preset: {0}	Ajuste: {0}
+Could not load preset: {0}	Не удалось загрузить набор: {0}	Nie udało się wczytać zestawu: {0}	无法加载预设：{0}	Preset konnte nicht geladen werden: {0}	No se pudo cargar el ajuste: {0}
+Check at least one mod before exporting.	Отметьте хотя бы один мод для экспорта.	Zaznacz co najmniej jeden mod przed eksportem.	导出前请至少勾选一个模组。	Markiere vor dem Export mindestens einen Mod.	Marca al menos un mod antes de exportar.
+Export PZ:RE Mod List	Экспорт списка модов PZ:RE	Eksport listy modów PZ:RE	导出 PZ:RE 模组列表	PZ:RE-Mod-Liste exportieren	Exportar lista de mods de PZ:RE
+Import PZ:RE Mod List	Импорт списка модов PZ:RE	Import listy modów PZ:RE	导入 PZ:RE 模组列表	PZ:RE-Mod-Liste importieren	Importar lista de mods de PZ:RE
+Exported {0} mods to {1}.	Экспортировано модов: {0}, файл {1}.	Wyeksportowane mody: {0}, plik {1}.	已将 {0} 个模组导出到 {1}。	{0} Mods nach {1} exportiert.	{0} mods exportados a {1}.
+Export failed: {0}	Ошибка экспорта: {0}	Eksport nie powiódł się: {0}	导出失败：{0}	Export fehlgeschlagen: {0}	Error al exportar: {0}
+Import failed: {0}	Ошибка импорта: {0}	Import nie powiódł się: {0}	导入失败：{0}	Import fehlgeschlagen: {0}	Error al importar: {0}
+Wait for mod scan to finish first.	Дождитесь окончания поиска модов.	Poczekaj na zakończenie skanowania modów.	请先等待模组扫描完成。	Warte, bis die Mod-Suche abgeschlossen ist.	Espera a que termine la búsqueda de mods.
+Merged {0} mods from {1}.	Добавлено модов: {0} ({1}).	Dołączone mody: {0} ({1}).	已从 {1} 合并 {0} 个模组。	{0} Mods aus {1} hinzugefügt.	{0} mods combinados desde {1}.
+Loaded {0} mods from {1}.	Загружено модов: {0} ({1}).	Wczytane mody: {0} ({1}).	已从 {1} 加载 {0} 个模组。	{0} Mods aus {1} geladen.	{0} mods cargados desde {1}.
+{0} missing.	Отсутствует: {0}.	Brakuje: {0}.	缺少 {0} 个。	{0} fehlen.	Faltan {0}.
+Select your PZ: RE game folder first.	Сначала выберите папку PZ: RE.	Najpierw wybierz folder PZ: RE.	请先选择 PZ: RE 游戏文件夹。	Wähle zuerst den PZ: RE-Spielordner.	Selecciona primero la carpeta de PZ: RE.
+Check at least one mod to configure its sandbox options.	Отметьте хотя бы один мод, чтобы настроить песочницу.	Zaznacz co najmniej jeden mod, aby ustawić opcje sandboxa.	请至少勾选一个模组以配置其沙盒选项。	Markiere mindestens einen Mod, um seine Sandbox-Optionen einzustellen.	Marca al menos un mod para configurar sus opciones sandbox.
+Reading mod sandbox options...	Чтение настроек песочницы модов...	Wczytywanie opcji sandboxa modów...	正在读取模组沙盒选项...	Sandbox-Optionen der Mods werden gelesen...	Leyendo opciones sandbox de los mods...
+Loaded {0} mod sandbox option(s).	Загружено настроек песочницы: {0}.	Wczytane opcje sandboxa: {0}.	已加载 {0} 个模组沙盒选项。	{0} Sandbox-Option(en) geladen.	{0} opción(es) sandbox cargadas.
+Saved {0} mod sandbox override(s). Click Load mods or Launch PZ:RE to apply.	Сохранено изменений песочницы: {0}. Нажмите «Загрузить моды» или «Запустить PZ:RE», чтобы применить.	Zapisane zmiany sandboxa: {0}. Kliknij Wczytaj mody lub Uruchom PZ:RE, aby je zastosować.	已保存 {0} 项沙盒修改。点击“加载模组”或“启动 PZ:RE”以应用。	{0} Sandbox-Änderung(en) gespeichert. Klicke zum Anwenden auf „Mods laden“ oder „PZ:RE starten“.	{0} cambio(s) sandbox guardados. Pulsa Cargar mods o Iniciar PZ:RE para aplicarlos.
+Download and install the Faded Local Mod Installer to this folder?	Скачать и установить Faded Local Mod Installer в эту папку?	Pobrać i zainstalować Faded Local Mod Installer w tym folderze?	下载 Faded Local Mod Installer 并安装到此文件夹？	Faded Local Mod Installer herunterladen und in diesem Ordner installieren?	¿Descargar e instalar Faded Local Mod Installer en esta carpeta?
+Installing...	Установка...	Instalowanie...	正在安装...	Installation...	Instalando...
+Downloading Faded Local Mod Installer...	Загрузка Faded Local Mod Installer...	Pobieranie Faded Local Mod Installer...	正在下载 Faded Local Mod Installer...	Faded Local Mod Installer wird heruntergeladen...	Descargando Faded Local Mod Installer...
+Installed and launched Faded Local Mod Installer.	Faded Local Mod Installer установлен и запущен.	Zainstalowano i uruchomiono Faded Local Mod Installer.	已安装并启动 Faded Local Mod Installer。	Faded Local Mod Installer installiert und gestartet.	Faded Local Mod Installer instalado e iniciado.
+Downloaded installer, opening releases page.	Установщик скачан, открывается страница релизов.	Pobrano instalator, otwieranie strony wydań.	安装器已下载，正在打开发布页面。	Installer heruntergeladen, Release-Seite wird geöffnet.	Instalador descargado, abriendo la página de versiones.
+Could not download installer: {0}	Не удалось скачать установщик: {0}	Nie udało się pobrać instalatora: {0}	无法下载安装器：{0}	Installer konnte nicht heruntergeladen werden: {0}	No se pudo descargar el instalador: {0}
+Save	Сохранить	Zapisz	保存	Speichern	Guardar
+Cancel	Отмена	Anuluj	取消	Abbrechen	Cancelar
+Close	Закрыть	Zamknij	关闭	Schließen	Cerrar
+Could not copy logs	Не удалось скопировать логи	Nie udało się skopiować logów	无法复制日志	Logs konnten nicht kopiert werden	No se pudieron copiar los registros
+Check Profile mods and click Launch. The first report appears after mod startup. Play for at least five seconds for frame timings.	Включите «Профилировать моды» и нажмите «Запустить». Первый отчёт появится после запуска модов. Для замеров кадров поиграйте не менее пяти секунд.	Zaznacz „Profiluj mody” i kliknij Uruchom. Pierwszy raport pojawi się po starcie modów. Graj co najmniej pięć sekund, aby uzyskać pomiary klatek.	勾选“分析模组性能”并点击“启动”。模组启动后会出现第一份报告。至少游玩五秒才有帧耗时数据。	Aktiviere „Mods profilieren“ und klicke auf „Starten“. Der erste Bericht erscheint nach dem Mod-Start. Spiele mindestens fünf Sekunden für Frame-Messwerte.	Marca Perfilar mods y pulsa Iniciar. El primer informe aparece tras iniciarse los mods. Juega al menos cinco segundos para medir los fotogramas.
+Lua mod profiler	Профилировщик Lua-модов	Profiler modów Lua	Lua 模组性能分析	Lua-Mod-Profiler	Perfilador de mods Lua
+Mod compatibility report	Отчёт о совместимости модов	Raport zgodności modów	模组兼容性报告	Mod-Kompatibilitätsbericht	Informe de compatibilidad de mods
+Report copied to clipboard	Отчёт скопирован в буфер обмена	Raport skopiowano do schowka	报告已复制到剪贴板	Bericht in die Zwischenablage kopiert	Informe copiado al portapapeles
+Clipboard busy. Press Ctrl+A, then Ctrl+C to copy.	Буфер обмена занят. Нажмите Ctrl+A, затем Ctrl+C.	Schowek jest zajęty. Naciśnij Ctrl+A, a potem Ctrl+C.	剪贴板被占用。请按 Ctrl+A，然后按 Ctrl+C 复制。	Zwischenablage belegt. Drücke Strg+A und dann Strg+C.	Portapapeles ocupado. Pulsa Ctrl+A y luego Ctrl+C para copiar.
+Nothing has been uploaded. Check for personal details before pasting into a public GitHub issue. Tell us what happened, how to reproduce it and whether you started a new world or loaded a save.	Ничего не отправлено. Перед публикацией на GitHub проверьте отчёт на личные данные. Опишите, что произошло, как это повторить, и был ли это новый мир или сохранение.	Nic nie zostało wysłane. Przed wklejeniem na GitHub sprawdź, czy nie ma danych osobowych. Opisz, co się stało, jak to powtórzyć i czy był to nowy świat, czy zapis.	没有上传任何内容。粘贴到公开的 GitHub 问题之前，请检查个人信息。请说明发生了什么、如何重现，以及是新世界还是读取存档。	Es wurde nichts hochgeladen. Prüfe den Bericht vor dem Einfügen in ein öffentliches GitHub-Issue auf persönliche Daten. Beschreibe, was passiert ist, wie es sich wiederholen lässt und ob es eine neue Welt oder ein Spielstand war.	No se ha subido nada. Revisa si hay datos personales antes de pegarlo en GitHub. Cuéntanos qué pasó, cómo reproducirlo y si era un mundo nuevo o una partida guardada.
+Lua performance	Производительность Lua	Wydajność Lua	Lua 性能	Lua-Leistung	Rendimiento de Lua
+Phase averages can overlap. Profiling adds overhead. Reopen to refresh. Review IDs and filenames before sharing. Nothing is uploaded.	Средние значения фаз могут пересекаться. Профилирование замедляет игру. Откройте заново для обновления. Проверьте ID и имена файлов перед отправкой. Ничего не загружается в сеть.	Średnie faz mogą się nakładać. Profilowanie spowalnia grę. Otwórz ponownie, aby odświeżyć. Sprawdź ID i nazwy plików przed udostępnieniem. Nic nie jest wysyłane.	各阶段平均值可能重叠。性能分析会增加开销。重新打开以刷新。分享前请检查 ID 和文件名。不会上传任何内容。	Phasenmittelwerte können sich überschneiden. Profiling kostet Leistung. Zum Aktualisieren neu öffnen. Prüfe IDs und Dateinamen vor dem Teilen. Es wird nichts hochgeladen.	Las medias de las fases pueden solaparse. El perfilado reduce el rendimiento. Vuelve a abrir para actualizar. Revisa los ID y nombres de archivo antes de compartir. No se sube nada.
+Summary	Сводка	Podsumowanie	摘要	Übersicht	Resumen
+Full report	Полный отчёт	Pełny raport	完整报告	Voller Bericht	Informe completo
+Copy profile	Копировать профиль	Kopiuj profil	复制分析	Profil kopieren	Copiar perfil
+Profile copied to clipboard	Профиль скопирован в буфер обмена	Profil skopiowano do schowka	分析已复制到剪贴板	Profil in die Zwischenablage kopiert	Perfil copiado al portapapeles
+Report on GitHub	Сообщить на GitHub	Zgłoś na GitHub	在 GitHub 上报告	Auf GitHub melden	Informar en GitHub
+Export debug zip	Экспорт отладочного ZIP	Eksportuj ZIP z logami	导出调试 ZIP	Debug-ZIP exportieren	Exportar ZIP de depuración
+Saved {0}	Сохранено: {0}	Zapisano: {0}	已保存 {0}	{0} gespeichert	Guardado: {0}
+Could not export debug bundle	Не удалось экспортировать отладочный архив	Nie udało się wyeksportować archiwum	无法导出调试包	Debug-Paket konnte nicht exportiert werden	No se pudo exportar el paquete de depuración
+Bundle compatibility report, full loaded.tsv, dev-debug.log, crash dumps, and pzrbak.log into one zip for Discord or GitHub.	Собрать отчёт, loaded.tsv, dev-debug.log, отчёты о сбоях и pzrbak.log в один ZIP для Discord или GitHub.	Pakuje raport, loaded.tsv, dev-debug.log, raporty awarii i pzrbak.log do jednego ZIP dla Discorda lub GitHuba.	将兼容性报告、loaded.tsv、dev-debug.log、崩溃记录和 pzrbak.log 打包为一个 ZIP，用于 Discord 或 GitHub。	Packt Bericht, loaded.tsv, dev-debug.log, Absturzberichte und pzrbak.log in eine ZIP für Discord oder GitHub.	Reúne el informe, loaded.tsv, dev-debug.log, los informes de fallos y pzrbak.log en un ZIP para Discord o GitHub.
+Open log folder	Открыть папку логов	Otwórz folder logów	打开日志文件夹	Log-Ordner öffnen	Abrir carpeta de registros
+Could not open link or folder	Не удалось открыть ссылку или папку	Nie udało się otworzyć linku lub folderu	无法打开链接或文件夹	Link oder Ordner konnte nicht geöffnet werden	No se pudo abrir el enlace o la carpeta
+Gameplay timings by mod	Время в игре по модам	Czasy w grze według modów	各模组的游戏耗时	Spielzeiten nach Mod	Tiempos de juego por mod
+Avg ms	Средн. мс	Śr. ms	平均 ms	Ø ms	Media ms
+Peak ms	Пик, мс	Szczyt ms	峰值 ms	Spitze ms	Pico ms
+Frames ≥4 ms	Кадры ≥4 мс	Klatki ≥4 ms	≥4 ms 的帧	Frames ≥4 ms	Fotogramas ≥4 ms
+Query ms	Запросы, мс	Zapytania ms	查询 ms	Abfrage ms	Consulta ms
+Trait checks	Проверки черт	Sprawdzenia cech	特质检查	Merkmal-Prüfungen	Consultas de rasgos
+Slowest callback	Самый медленный вызов	Najwolniejsze wywołanie	最慢的回调	Langsamster Callback	Callback más lento
+Mean time per gameplay frame. Bars compare each average to the highest one.	Среднее время на кадр. Полосы сравнивают значения с наибольшим.	Średni czas na klatkę. Paski porównują wartości z najwyższą.	每个游戏帧的平均时间。条形图与最高平均值比较。	Mittlere Zeit pro Frame. Balken vergleichen mit dem höchsten Wert.	Tiempo medio por fotograma. Las barras comparan cada media con la más alta.
+Most time spent in this mod in a single frame.	Наибольшее время мода в одном кадре.	Najdłuższy czas moda w jednej klatce.	此模组在单帧中花费的最长时间。	Längste Zeit dieses Mods in einem Frame.	Tiempo máximo de este mod en un solo fotograma.
+Frames with at least four milliseconds of work by this mod.	Кадры, где мод занял не менее четырёх миллисекунд.	Klatki, w których mod zajął co najmniej cztery milisekundy.	此模组耗时至少四毫秒的帧数。	Frames mit mindestens vier Millisekunden Arbeit durch diesen Mod.	Fotogramas en los que este mod usó al menos cuatro milisegundos.
+Mean time per frame in VirtualQuery across bridge APIs. Included in Avg ms.	Среднее время VirtualQuery на кадр в API моста. Входит в среднее.	Średni czas VirtualQuery na klatkę w API mostu. Wliczony w średnią.	桥接 API 中每帧 VirtualQuery 的平均时间。已包含在平均 ms 中。	Mittlere VirtualQuery-Zeit pro Frame in den Bridge-APIs. In Ø ms enthalten.	Tiempo medio por fotograma en VirtualQuery en las API del puente. Incluido en la media.
+Total hasTrait and CharacterTraits.get calls during gameplay.	Всего вызовов hasTrait и CharacterTraits.get за игру.	Łączna liczba wywołań hasTrait i CharacterTraits.get podczas gry.	游戏期间 hasTrait 和 CharacterTraits.get 的调用总数。	Alle Aufrufe von hasTrait und CharacterTraits.get im Spiel.	Total de llamadas a hasTrait y CharacterTraits.get durante la partida.
+Gameplay FPS	FPS в игре	FPS w grze	游戏 FPS	Spiel-FPS	FPS en juego
+Native play	Сама игра	Sama gra	原生游戏	Spiel selbst	Juego nativo
+Bridge total	Мост всего	Most łącznie	桥接总计	Bridge gesamt	Total del puente
+Lua events	События Lua	Zdarzenia Lua	Lua 事件	Lua-Ereignisse	Eventos Lua
+Lua UI	Интерфейс Lua	Interfejs Lua	Lua 界面	Lua-Oberfläche	Interfaz Lua
+{0} frames     /     {1} over 16.67 ms     /     {2} missed timings          Sort by Peak ms to find spikes.	Кадров: {0}     /     дольше 16,67 мс: {1}     /     пропущено замеров: {2}          Сортируйте по пику, чтобы найти скачки.	Klatki: {0}     /     ponad 16,67 ms: {1}     /     pominięte pomiary: {2}          Sortuj według szczytu, aby znaleźć skoki.	{0} 帧     /     {1} 帧超过 16.67 ms     /     {2} 次漏测          按峰值 ms 排序以查找卡顿。	{0} Frames     /     {1} über 16,67 ms     /     {2} fehlende Messwerte          Nach Spitze sortieren, um Ausreißer zu finden.	{0} fotogramas     /     {1} de más de 16,67 ms     /     {2} mediciones perdidas          Ordena por pico para encontrar tirones.
+PZ: RE — Import Mod List	PZ: RE — Импорт списка модов	PZ: RE — Import listy modów	PZ: RE — 导入模组列表	PZ: RE — Mod-Liste importieren	PZ: RE — Importar lista de mods
+IMPORT MOD LIST	ИМПОРТ СПИСКА МОДОВ	IMPORT LISTY MODÓW	导入模组列表	MOD-LISTE IMPORTIEREN	IMPORTAR LISTA DE MODS
+{0} of {1} mods installed	Установлено модов: {0} из {1}	Zainstalowane mody: {0} z {1}	已安装 {0}/{1} 个模组	{0} von {1} Mods installiert	{0} de {1} mods instalados
+{0} missing	отсутствует: {0}	brakuje: {0}	缺少 {0} 个	{0} fehlen	faltan {0}
+{0} unresolved dependencies	нерешённых зависимостей: {0}	nierozwiązane zależności: {0}	{0} 个未解决的依赖项	{0} ungelöste Abhängigkeiten	{0} dependencias sin resolver
+MISSING MODS ({0}) — subscribe on Steam Workshop	НЕДОСТАЮЩИЕ МОДЫ ({0}) — подпишитесь в Steam Workshop	BRAKUJĄCE MODY ({0}) — zasubskrybuj w Steam Workshop	缺少的模组 ({0}) — 请在 Steam 创意工坊订阅	FEHLENDE MODS ({0}) — im Steam Workshop abonnieren	MODS QUE FALTAN ({0}) — suscríbete en Steam Workshop
+UNRESOLVED DEPENDENCIES ({0})	НЕРЕШЁННЫЕ ЗАВИСИМОСТИ ({0})	NIEROZWIĄZANE ZALEŻNOŚCI ({0})	未解决的依赖项 ({0})	UNGELÖSTE ABHÄNGIGKEITEN ({0})	DEPENDENCIAS SIN RESOLVER ({0})
+MATCHED MODS IN IMPORTED ORDER ({0})	НАЙДЕННЫЕ МОДЫ В ПОРЯДКЕ ИМПОРТА ({0})	ZNALEZIONE MODY W KOLEJNOŚCI IMPORTU ({0})	按导入顺序匹配的模组 ({0})	GEFUNDENE MODS IN IMPORTREIHENFOLGE ({0})	MODS ENCONTRADOS EN EL ORDEN IMPORTADO ({0})
+Replace selection	Заменить выбор	Zastąp wybór	替换选择	Auswahl ersetzen	Reemplazar selección
+Merge with current	Добавить к текущим	Połącz z obecnymi	与当前合并	Mit aktueller mischen	Combinar con la actual
+PZ: RE — Mod Sandbox Options	PZ: RE — Настройки песочницы модов	PZ: RE — Opcje sandboxa modów	PZ: RE — 模组沙盒选项	PZ: RE — Sandbox-Optionen der Mods	PZ: RE — Opciones sandbox de mods
+MOD SANDBOX OPTIONS	НАСТРОЙКИ ПЕСОЧНИЦЫ МОДОВ	OPCJE SANDBOXA MODÓW	模组沙盒选项	SANDBOX-OPTIONEN DER MODS	OPCIONES SANDBOX DE MODS
+Pre-configure mod sandbox settings before launching PZ: RE. Click a value cell to edit or toggle.	Настройте песочницу модов до запуска PZ: RE. Щёлкните значение, чтобы изменить его.	Ustaw sandbox modów przed uruchomieniem PZ: RE. Kliknij wartość, aby ją zmienić.	在启动 PZ: RE 之前预先配置模组沙盒设置。点击数值单元格进行编辑或切换。	Sandbox-Einstellungen vor dem Start von PZ: RE festlegen. Zum Ändern auf einen Wert klicken.	Configura el sandbox de los mods antes de iniciar PZ: RE. Haz clic en un valor para cambiarlo.
+Search:	Поиск:	Szukaj:	搜索：	Suche:	Buscar:
+Modified only	Только изменённые	Tylko zmienione	仅显示已修改	Nur geänderte	Solo modificadas
+Mod / Page	Мод / раздел	Mod / strona	模组 / 页面	Mod / Seite	Mod / Página
+Option	Параметр	Opcja	选项	Option	Opción
+Value	Значение	Wartość	数值	Wert	Valor
+Default	По умолчанию	Domyślnie	默认	Standard	Predeterminado
+default:	по умолчанию:	domyślnie:	默认：	Standard:	predeterminado:
+Reset	Сброс	Resetuj	重置	Reset	Reset
+Reset all to defaults	Сбросить всё	Przywróć domyślne	全部恢复默认	Alles zurücksetzen	Restablecer todo
+Save options	Сохранить	Zapisz opcje	保存选项	Optionen speichern	Guardar opciones
+All Mods	Все моды	Wszystkie mody	所有模组	Alle Mods	Todos los mods
+{0} options across {1} mod pages   ·   {2} modified	Параметров: {0}, разделов: {1}   ·   изменено: {2}	Opcje: {0}, strony modów: {1}   ·   zmienione: {2}	{1} 个模组页面共 {0} 个选项   ·   已修改 {2} 个	{0} Optionen auf {1} Mod-Seiten   ·   {2} geändert	{0} opciones en {1} páginas de mods   ·   {2} modificadas
+No custom sandbox options	Нет настроек песочницы	Brak opcji sandboxa	没有自定义沙盒选项	Keine eigenen Sandbox-Optionen	Sin opciones sandbox propias
+Select an option	Выберите параметр	Wybierz opcję	选择一个选项	Option auswählen	Selecciona una opción
+None of your currently checked mods declare custom sandbox-options.txt settings.	У отмеченных модов нет собственных настроек песочницы.	Zaznaczone mody nie mają własnych opcji sandboxa.	当前勾选的模组都没有自定义沙盒设置。	Keiner der markierten Mods hat eigene Sandbox-Einstellungen.	Ninguno de los mods marcados tiene opciones sandbox propias.
+Click any option to see its full description and default value. Click Value to toggle booleans/enums or edit numbers/text.	Щёлкните параметр, чтобы увидеть описание и значение по умолчанию. Щёлкните значение, чтобы переключить или изменить его.	Kliknij opcję, aby zobaczyć opis i wartość domyślną. Kliknij wartość, aby ją przełączyć lub edytować.	点击任意选项查看完整说明和默认值。点击数值可切换开关/枚举或编辑数字/文本。	Klicke auf eine Option für Beschreibung und Standardwert. Klicke auf den Wert, um ihn umzuschalten oder zu bearbeiten.	Haz clic en una opción para ver su descripción y valor predeterminado. Haz clic en el valor para cambiarlo o editarlo.
+Enabled (true)	Включено (true)	Włączone (true)	启用 (true)	Aktiviert (true)	Activado (true)
+Disabled (false)	Выключено (false)	Wyłączone (false)	禁用 (false)	Deaktiviert (false)	Desactivado (false)
+Shared cells only	Только общие ячейки	Tylko wspólne komórki	仅共享区块	Nur geteilte Zellen	Solo celdas compartidas
+Rescan	Обновить	Skanuj ponownie	重新扫描	Neu scannen	Reescanear
+Reset overrides	Сбросить изменения	Resetuj zmiany	重置修改	Änderungen verwerfen	Restablecer cambios
+Select a cell to inspect	Выберите ячейку	Wybierz komórkę	选择要查看的区块	Zelle auswählen	Selecciona una celda
+Map ownership tint	Цвет по картам	Kolor według mapy	按地图着色	Farbe nach Karte	Color por mapa
+8x8 chunk grid	Сетка чанков 8x8	Siatka chunków 8x8	8x8 区块网格	Raster	Cuadrícula de chunks 8x8
+Click any cell on the left grid to pre-render its merged terrain, buildings, and chunk boundaries.	Щёлкните ячейку слева, чтобы увидеть объединённый рельеф, здания и границы чанков.	Kliknij komórkę po lewej, aby zobaczyć połączony teren, budynki i granice chunków.	点击左侧任意区块，预览合并后的地形、建筑和区块边界。	Klicke links auf eine Zelle, um Gelände, Gebäude und Chunk-Grenzen zusammengeführt zu sehen.	Haz clic en una celda de la izquierda para ver su terreno, edificios y límites de chunks combinados.
+Scroll = Zoom | Drag = Pan | Click = Inspect   •   Teal = Single Map   •   Amber = Shared (Auto-Merge)   •   Red = Chunk Conflicts	Колесо = масштаб | Тянуть = сдвиг | Щелчок = просмотр   •   Бирюзовый = одна карта   •   Жёлтый = общая   •   Красный = конфликты	Kółko = zoom | Przeciągnij = przesuń | Klik = podgląd   •   Morski = jedna mapa   •   Bursztyn = wspólna   •   Czerwony = konflikty	滚轮 = 缩放 | 拖动 = 平移 | 点击 = 查看   •   青色 = 单一地图   •   琥珀色 = 共享（自动合并）   •   红色 = 区块冲突	Rad = Zoom | Ziehen = Bewegen | Klick = Ansehen   •   Türkis = eine Karte   •   Gelb = geteilt   •   Rot = Konflikte	Rueda = zoom | Arrastrar = mover | Clic = ver   •   Turquesa = un mapa   •   Ámbar = compartida   •   Rojo = conflictos
+OVERLAP RESOLUTION	РАЗРЕШЕНИЕ ПЕРЕСЕЧЕНИЙ	ROZWIĄZANIE NAKŁADANIA	重叠处理	ÜBERLAPPUNG AUFLÖSEN	RESOLVER SUPERPOSICIÓN
+Base: Auto (from map.info)	Основа: авто (из map.info)	Baza: auto (z map.info)	基础：自动（来自 map.info）	Basis: Auto (aus map.info)	Base: automática (map.info)
+Base: Overlay on Vanilla KY	Основа: поверх карты Кентукки	Baza: na mapie Kentucky	基础：叠加在原版肯塔基上	Basis: über Original-Kentucky	Base: sobre Kentucky original
+Base: Standalone (Hide Vanilla)	Основа: отдельно (без Кентукки)	Baza: osobna (bez Kentucky)	基础：独立（隐藏原版）	Basis: eigenständig (ohne Original)	Base: independiente (sin original)
+No map mods selected.	Моды с картами не выбраны.	Nie wybrano modów z mapami.	未选择地图模组。	Keine Karten-Mods ausgewählt.	No hay mods de mapas seleccionados.
+{0} map(s)  •  {1} custom cell(s)  •  {2} shared cell(s)	Карт: {0}  •  своих ячеек: {1}  •  общих: {2}	Mapy: {0}  •  własne komórki: {1}  •  wspólne: {2}	{0} 个地图  •  {1} 个自定义区块  •  {2} 个共享区块	{0} Karte(n)  •  {1} eigene Zelle(n)  •  {2} geteilte Zelle(n)	{0} mapa(s)  •  {1} celda(s) propias  •  {2} compartida(s)
+No custom map cells in current mod selection	В выбранных модах нет своих ячеек карты	Wybrane mody nie mają własnych komórek mapy	当前所选模组没有自定义地图区块	Keine eigenen Kartenzellen in der Mod-Auswahl	No hay celdas de mapa propias en la selección
+Enable one or more map mods on the Mods tab, then click Rescan.	Включите моды с картами на вкладке «Моды» и нажмите «Обновить».	Włącz mody z mapami w karcie Mody i kliknij Skanuj ponownie.	在“模组”选项卡中启用地图模组，然后点击“重新扫描”。	Aktiviere Karten-Mods im Tab „Mods“ und klicke auf „Neu scannen“.	Activa mods de mapas en la pestaña Mods y pulsa Reescanear.
+Cell {0}	Ячейка {0}	Komórka {0}	区块 {0}	Zelle {0}	Celda {0}
+SHARED — {0} maps	ОБЩАЯ — карт: {0}	WSPÓLNA — mapy: {0}	共享 — {0} 个地图	GETEILT — {0} Karten	COMPARTIDA — {0} mapas
+Auto — Chunk-Level Merge (Recommended)	Авто — объединение по чанкам (рекомендуется)	Auto — łączenie chunków (zalecane)	自动 — 按区块合并（推荐）	Auto — Chunks zusammenführen (empfohlen)	Automático — combinar por chunks (recomendado)
+Chunk Merge — Prefer {0} on conflicts	Объединение — при конфликте {0}	Łączenie — przy konflikcie {0}	区块合并 — 冲突时优先 {0}	Zusammenführen — bei Konflikt {0}	Combinar — preferir {0} en conflictos
+Whole Cell — Use {0} only	Вся ячейка — только {0}	Cała komórka — tylko {0}	整个区块 — 仅使用 {0}	Ganze Zelle — nur {0}	Celda completa — usar solo {0}
+Single-map cell (no overlap)	Одна карта (без пересечений)	Jedna mapa (bez nakładania)	单一地图区块（无重叠）	Nur eine Karte (keine Überlappung)	Celda de un solo mapa (sin superposición)
+Could not decode cell {0} (missing .lotheader/.lotpack or unsupported grid).	Не удалось прочитать ячейку {0} (нет .lotheader/.lotpack или неподдерживаемая сетка).	Nie udało się odczytać komórki {0} (brak .lotheader/.lotpack lub nieobsługiwana siatka).	无法解码区块 {0}（缺少 .lotheader/.lotpack 或网格不受支持）。	Zelle {0} nicht lesbar (.lotheader/.lotpack fehlt oder Raster nicht unterstützt).	No se pudo leer la celda {0} (falta .lotheader/.lotpack o cuadrícula no compatible).
+True 8x8 chunk conflicts: {0} (highlighted in red)	Конфликтов чанков 8x8: {0} (выделены красным)	Konflikty chunków 8x8: {0} (na czerwono)	8x8 区块冲突：{0}（红色标出）	8x8-Chunk-Konflikte: {0} (rot markiert)	Conflictos de chunks 8x8: {0} (en rojo)
+0 chunk conflicts — disjoint areas merge cleanly!	Конфликтов нет — области объединяются чисто!	Brak konfliktów — obszary łączą się czysto!	没有区块冲突 — 各区域可完整合并！	Keine Chunk-Konflikte — alles lässt sich sauber zusammenführen!	Sin conflictos: las zonas se combinan sin problemas.
+Single-map cell.	Одна карта.	Jedna mapa.	单一地图区块。	Nur eine Karte.	Celda de un solo mapa.
+Grid: {0}x{0} chunks ({1}x{2} tiles)   •   Vanilla preserved: {3}	Сетка: {0}x{0} чанков ({1}x{2} клеток)   •   Сохранено из оригинала: {3}	Siatka: {0}x{0} chunków ({1}x{2} pól)   •   Zachowane z oryginału: {3}	网格：{0}x{0} 区块（{1}x{2} 格）   •   保留原版：{3}	Raster: {0}x{0} Chunks ({1}x{2} Felder)   •   Original erhalten: {3}	Cuadrícula: {0}x{0} chunks ({1}x{2} casillas)   •   Original conservado: {3}
+No cell preview loaded.	Нет предпросмотра ячейки.	Brak podglądu komórki.	未加载区块预览。	Keine Zellvorschau geladen.	No hay vista previa de la celda.
+Checking item bakes...	Проверка предметов...	Sprawdzanie przedmiotów...	正在检查物品...	Gegenstände werden geprüft...	Comprobando objetos...
+Checking crafting recipes...	Проверка рецептов...	Sprawdzanie receptur...	正在检查制作配方...	Rezepte werden geprüft...	Comprobando recetas...
+Checking map bakes...	Проверка карт...	Sprawdzanie map...	正在检查地图...	Karten werden geprüft...	Comprobando mapas...
+Checking tile packs...	Проверка наборов тайлов...	Sprawdzanie pakietów kafelków...	正在检查图块包...	Tile-Pakete werden geprüft...	Comprobando paquetes de casillas...
+Checking wardrobe & outfits...	Проверка одежды...	Sprawdzanie ubrań...	正在检查服装...	Kleidung wird geprüft...	Comprobando ropa y conjuntos...
+Finalizing runtime profile...	Завершение подготовки профиля...	Kończenie przygotowania profilu...	正在完成运行配置...	Profil wird abgeschlossen...	Finalizando el perfil...
+Map [{0}: {1}]	Карта [{0}: {1}]	Mapa [{0}: {1}]	地图 [{0}：{1}]	Karte [{0}: {1}]	Mapa [{0}: {1}]
+Baking map [{0}: {1}]	Подготовка карты [{0}: {1}]	Przygotowanie mapy [{0}: {1}]	正在烘焙地图 [{0}：{1}]	Karte wird vorbereitet [{0}: {1}]	Preparando mapa [{0}: {1}]
+Map tiles & cells	тайлы и ячейки	kafelki i komórki	图块与区块	Tiles & Zellen	casillas y celdas
+Worldgen & trees	мир и деревья	świat i drzewa	世界生成与树木	Welt & Bäume	mundo y árboles
+Basements & worldmap	подвалы и карта мира	piwnice i mapa świata	地下室与世界地图	Keller & Weltkarte	sótanos y mapa del mundo
+Zombie pathfinding	пути зомби	ścieżki zombie	僵尸寻路	Zombie-Wegfindung	rutas de zombis
+BC7 texture atlas	атлас текстур BC7	atlas tekstur BC7	BC7 纹理图集	BC7-Texturatlas	atlas de texturas BC7
+world & tiles	мир и тайлы	świat i kafelki	世界与图块	Welt & Tiles	mundo y casillas
+already baked, skipping	уже готово, пропуск	już gotowe, pomijanie	已完成，跳过	bereits fertig, übersprungen	ya preparado, se omite
+done	готово	gotowe	完成	fertig	listo
+cells	ячеек	komórek	区块	Zellen	celdas
+left	осталось	pozostało	剩余	übrig	restante
+{0} startup script(s).	Скриптов запуска: {0}.	Skrypty startowe: {0}.	{0} 个启动脚本。	{0} Startskript(e).	{0} script(s) de inicio.

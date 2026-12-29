@@ -140,6 +140,7 @@ $resources = @(
     '/resource:' + (Join-Path $native 'third_party\lua\LICENSE.txt') + ',Pzre.LuaNotice'
     '/resource:' + (Join-Path $PSScriptRoot 'assets\stock-lua-api-42.23.0.tsv') + ',Pzre.StockLuaApi'
     '/resource:' + (Join-Path $PSScriptRoot 'assets\fork-ui.tsv') + ',Pzre.ForkUi'
+    '/resource:' + (Join-Path $PSScriptRoot 'assets\bridge-ui.tsv') + ',Pzre.BridgeUi'
     '/resource:' + (Join-Path $PSScriptRoot 'assets\display-labels.tsv') + ',Pzre.DisplayLabels'
     '/resource:' + $mark + ',Pzre.Mark'
     '/resource:' + (Join-Path $PSScriptRoot 'assets\pzre-re.png') + ',Pzre.Brand'

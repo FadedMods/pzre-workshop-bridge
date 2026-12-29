@@ -116,8 +116,8 @@ namespace PzreWorkshopBridge
             }
             var context = new Label {
                 Dock = DockStyle.Top, Height = 42, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
-                Text = session.Groups[1].Value + " frames     /     " + session.Groups[3].Value + " over 16.67 ms     /     " +
-                    session.Groups[4].Value + " missed timings          Sort by Peak ms to find spikes."
+                Text = BridgeText.F("{0} frames     /     {1} over 16.67 ms     /     {2} missed timings          Sort by Peak ms to find spikes.",
+                    session.Groups[1].Value, session.Groups[3].Value, session.Groups[4].Value)
             };
             panel.Controls.Add(table);
             panel.Controls.Add(context);

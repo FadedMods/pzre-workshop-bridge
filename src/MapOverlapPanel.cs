@@ -127,7 +127,43 @@ namespace PzreWorkshopBridge
 
         private readonly List<Tuple<CellMerger.OverlapMode, string>> comboItems = new List<Tuple<CellMerger.OverlapMode, string>>();
 
+        private static readonly string[] BaseWorldLabels = {
+            "Base: Auto (from map.info)",
+            "Base: Overlay on Vanilla KY",
+            "Base: Standalone (Hide Vanilla)"
+        };
+        private int mapCount;
+
         internal event Action RescanRequested;
+
+        // The window has already translated the fixed labels; this rebuilds the text made from map data.
+        internal void ApplyLanguage()
+        {
+            for (int i = 0; i < BaseWorldLabels.Length; i++)
+                baseWorldCombo.Items[i] = BridgeText.T(BaseWorldLabels[i]);
+            baseWorldCombo.Width = Math.Max(baseWorldCombo.Width, BaseWorldLabels.Max(label =>
+                TextRenderer.MeasureText(BridgeText.T(label), baseWorldCombo.Font).Width) + 26);
+            if (mapsRead) ShowSummary();
+            if (selectedCell != null) SelectCell(selectedCell);
+        }
+
+        private bool mapsRead;
+
+        private void ShowSummary()
+        {
+            if (mapCount < 0)
+            {
+                summaryLabel.Text = BridgeText.T("No map mods selected.");
+                return;
+            }
+            summaryLabel.Text = BridgeText.F("{0} map(s)  •  {1} custom cell(s)  •  {2} shared cell(s)",
+                mapCount, allCells.Count, allCells.Count(cell => cell.IsShared));
+            if (allCells.Count == 0)
+            {
+                cellTitle.Text = BridgeText.T("No custom map cells in current mod selection");
+                statsLabel.Text = BridgeText.T("Enable one or more map mods on the Mods tab, then click Rescan.");
+            }
+        }
 
         internal MapOverlapPanel()
         {
@@ -139,11 +175,7 @@ namespace PzreWorkshopBridge
             resetPoliciesBtn.FlatAppearance.BorderColor = Line;
 
             // Top bar
-            baseWorldCombo.Items.AddRange(new object[] {
-                "Base: Auto (from map.info)",
-                "Base: Overlay on Vanilla KY",
-                "Base: Standalone (Hide Vanilla)"
-            });
+            baseWorldCombo.Items.AddRange(BaseWorldLabels);
             baseWorldCombo.SelectedIndex = (int)CellMerger.LoadBaseWorldMode();
             baseWorldCombo.SelectedIndexChanged += (s, e) =>
             {
@@ -328,7 +360,9 @@ namespace PzreWorkshopBridge
 
             if (resolved == null || resolved.Length == 0)
             {
-                summaryLabel.Text = "No map mods selected.";
+                mapsRead = true;
+                mapCount = -1;
+                ShowSummary();
                 gridCanvas.Invalidate();
                 previewCanvas.Invalidate();
                 return 0;
@@ -350,7 +384,9 @@ namespace PzreWorkshopBridge
                 allCells.Add(entry);
             }
 
-            summaryLabel.Text = maps.Count + " map(s)  •  " + allCells.Count + " custom cell(s)  •  " + sharedCount + " shared cell(s)";
+            mapsRead = true;
+            mapCount = maps.Count;
+            ShowSummary();
             CenterGrid();
 
             // Auto-select first shared cell (or first custom cell) for instant visual feedback.
@@ -359,10 +395,8 @@ namespace PzreWorkshopBridge
                 SelectCell(first);
             else
             {
-                cellTitle.Text = "No custom map cells in current mod selection";
                 policyCombo.Items.Clear();
                 policyCombo.Enabled = false;
-                statsLabel.Text = "Enable one or more map mods on the Mods tab, then click Rescan.";
             }
 
             gridCanvas.Invalidate();
@@ -402,7 +436,7 @@ namespace PzreWorkshopBridge
         private void SelectCell(CellEntry cell)
         {
             selectedCell = cell;
-            cellTitle.Text = "Cell " + cell.Key + (cell.IsShared ? "  (SHARED — " + cell.Layers.Count + " maps)" : "  (" + cell.Layers[0].ModId + ")");
+            cellTitle.Text = BridgeText.F("Cell {0}", cell.Key) + "  (" + (cell.IsShared ? BridgeText.F("SHARED — {0} maps", cell.Layers.Count) : cell.Layers[0].ModId) + ")";
 
             updatingCombo = true;
             policyCombo.Items.Clear();
@@ -411,16 +445,16 @@ namespace PzreWorkshopBridge
             {
                 policyCombo.Enabled = true;
                 comboItems.Add(Tuple.Create(CellMerger.OverlapMode.AutoMerge, ""));
-                policyCombo.Items.Add("Auto — Chunk-Level Merge (Recommended)");
+                policyCombo.Items.Add(BridgeText.T("Auto — Chunk-Level Merge (Recommended)"));
                 foreach (var layer in cell.Layers)
                 {
                     comboItems.Add(Tuple.Create(CellMerger.OverlapMode.PreferOnConflict, layer.ModId));
-                    policyCombo.Items.Add("Chunk Merge — Prefer " + layer.ModId + " on conflicts");
+                    policyCombo.Items.Add(BridgeText.F("Chunk Merge — Prefer {0} on conflicts", layer.ModId));
                 }
                 foreach (var layer in cell.Layers)
                 {
                     comboItems.Add(Tuple.Create(CellMerger.OverlapMode.ForceWholeCell, layer.ModId));
-                    policyCombo.Items.Add("Whole Cell — Use " + layer.ModId + " only");
+                    policyCombo.Items.Add(BridgeText.F("Whole Cell — Use {0} only", layer.ModId));
                 }
 
                 CellMerger.MapOverlapPolicy active;
@@ -443,7 +477,7 @@ namespace PzreWorkshopBridge
             else
             {
                 policyCombo.Enabled = false;
-                policyCombo.Items.Add("Single-map cell (no overlap)");
+                policyCombo.Items.Add(BridgeText.T("Single-map cell (no overlap)"));
                 policyCombo.SelectedIndex = 0;
             }
             updatingCombo = false;
@@ -469,7 +503,7 @@ namespace PzreWorkshopBridge
             currentPreview = CellMerger.AnalyzeAndPreviewCell(vanH, vanP, selectedCell.Layers, policy);
             if (currentPreview == null)
             {
-                statsLabel.Text = "Could not decode cell " + selectedCell.Key + " (missing .lotheader/.lotpack or unsupported grid).";
+                statsLabel.Text = BridgeText.F("Could not decode cell {0} (missing .lotheader/.lotpack or unsupported grid).", selectedCell.Key);
                 previewCanvas.Invalidate();
                 return;
             }
@@ -480,10 +514,11 @@ namespace PzreWorkshopBridge
             var st = currentPreview.Stats;
             string modBreakdown = string.Join("   |   ", st.ChunksByMod.Select(kv => kv.Key + ": " + kv.Value));
             string conflictNote = st.ConflictChunks > 0
-                ? "True 8x8 chunk conflicts: " + st.ConflictChunks + " (highlighted in red)"
-                : (selectedCell.IsShared ? "0 chunk conflicts — disjoint areas merge cleanly!" : "Single-map cell.");
+                ? BridgeText.F("True 8x8 chunk conflicts: {0} (highlighted in red)", st.ConflictChunks)
+                : BridgeText.T(selectedCell.IsShared ? "0 chunk conflicts — disjoint areas merge cleanly!" : "Single-map cell.");
             statsLabel.Text =
-                "Grid: " + currentPreview.ChunksPerSide + "x" + currentPreview.ChunksPerSide + " chunks (" + currentPreview.ChunkW + "x" + currentPreview.ChunkH + " tiles)   •   Vanilla preserved: " + st.VanillaChunks + "\r\n" +
+                BridgeText.F("Grid: {0}x{0} chunks ({1}x{2} tiles)   •   Vanilla preserved: {3}",
+                    currentPreview.ChunksPerSide, currentPreview.ChunkW, currentPreview.ChunkH, st.VanillaChunks) + "\r\n" +
                 conflictNote + "\r\n" +
                 (string.IsNullOrEmpty(modBreakdown) ? "" : modBreakdown);
 
@@ -547,7 +582,7 @@ namespace PzreWorkshopBridge
 
             if (hoveredCell != null)
             {
-                string tip = "Cell " + hoveredCell.Key + "  (" + string.Join(" + ", hoveredCell.Layers.Select(l => l.ModId)) + ")";
+                string tip = BridgeText.F("Cell {0}", hoveredCell.Key) + "  (" + string.Join(" + ", hoveredCell.Layers.Select(l => l.ModId)) + ")";
                 using (var bg = new SolidBrush(Color.FromArgb(220, 14, 16, 20)))
                     g.FillRectangle(bg, 8, 8, Math.Min(r.Width - 16, tip.Length * 7 + 16), 24);
                 TextRenderer.DrawText(g, tip, Font, new Point(14, 11), Paper);
@@ -560,7 +595,7 @@ namespace PzreWorkshopBridge
             g.Clear(FieldBg);
             if (currentPreview == null || currentPreview.TerrainBitmap == null)
             {
-                TextRenderer.DrawText(g, "No cell preview loaded.", Font, previewCanvas.ClientRectangle,
+                TextRenderer.DrawText(g, BridgeText.T("No cell preview loaded."), Font, previewCanvas.ClientRectangle,
                     Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 return;
             }

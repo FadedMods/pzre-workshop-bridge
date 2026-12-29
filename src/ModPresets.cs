@@ -259,9 +259,9 @@ namespace PzreWorkshopBridge
                 Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Paper
             });
             header.Controls.Add(new Label {
-                Text = sourceName + "   ·   " + matchedIds.Count + " of " + totalCount + " mods installed" +
-                    (missingMods.Count > 0 ? "   ·   " + missingMods.Count + " missing" : "") +
-                    (unresolvedDeps.Count > 0 ? "   ·   " + unresolvedDeps.Count + " unresolved dependencies" : ""),
+                Text = sourceName + "   ·   " + BridgeText.F("{0} of {1} mods installed", matchedIds.Count, totalCount) +
+                    (missingMods.Count > 0 ? "   ·   " + BridgeText.F("{0} missing", missingMods.Count) : "") +
+                    (unresolvedDeps.Count > 0 ? "   ·   " + BridgeText.F("{0} unresolved dependencies", unresolvedDeps.Count) : ""),
                 AutoSize = true, Location = new Point(17, 38),
                 ForeColor = (missingMods.Count > 0 || unresolvedDeps.Count > 0) ? Warning : Muted
             });
@@ -275,19 +275,19 @@ namespace PzreWorkshopBridge
             var sb = new StringBuilder();
             if (missingMods.Count > 0)
             {
-                sb.AppendLine("=== MISSING MODS (" + missingMods.Count + ") — subscribe on Steam Workshop ===");
+                sb.AppendLine("=== " + BridgeText.F("MISSING MODS ({0}) — subscribe on Steam Workshop", missingMods.Count) + " ===");
                 foreach (var m in missingMods)
                     sb.AppendLine("  - " + m.Name + "  [" + m.ModId + (string.IsNullOrEmpty(m.WorkshopId) ? "" : " | Workshop " + m.WorkshopId) + "]");
                 sb.AppendLine();
             }
             if (unresolvedDeps.Count > 0)
             {
-                sb.AppendLine("=== UNRESOLVED DEPENDENCIES (" + unresolvedDeps.Count + ") ===");
+                sb.AppendLine("=== " + BridgeText.F("UNRESOLVED DEPENDENCIES ({0})", unresolvedDeps.Count) + " ===");
                 foreach (string dep in unresolvedDeps)
                     sb.AppendLine("  - " + dep);
                 sb.AppendLine();
             }
-            sb.AppendLine("=== MATCHED MODS IN IMPORTED ORDER (" + matchedIds.Count + ") ===");
+            sb.AppendLine("=== " + BridgeText.F("MATCHED MODS IN IMPORTED ORDER ({0})", matchedIds.Count) + " ===");
             for (int i = 0; i < matchedIds.Count; i++)
                 sb.AppendLine("  " + (i + 1) + ". " + matchedIds[i]);
             report.Text = sb.ToString();
@@ -324,6 +324,7 @@ namespace PzreWorkshopBridge
             Controls.Add(footerTop);
             Controls.Add(divider);
             Controls.Add(header);
+            BridgeText.Apply(this);
         }
 
         private static Button MakeButton(string text, bool primary, int width)

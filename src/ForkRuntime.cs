@@ -433,7 +433,7 @@ namespace PzreWorkshopBridge
             ForkInstall.WriteAtomic(profileFile, Encoding.ASCII.GetBytes(ProfileHeader + "\r\n"));
         }
 
-        internal Process Launch(byte[] profile = null, bool captureErrors = false, bool profileMods = false, bool safeVulkan = false, bool devDebug = false)
+        internal Process Launch(byte[] profile = null, bool captureErrors = false, bool profileMods = false, bool safeVulkan = false, bool devDebug = false, bool olderGpu = false)
         {
             EnsureInstalled();
             Install();
@@ -465,6 +465,12 @@ namespace PzreWorkshopBridge
                 info.EnvironmentVariables[LaunchProfileVariable] = fileName;
                 info.EnvironmentVariables["PZRE_WORKSHOP_MOD_PROFILER"] = profileMods ? "1" : "0";
                 info.EnvironmentVariables["PZRE_WORKSHOP_DEBUG"] = devDebug ? "1" : "0";
+                // "force" in the launcher's own environment also hides the features on a card that has them.
+                info.EnvironmentVariables["PZRE_WORKSHOP_OLDER_GPU"] = !olderGpu ? "0" :
+                    Environment.GetEnvironmentVariable("PZRE_WORKSHOP_OLDER_GPU") == "force" ? "force" : "1";
+                try { File.Delete(Path.Combine(runtimeFolder, "older-gpu.txt")); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
                 if (safeVulkan)
                 {
                     info.EnvironmentVariables["VK_LOADER_LAYERS_DISABLE"] = "~implicit~";
@@ -606,6 +612,13 @@ namespace PzreWorkshopBridge
                 hooks.Add(new ImportHook("PzreGetFileAttributesW", attrSlot, true, attrs));
             if (attrsEx.Length > 0)
                 hooks.Add(new ImportHook("PzreGetFileAttributesExW", attrExSlot, true, attrsEx));
+            // Passes straight through unless the launch asks for the older GPU option.
+            int vulkanSlot;
+            try { vulkanSlot = ImportSlot(original, "SDL2.dll", "SDL_Vulkan_GetVkGetInstanceProcAddr"); }
+            catch (InvalidDataException) { vulkanSlot = -1; }
+            int[] vulkan = vulkanSlot >= 0 ? IndirectCalls(original, vulkanSlot) : new int[0];
+            if (vulkan.Length > 0)
+                hooks.Add(new ImportHook("PzreVulkanLoader", vulkanSlot, true, vulkan));
             return hooks;
         }
 
