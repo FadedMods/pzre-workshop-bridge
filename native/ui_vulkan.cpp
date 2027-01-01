@@ -45,6 +45,19 @@ struct B1UiVulkanLayout {
 };
 
 constexpr B1UiVulkanLayout kB1Layout{};
+constexpr B1UiVulkanLayout kC7Layout{
+    0xcaead0, 0xcaead8, 0xcaef28,
+    0xefb230, 0xf2f230,
+    0xe87218, 0xef7218,
+    0x3e1170, 0x3e0b80, 0x3e31f0,
+    0x3e6d20, 0x3e6970, 0x671050,
+    0x9cd5a8, 0x9caf40, 0x9caf70, 0x9cc1e0
+};
+
+const B1UiVulkanLayout& uiVkLayout() noexcept
+{
+    return c7Layout() ? kC7Layout : kB1Layout;
+}
 
 struct GpuTextureDesc {
     int64_t type;       // 1 = 2D
@@ -240,48 +253,49 @@ bool ensureNativeGpuTexture(const unsigned char* image, void* context, int w, in
 
     uint64_t memAlign = 0;
     using TexMemReq = uint64_t (*)(const GpuTextureDesc*, uint64_t*, void*);
-    const uint64_t memSize = reinterpret_cast<TexMemReq>(image + kB1Layout.texMemReqRva)(&desc, &memAlign, context);
+    const auto& vkLayout = uiVkLayout();
+    const uint64_t memSize = reinterpret_cast<TexMemReq>(image + vkLayout.texMemReqRva)(&desc, &memAlign, context);
     if (memSize == 0)
         return false;
 
     uint64_t allocHandle = 0;
     uint64_t mappedOut = 0;
     using GpuAlloc = void (*)(uint64_t, uint64_t, uint64_t, const void*, const void*, uint64_t*, uint64_t*, void*);
-    reinterpret_cast<GpuAlloc>(image + kB1Layout.gpuAllocRva)(
+    reinterpret_cast<GpuAlloc>(image + vkLayout.gpuAllocRva)(
         1, memAlign, memSize,
-        image + kB1Layout.gpuAllocatorGlobalRva,
-        image + kB1Layout.allocLocRva,
+        image + vkLayout.gpuAllocatorGlobalRva,
+        image + vkLayout.allocLocRva,
         &mappedOut, &allocHandle, context);
     if (allocHandle == 0)
         return false;
 
     using TexCreate = uint64_t (*)(const GpuTextureDesc*, uint64_t, uint64_t, uint64_t, const void*, const void*, void*);
-    const uint64_t gpuTex = reinterpret_cast<TexCreate>(image + kB1Layout.texCreateRva)(
-        &desc, allocHandle, 0, 0, nullptr, image + kB1Layout.createLocRva, context);
+    const uint64_t gpuTex = reinterpret_cast<TexCreate>(image + vkLayout.texCreateRva)(
+        &desc, allocHandle, 0, 0, nullptr, image + vkLayout.createLocRva, context);
     if (gpuTex == 0)
         return false;
 
-    const auto imageCapacity = (kB1Layout.imageTableCountRva - kB1Layout.imageTableRva) / kImageStride;
+    const auto imageCapacity = (vkLayout.imageTableCountRva - vkLayout.imageTableRva) / kImageStride;
     const auto imgIndex = static_cast<uint32_t>(gpuTex & 0xffffffffull);
-    const auto imgCount = readVal<uint64_t>(image + kB1Layout.imageTableCountRva);
+    const auto imgCount = readVal<uint64_t>(image + vkLayout.imageTableCountRva);
     if (imgIndex >= imageCapacity || imgIndex >= imgCount)
         return false;
     const auto vkImg = reinterpret_cast<VkImage>(
-        readVal<uintptr_t>(image + kB1Layout.imageTableRva + static_cast<uintptr_t>(imgIndex) * kImageStride));
+        readVal<uintptr_t>(image + vkLayout.imageTableRva + static_cast<uintptr_t>(imgIndex) * kImageStride));
     if (!vkImg)
         return false;
 
     if (st.descriptorIndex == 0) {
         using DescAlloc = uint32_t (*)(void*);
-        st.descriptorIndex = reinterpret_cast<DescAlloc>(image + kB1Layout.descAllocRva)(context);
+        st.descriptorIndex = reinterpret_cast<DescAlloc>(image + vkLayout.descAllocRva)(context);
     }
     using DescBind = void (*)(uint32_t, uint64_t, const void*, void*);
-    reinterpret_cast<DescBind>(image + kB1Layout.descBindRva)(
-        st.descriptorIndex, gpuTex, image + kB1Layout.viewInfoRgba8Rva, context);
+    reinterpret_cast<DescBind>(image + vkLayout.descBindRva)(
+        st.descriptorIndex, gpuTex, image + vkLayout.viewInfoRgba8Rva, context);
 
     const NativeExtent extent{w, h};
     using RegisterImage = void (*)(uint32_t, uint32_t, const NativeExtent*, void*);
-    reinterpret_cast<RegisterImage>(image + kB1Layout.imguiRegisterImageRva)(
+    reinterpret_cast<RegisterImage>(image + vkLayout.imguiRegisterImageRva)(
         kModUiTextureId, st.descriptorIndex, &extent, context);
 
     st.gpuTextureHandle = gpuTex;
@@ -300,7 +314,7 @@ bool vulkanModUiSupported() noexcept
         wchar_t flag[2]{};
         return GetEnvironmentVariableW(L"PZRE_DISABLE_VULKAN_UI", flag, 2) == 1 && flag[0] == L'1';
     }();
-    return !disabled && b1Layout() && !uiState().failed;
+    return !disabled && (b1Layout() || c7Layout()) && !uiState().failed;
 }
 
 void publishVulkanModUiFrame(const uint8_t* bgraPremul, int width, int height,
@@ -384,16 +398,17 @@ bool prepareVulkanModUiQuad(const unsigned char* image, void* command, void* con
     }
 
     if (needUpload) {
-        const auto commandCapacity = (kB1Layout.commandPoolCountRva - kB1Layout.commandPoolRva) / kCommandStride;
+        const auto& vkLayout = uiVkLayout();
+        const auto commandCapacity = (vkLayout.commandPoolCountRva - vkLayout.commandPoolRva) / kCommandStride;
         const auto cmdIndex = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(command));
-        const auto cmdCount = readVal<uint64_t>(image + kB1Layout.commandPoolCountRva);
+        const auto cmdCount = readVal<uint64_t>(image + vkLayout.commandPoolCountRva);
         if (cmdIndex >= commandCapacity || cmdIndex >= cmdCount)
             return false;
         const auto cmdBuf = reinterpret_cast<VkCommandBuffer>(
-            readVal<uintptr_t>(image + kB1Layout.commandPoolRva + static_cast<uintptr_t>(cmdIndex) * kCommandStride));
-        const auto instance = reinterpret_cast<VkInstance>(readVal<uintptr_t>(image + kB1Layout.instanceRva));
-        const auto physical = reinterpret_cast<VkPhysicalDevice>(readVal<uintptr_t>(image + kB1Layout.physicalDeviceRva));
-        const auto device = reinterpret_cast<VkDevice>(readVal<uintptr_t>(image + kB1Layout.deviceRva));
+            readVal<uintptr_t>(image + vkLayout.commandPoolRva + static_cast<uintptr_t>(cmdIndex) * kCommandStride));
+        const auto instance = reinterpret_cast<VkInstance>(readVal<uintptr_t>(image + vkLayout.instanceRva));
+        const auto physical = reinterpret_cast<VkPhysicalDevice>(readVal<uintptr_t>(image + vkLayout.physicalDeviceRva));
+        const auto device = reinterpret_cast<VkDevice>(readVal<uintptr_t>(image + vkLayout.deviceRva));
         if (!cmdBuf || !instance || !physical || !device || !st.api.bind(instance, physical, device)) {
             st.failed = true;
             log("Vulkan UI compositor: failed to bind Vulkan API");

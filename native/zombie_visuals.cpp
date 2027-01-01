@@ -27,11 +27,13 @@ constexpr AppearanceLayout a56Appearance{
     0x2ff110, 0x2ff730, 0x304a90, 0x32aa10, 0x12f73b0, 0x12f7a58, 0x12f7250, 0x12f7528};
 constexpr AppearanceLayout b1Appearance{
     0x6343e0, 0x634a00, 0x639d60, 0x660350, 0x2fd7830, 0x2fd7ed8, 0x2fd76d0, 0x2fd79a8};
+constexpr AppearanceLayout c7Appearance{
+    0x704a00, 0x705020, 0x70a410, 0x730aa0, 0x3057ca0, 0x3058348, 0x3057b40, 0x3057e18};
 
 const AppearanceLayout& appearanceLayout() noexcept
 {
     if (eightELayout())
-        return pzre::b1Layout() ? b1Appearance : pzre::a56Layout() ? a56Appearance : pzre::d4Layout() ? d4Appearance : eightEAppearance;
+        return pzre::c7Layout() ? c7Appearance : pzre::b1Layout() ? b1Appearance : pzre::a56Layout() ? a56Appearance : pzre::d4Layout() ? d4Appearance : eightEAppearance;
     return f95Layout() ? f95Appearance : deb8Appearance;
 }
 constexpr size_t idsOffset = 0x28;
@@ -397,7 +399,7 @@ std::optional<uint16_t> workshopHumanSkin(std::string_view name, void* context) 
     alignas(8) const uint8_t look[0x12]{static_cast<uint8_t>(female), static_cast<uint8_t>(name[prefix] - '0'),
         static_cast<uint8_t>(hair)};
     using Skin = uint16_t (*)(const void*, void*);
-    const auto id = reinterpret_cast<Skin>(image() + FamilyRva{0x197580, 0x72f6e0, 0x3890b0, 0x34cc90}.current())(look, context);
+    const auto id = reinterpret_cast<Skin>(image() + FamilyRva{0x197580, 0x72f6e0, 0x3890b0, 0x34cc90, 0x409460}.current())(look, context);
     if (id >= read<int64_t>(image() + appearanceLayout().wardrobeTextureCount).value_or(0))
         return {};
     return id;

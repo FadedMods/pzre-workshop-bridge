@@ -28,7 +28,7 @@ constexpr int previewTargets = 16;
 constexpr uintptr_t deb8WindowTargetRva = 0x2cffb18;
 constexpr uintptr_t fiveAcWindowTargetRva = 0xbf8608;
 constexpr uintptr_t f95WindowTargetRva = 0x1254f68;
-constexpr FamilyRva familyWindowTargetRva{0x290b5d8, 0xc02e90, 0xef50f0, 0x2bc9c70};
+constexpr FamilyRva familyWindowTargetRva{0x290b5d8, 0xc02e90, 0xef50f0, 0x2bc9c70, 0x3066030};
 constexpr uint32_t worldTexture = 1;
 constexpr uint64_t clipCommand = 0;
 constexpr uint64_t imageCommand = 3;
@@ -69,11 +69,15 @@ constexpr PreviewLayout b1Preview{
     familyPlayerRva.b1, 0x3c3e50, 0x365670, 0x2bde070, 0x2be1a40, 0x2bcf858, 0x2bd8f20,
     0x2bc92c8, 0x2bc92d0, 0x2bc92e0, 0x2bf4510, 0x34bbe0, 0x2ef8d0, 0x302590, 0xe9fd0
 };
+constexpr PreviewLayout c7Preview{
+    familyPlayerRva.c7, 0x628680, 0x66faf0, 0x2c59b20, 0x2c5d510, 0x305b268, 0x3064930,
+    0x3064d48, 0x3064d50, 0x3064d60, 0x2c6fff0, 0x4083b0, 0x6bba10, 0x6ce5d0, 0x5fa330
+};
 
 const PreviewLayout& previewLayout() noexcept
 {
     if (eightELayout())
-        return pzre::b1Layout() ? b1Preview : pzre::a56Layout() ? a56Preview : pzre::d4Layout() ? d4Preview : eightEPreview;
+        return pzre::c7Layout() ? c7Preview : pzre::b1Layout() ? b1Preview : pzre::a56Layout() ? a56Preview : pzre::d4Layout() ? d4Preview : eightEPreview;
     if (f95Layout())
         return f95Preview;
     if (fiveAcLayout())

@@ -960,14 +960,14 @@ bool bindNativeWeapons(JNIEnv* env) noexcept
 }
 
 namespace {
-// 1b6561cfb RVAs for firearm tracer hook and native window smash sequence.
-constexpr uintptr_t b1TracerStartRva = 0x47a040;
-constexpr uintptr_t b1WindowFlagsRva = 0x6c9c30;
-constexpr uintptr_t b1WindowSmashSoundRva = 0x320a10;
-constexpr uintptr_t b1WindowSetVariantRva = 0x6cb4c0;
-constexpr uintptr_t b1HouseAlarmWindowRva = 0x3b9020;
-constexpr uintptr_t b1EmitWorldSoundRva = 0x71c460;
-constexpr uintptr_t b1SpawnBrokenGlassRva = 0x572160;
+// 1b6561cfb / c7d4c2dc2 RVAs for firearm tracer hook and native window smash sequence.
+uintptr_t tracerStartRva() noexcept { return c7Layout() ? 0x481180 : 0x47a040; }
+uintptr_t windowFlagsRva() noexcept { return c7Layout() ? 0x588fc0 : 0x6c9c30; }
+uintptr_t windowSmashSoundRva() noexcept { return c7Layout() ? 0x6ef330 : 0x320a10; }
+uintptr_t windowSetVariantRva() noexcept { return c7Layout() ? 0x58a7c0 : 0x6cb4c0; }
+uintptr_t houseAlarmWindowRva() noexcept { return c7Layout() ? 0x53aa50 : 0x3b9020; }
+uintptr_t emitWorldSoundRva() noexcept { return c7Layout() ? 0x260f20 : 0x71c460; }
+uintptr_t spawnBrokenGlassRva() noexcept { return c7Layout() ? 0x619230 : 0x572160; }
 constexpr uint8_t b1WindowSmashedBit = 0x40; // variant 7 -> 1 << (7 - 1)
 constexpr uint8_t b1WindowSmashedVariant = 7;
 
@@ -979,7 +979,7 @@ static_assert(sizeof(PackedVec2f) == 8);
 
 void breakWindowsAlongBulletRay(const unsigned char* image, unsigned char* actor, float range, void* context) noexcept
 {
-    if (!image || !actor || !context || !b1Layout())
+    if (!image || !actor || !context || !(b1Layout() || c7Layout()))
         return;
     float rawX = 0.f, rawY = 0.f, dirX = 0.f, dirY = 0.f;
     int32_t tileZ = 0;
@@ -1008,12 +1008,12 @@ void breakWindowsAlongBulletRay(const unsigned char* image, unsigned char* actor
     using EmitSoundFn = void (*)(const int32_t*, int32_t, int32_t, int32_t, float, float, void*);
     using SpawnGlassFn = int64_t (*)(int64_t, int64_t, int64_t, uint8_t, PackedVec2f, int64_t*, void*);
 
-    const auto readFlags = reinterpret_cast<ReadFlagsFn>(image + b1WindowFlagsRva);
-    const auto smashSound = reinterpret_cast<SmashSoundFn>(image + b1WindowSmashSoundRva);
-    const auto setVariant = reinterpret_cast<SetVariantFn>(image + b1WindowSetVariantRva);
-    const auto houseAlarm = reinterpret_cast<HouseAlarmFn>(image + b1HouseAlarmWindowRva);
-    const auto emitSound = reinterpret_cast<EmitSoundFn>(image + b1EmitWorldSoundRva);
-    const auto spawnGlass = reinterpret_cast<SpawnGlassFn>(image + b1SpawnBrokenGlassRva);
+    const auto readFlags = reinterpret_cast<ReadFlagsFn>(image + windowFlagsRva());
+    const auto smashSound = reinterpret_cast<SmashSoundFn>(image + windowSmashSoundRva());
+    const auto setVariant = reinterpret_cast<SetVariantFn>(image + windowSetVariantRva());
+    const auto houseAlarm = reinterpret_cast<HouseAlarmFn>(image + houseAlarmWindowRva());
+    const auto emitSound = reinterpret_cast<EmitSoundFn>(image + emitWorldSoundRva());
+    const auto spawnGlass = reinterpret_cast<SpawnGlassFn>(image + spawnBrokenGlassRva());
 
     int tx = static_cast<int>(std::floor(startX));
     int ty = static_cast<int>(std::floor(startY));
@@ -1103,9 +1103,9 @@ extern "C" __declspec(dllexport) void PzreFirearmTracer(
     unsigned char* actor, const void* gunDef, float range, uint64_t hitTarget, uint8_t hitFlag, void* context)
 {
     const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
-    if (image && pzre::b1Layout()) {
+    if (image && (pzre::b1Layout() || pzre::c7Layout())) {
         using TracerStartFn = void (*)(unsigned char*, const void*, float, uint64_t, uint8_t, void*);
-        reinterpret_cast<TracerStartFn>(image + pzre::b1TracerStartRva)(actor, gunDef, range, hitTarget, hitFlag, context);
+        reinterpret_cast<TracerStartFn>(image + pzre::tracerStartRva())(actor, gunDef, range, hitTarget, hitFlag, context);
         __try {
             pzre::breakWindowsAlongBulletRay(image, actor, range, context);
         } __except (EXCEPTION_EXECUTE_HANDLER) {

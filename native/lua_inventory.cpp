@@ -77,8 +77,8 @@ constexpr InventoryLayout f95Inventory{
     0x363220, 0x3619c0, 0x70ffd0
 };
 // Offsets within world_items and world_containers come from pz_item.odin.
-constexpr FamilyRva familyItems{0x2c2cbf8, 0x294b4b8, 0xf15158, 0x2bf5548};
-constexpr FamilyRva familyContainers{0x2c2cd40, 0x294b600, 0xf152a0, 0x2bf5690};
+constexpr FamilyRva familyItems{0x2c2cbf8, 0x294b4b8, 0xf15158, 0x2bf5548, 0x2c71028};
+constexpr FamilyRva familyContainers{0x2c2cd40, 0x294b600, 0xf152a0, 0x2bf5690, 0x2c71170};
 constexpr InventoryLayout eightEInventory{
     familyPlayerRva.eightE, familyContainers.eightE + 0xa0, familyContainers.eightE + 0x28,
     familyItems.eightE, familyItems.eightE + 0x28, familyItems.eightE + 0x50, familyItems.eightE + 0x78, familyItems.eightE + 0xa0,
@@ -99,6 +99,11 @@ constexpr InventoryLayout b1Inventory{
     familyItems.b1, familyItems.b1 + 0x28, familyItems.b1 + 0x50, familyItems.b1 + 0x78, familyItems.b1 + 0xa0,
     familyItems.b1 + 0x120, 0x2bf5470, 0x2aad70, 0x2aa830, 0x718080
 };
+constexpr InventoryLayout c7Inventory{
+    familyPlayerRva.c7, familyContainers.c7 + 0xa0, familyContainers.c7 + 0x28,
+    familyItems.c7, familyItems.c7 + 0x28, familyItems.c7 + 0x50, familyItems.c7 + 0x78, familyItems.c7 + 0xa0,
+    familyItems.c7 + 0x120, 0x2c70f50, 0x1a2480, 0x1a0e10, 0x20c2d0
+};
 
 const InventoryLayout& layout() noexcept
 {
@@ -109,7 +114,7 @@ const InventoryLayout& layout() noexcept
     if (f95Layout())
         return f95Inventory;
     if (eightELayout())
-        return pzre::b1Layout() ? b1Inventory : pzre::a56Layout() ? a56Inventory : pzre::d4Layout() ? d4Inventory : eightEInventory;
+        return pzre::c7Layout() ? c7Inventory : pzre::b1Layout() ? b1Inventory : pzre::a56Layout() ? a56Inventory : pzre::d4Layout() ? d4Inventory : eightEInventory;
     if (deb8Layout())
         return deb8Inventory;
     return de755WorldLayout() ? de755Inventory : legacyInventory;
@@ -148,13 +153,15 @@ constexpr InventoryOperations a56Operations{
     0x48b920, 0x48c690, 0x6f22c0, familyContainers.a56 + 0x78, familyContainers.a56 + 0x140};
 constexpr InventoryOperations b1Operations{
     0x2a64f0, 0x2a7910, 0x5bf790, familyContainers.b1 + 0x78, familyContainers.b1 + 0x140};
+constexpr InventoryOperations c7Operations{
+    0x19ce60, 0x19eaa0, 0x2a54e0, familyContainers.c7 + 0x78, familyContainers.c7 + 0x140};
 
 const InventoryOperations& inventoryOperations() noexcept
 {
     if (f95Layout())
         return f95Operations;
     if (eightELayout())
-        return pzre::b1Layout() ? b1Operations : pzre::a56Layout() ? a56Operations : pzre::d4Layout() ? d4Operations : eightEOperations;
+        return pzre::c7Layout() ? c7Operations : pzre::b1Layout() ? b1Operations : pzre::a56Layout() ? a56Operations : pzre::d4Layout() ? d4Operations : eightEOperations;
     if (fiveAcLayout())
         return fiveAcOperations;
     return deb8Layout() ? deb8Operations : ef4Operations;
@@ -214,7 +221,10 @@ constexpr TownInventoryAddresses a56TownInventory{
 constexpr TownInventoryAddresses b1TownInventory{
     0x2bf5820, 0x2be1d30, familyContainers.b1, familyContainers.b1 + 0xf0, familyItems.b1 + 0xf8, 0x11ad30, 0x11d810,
     0x2be1cb8, familyContainers.b1 + 0xc8, 0, 0x3fc2d0};
-constexpr FamilyRva familyContainerTypeNames{0x2c19478, 0x2937d08, 0xf019a8, 0x2be1cd8};
+constexpr TownInventoryAddresses c7TownInventory{
+    0x2c71300, 0x2c5d800, familyContainers.c7, familyContainers.c7 + 0xf0, familyItems.c7 + 0xf8, 0x7bd9b0, 0x7c0490,
+    0x2c5d788, familyContainers.c7 + 0xc8, 0, 0x7c73c0};
+constexpr FamilyRva familyContainerTypeNames{0x2c19478, 0x2937d08, 0xf019a8, 0x2be1cd8, 0x2c5d7a8};
 
 bool stockInventoryViewsAvailable() noexcept
 {
@@ -230,7 +240,7 @@ const TownInventoryAddresses& townAddresses() noexcept
     if (f95Layout())
         return f95TownInventory;
     if (eightELayout())
-        return pzre::b1Layout() ? b1TownInventory : pzre::a56Layout() ? a56TownInventory : pzre::d4Layout() ? d4TownInventory : eightETownInventory;
+        return pzre::c7Layout() ? c7TownInventory : pzre::b1Layout() ? b1TownInventory : pzre::a56Layout() ? a56TownInventory : pzre::d4Layout() ? d4TownInventory : eightETownInventory;
     if (deb8Layout())
         return deb8TownInventory;
     return ef4Layout() ? ef4TownInventory : de755TownInventory;
@@ -246,8 +256,8 @@ constexpr uint32_t suspendedHolder = 0x80000000;
 constexpr int maxContainerCapacity = 10000;
 constexpr uintptr_t fiveAcContainerWeightReductions = 0xc13260;
 constexpr uintptr_t f95EnsureFloorContainerRva = 0x368660;
-constexpr FamilyRva familyEnsureFloorContainerRva{0x663320, 0x2fc660, 0x4952d0, 0x2afea0};
-constexpr FamilyRva familyNewContainerRva{0x659f90, 0x2f32d0, 0x48beb0, 0x2a6fc0};
+constexpr FamilyRva familyEnsureFloorContainerRva{0x663320, 0x2fc660, 0x4952d0, 0x2afea0, 0x1a5440};
+constexpr FamilyRva familyNewContainerRva{0x659f90, 0x2f32d0, 0x48beb0, 0x2a6fc0, 0x19d3f0};
 constexpr float eightEPlayerInventoryCapacity = 50.f;
 
 struct Array {
@@ -629,7 +639,7 @@ constexpr size_t itemFluidAmount = 0x0c;
 constexpr size_t itemFluidTypes = 0x16;
 constexpr size_t itemFluidFractions = 0x1e;
 constexpr size_t itemFluidMixtureSize = 24;
-inline size_t itemFluidBonusOffset() noexcept { return b1Layout() ? 0xa9 : 0xa5; }
+inline size_t itemFluidBonusOffset() noexcept { return (b1Layout() || c7Layout()) ? 0xa9 : 0xa5; }
 constexpr float packedFluidFraction = 65535.f;
 constexpr uint8_t foodKind = 3;
 constexpr uint8_t drainableKind = 6;

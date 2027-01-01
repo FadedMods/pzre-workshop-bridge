@@ -239,6 +239,7 @@ bool f95Layout() noexcept;
 bool eightELayout() noexcept;
 bool d4Layout() noexcept;
 bool b1Layout() noexcept;
+bool c7Layout() noexcept;
 bool a56Layout() noexcept;
 // 1b6561cfb's launch image widens town chunk keys from 13 to 15 bits, so mega-maps can use
 // 32,768 chunks / 262,144 tiles on each axis. Older layouts stay at the original 8,192 / 65,536.
@@ -250,7 +251,8 @@ struct FamilyRva {
     uintptr_t d4;
     uintptr_t a56;
     uintptr_t b1;
-    uintptr_t current() const noexcept { return b1Layout() ? b1 : a56Layout() ? a56 : d4Layout() ? d4 : eightE; }
+    uintptr_t c7;
+    uintptr_t current() const noexcept { return c7Layout() ? c7 : b1Layout() ? b1 : a56Layout() ? a56 : d4Layout() ? d4 : eightE; }
 };
 bool bridgeLayout() noexcept;
 bool townWorldLayout() noexcept;

@@ -32,10 +32,10 @@ struct Square {
 };
 static_assert(sizeof(Square) == 20);
 
-constexpr uintptr_t cutBuildingsRva = 0x558680;
-constexpr uintptr_t squareRva = 0x4e0350;
-constexpr uintptr_t buildingAtRva = 0x5575f0; // town_building_at
-constexpr uintptr_t worldGenRva = 0x2f29200;   // town_world_gen: a chunk came or went
+uintptr_t cutBuildingsRva() noexcept { return c7Layout() ? 0x4cd00 : 0x558680; }
+uintptr_t squareRva() noexcept { return c7Layout() ? 0x4b2000 : 0x4e0350; }
+uintptr_t buildingAtRva() noexcept { return c7Layout() ? 0x4ac00 : 0x5575f0; } // town_building_at
+uintptr_t worldGenRva() noexcept { return c7Layout() ? 0x2fb27c0 : 0x2f29200; } // town_world_gen: a chunk came or went
 constexpr uint8_t floorFlag = 1, wallFlags = 4 | 8, presentFlag = 128;
 constexpr int reach = 8;          // tiles past the building's rooms that are searched
 constexpr int maxSide = 320;
@@ -87,8 +87,8 @@ void rebuild(const unsigned char* image, int64_t level, void* context)
     };
     using ReadSquare = bool (*)(int64_t, int64_t, int64_t, Square*, void*);
     using BuildingAt = uint64_t (*)(int64_t, int64_t, int64_t, void*);
-    const auto readSquare = reinterpret_cast<ReadSquare>(image + squareRva);
-    const auto buildingAt = reinterpret_cast<BuildingAt>(image + buildingAtRva);
+    const auto readSquare = reinterpret_cast<ReadSquare>(image + squareRva());
+    const auto buildingAt = reinterpret_cast<BuildingAt>(image + buildingAtRva());
     const auto square = [&](int64_t x, int64_t y, int64_t z) {
         Square s{};
         if (!readSquare(x, y, z, &s, context) || !(s.flags & presentFlag))
@@ -193,14 +193,14 @@ extern "C" __declspec(dllexport) void* PzreCutBuildings(void* ids, int64_t level
 {
     using Cut = void* (*)(void*, int64_t, const void*, uint8_t, int64_t, int64_t, void*, Rects*, void*);
     static const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
-    void* result = reinterpret_cast<Cut>(image + cutBuildingsRva)(ids, level, points, peek, peekX, peekY, bounds, hide, context);
+    void* result = reinterpret_cast<Cut>(image + cutBuildingsRva())(ids, level, points, peek, peekX, peekY, bounds, hide, context);
     // Below ground the level above is the land itself, which has floor and no building everywhere.
     if (level < 0 || !hide || !hide->data || hide->size <= 0 || hide->size > 65536)
         return result;
     try {
         auto& c = cache;
         uint64_t generation = 0;
-        std::memcpy(&generation, image + worldGenRva, sizeof generation);
+        std::memcpy(&generation, image + worldGenRva(), sizeof generation);
         const bool same = c.level == level &&
             c.input.size() == static_cast<size_t>(hide->size) &&
             std::memcmp(c.input.data(), hide->data, c.input.size() * sizeof(Rect)) == 0;

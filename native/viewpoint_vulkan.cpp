@@ -41,9 +41,17 @@ constexpr VulkanCompositeLayout b1VulkanLayout{
     0xdf69a0, 0xe669a0,
     0x2bc99f0, 0x2bc9c70
 };
+constexpr VulkanCompositeLayout c7VulkanLayout{
+    0xcaead0, 0xcaead8, 0xcaef28,
+    0xefb230, 0xf2f230,
+    0xe87218, 0xef7218,
+    0x3065da0, 0x3066030
+};
 
 const VulkanCompositeLayout* activeVulkanLayout() noexcept
 {
+    if (c7Layout())
+        return &c7VulkanLayout;
     if (b1Layout())
         return &b1VulkanLayout;
     if (a56Layout())

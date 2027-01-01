@@ -5211,7 +5211,7 @@ private:
         // Kahlua's GameTime exposes zero-based calendar fields.
         const auto& clock = checkedClock(l);
         const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
-        const auto* sandbox = image + FamilyRva{0x2f59548, 0x2c77e08, 0x1241eb8, 0x2f22318}.current();
+        const auto* sandbox = image + FamilyRva{0x2f59548, 0x2c77e08, 0x1241eb8, 0x2f22318, 0x2fab8a8}.current();
         SYSTEMTIME date{};
         date.wYear = 1993;
         date.wMonth = sandbox[0x15] >= 1 && sandbox[0x15] <= 12 ? sandbox[0x15] : 7;

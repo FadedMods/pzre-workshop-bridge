@@ -25,6 +25,7 @@ namespace PzreWorkshopBridge
         private const string D4Hash = "1cbdbc918d74e95fb015aec6c04b497b208e2271695d261f63f696b7a43bb678";
         private const string EightEHash = "96e2cd3e3966de92f11d9c9155b3210c0b2248c7c1ae49cf3172b029a87efe50";
         private const string B1Hash = "566428e4ff5e16352e67b98ee2e003d5ef9271a89eb44c3c20eb1482f09300e1";
+        private const string C7Hash = "a8c6583fd2b19d11977f092ec195745d56d6f0e8f6598484439898bc0b6fab89";
         private const string A56Hash = "c35d3ae0e0bb283645ad4f1c54cd42a531b05625eb443a32eb7c67b3fd48045c";
 
         private sealed class ImportHook
@@ -223,11 +224,11 @@ namespace PzreWorkshopBridge
                 }
             }
             string layout = File.ReadAllText(Path.Combine(runtimeFolder, "layout.txt")).Trim();
-            bool decemberBuild = layout == "8e26fe268" || layout == "d4f04ee7b" || layout == "a56fb6516" || layout == "1b6561cfb";
+            bool decemberBuild = layout == "8e26fe268" || layout == "d4f04ee7b" || layout == "a56fb6516" || layout == "1b6561cfb" || layout == "c7d4c2dc2";
             bool mappedUi = layout == "deb8f98f7" || layout == "5ac21e1a8" || layout == "f95f254a1" || decemberBuild;
             if (decemberBuild) rows.AddRange(WardrobeBake.ScriptOutfits(resolved));
             if ((replaceNativeUi || classicVanillaUi) && !mappedUi)
-                throw new InvalidOperationException("Replacing the native interface requires a mapped UI build (deb8f98f7, 5ac21e1a8, f95f254a1, 8e26fe268, d4f04ee7b, a56fb6516, or 1b6561cfb).");
+                throw new InvalidOperationException("Replacing the native interface requires a mapped UI build (deb8f98f7, 5ac21e1a8, f95f254a1, 8e26fe268, d4f04ee7b, a56fb6516, 1b6561cfb, or c7d4c2dc2).");
             if (mappedUi)
                 rows.Add(classicVanillaUi ? "ui\tclassic" : (replaceNativeUi ? "ui\tmod" : "ui\tfork"));
             if (!StockTranslations.Codes.Contains(language))
@@ -336,7 +337,7 @@ namespace PzreWorkshopBridge
             Dictionary<string, string> aliases;
             BakeProgress.Report("Checking item bakes...", 0.03);
             rows.AddRange(ItemBake.Prepare(root, runtimeFolder, catalog, resolved, out items, out aliases));
-            if (layout == "1b6561cfb" || layout == "a56fb6516" || layout == "d4f04ee7b" || layout == "8e26fe268" || layout == "5ac21e1a8")
+            if (layout == "c7d4c2dc2" || layout == "1b6561cfb" || layout == "a56fb6516" || layout == "d4f04ee7b" || layout == "8e26fe268" || layout == "5ac21e1a8")
                 rows.AddRange(ItemBake.ModelRows(resolved));
             BakeProgress.Report("Checking crafting recipes...", 0.06);
             rows.AddRange(CraftingBake.Prepare(root, runtimeFolder, catalog, resolved, aliases, out crafting));
@@ -347,7 +348,7 @@ namespace PzreWorkshopBridge
             }
             // These builds load the TWNC 6 / TWPG 1 / TWND 2 trio through the asset redirects.
             bool mapBakedTown = false;
-            if (layout == "1b6561cfb" || layout == "a56fb6516" || layout == "d4f04ee7b")
+            if (layout == "c7d4c2dc2" || layout == "1b6561cfb" || layout == "a56fb6516" || layout == "d4f04ee7b")
             {
                 BakeProgress.Report("Checking map bakes...", 0.08);
                 var mapRows = MapBake.Prepare(root, runtimeFolder, catalog, resolved, out maps).ToList();
@@ -356,7 +357,7 @@ namespace PzreWorkshopBridge
             }
             // Only run standalone TownTileBake when MapBake did not already bake a unified town catalog/atlas/depth set.
             if (!mapBakedTown && (layout == "ef4deb575" || layout == "deb8f98f7" ||
-                layout == "d4f04ee7b" || layout == "a56fb6516" || layout == "1b6561cfb"))
+                layout == "d4f04ee7b" || layout == "a56fb6516" || layout == "1b6561cfb" || layout == "c7d4c2dc2"))
             {
                 BakeProgress.Report("Checking tile packs...", 0.88);
                 rows.AddRange(TownTileBake.Prepare(root, runtimeFolder, resolved, out tiles));
@@ -556,6 +557,8 @@ namespace PzreWorkshopBridge
                 return "d4f04ee7b";
             if (hash == B1Hash)
                 return "1b6561cfb";
+            if (hash == C7Hash)
+                return "c7d4c2dc2";
             if (hash == A56Hash)
                 return "a56fb6516";
             throw new InvalidDataException("Unsupported PZ:RE build (pz.exe SHA-256 " + hash + "). Update the Workshop Bridge before launching this build.");
@@ -1025,6 +1028,40 @@ namespace PzreWorkshopBridge
                     // The one call of cut_buildings: add the roomless bays and balconies above the player to what it hides.
                     imports.Add(new ImportHook("PzreCutBuildings", 0x558680, 0x55046a));
                 }
+                if (layout == "c7d4c2dc2")
+                {
+                    imports.Add(new ImportHook("PzreShapeLabel", 0x5d4640,
+                        0x11e5bc, 0x11fcd1, 0x12adaf, 0x12b023, 0x74ff51, 0x5d4e46, 0x5d4ff0));
+                    imports.Add(new ImportHook("PzreReadLoot", 0x176be0, 0x4dd9b3));
+                    imports.Add(new ImportHook("PzreEightESetCursor", 0x7aca30, new[] { 0x26907 }, new[] { 0xcf23 }));
+                    imports.Add(new ImportHook("PzreEightEStepZombies", 0x706860, 0x405e79, 0x1b9c83));
+                    imports.Add(new ImportHook("PzreDeb8StoreZombieParts", 0x704a00, 0x703da3, 0x70432f));
+                    imports.Add(new ImportHook("PzreDeb8DressZombieLayers", 0x730aa0, 0x7302f4));
+                    imports.Add(new ImportHook("PzreDeb8PrepareZombieDraw", 0x70a410, 0x407984));
+                    imports.Add(new ImportHook("PzreBuildActorFrames", 0x6fff40, 0x4d8bc4));
+                    imports.Add(new ImportHook("PzrePrepareActorTracks", 0x7258b0, 0x7001c1));
+                    imports.Add(new ImportHook("PzreSampleActorFrames", 0x709ce0, 0x708ea3));
+                    imports.Add(new ImportHook("PzreDeb8WakeFakeDeadZombie", 0x71a0f0, 0x71b46b));
+                    imports.Add(new ImportHook("PzreRecordModelPreviews", 0x66faf0, 0x680d27));
+                    imports.Add(new ImportHook("PzreEf4AdvanceModelPreview", 0x6ce5d0, 0x628aae));
+                    imports.Add(new ImportHook("PzreEf4PoseModelPreview", 0x5fa330, 0x628ab9));
+                    imports.Add(new ImportHook("PzreEf4CharacterPreview", 0x628680, 0x63cbb4));
+                    imports.Add(new ImportHook("PzreDrawNativeUi", 0x674170, 0x675ae4, 0x6764d5));
+                    imports.Add(new ImportHook("PzreFeedNativeUi", 0x232e0,
+                        0x3d2d72, 0x3d345c, 0x3d3698, 0x3d3920, 0x3d396d, 0x3d3a0c, 0x3d6af1, 0x796845));
+                    imports.Add(new ImportHook("PzreDe755Play", 0x404a20, 0x4e2f2f));
+                    imports.Add(new ImportHook("PzreDe755PlayLoop", 0x7abce0, 0x4d9444));
+                    imports.Add(new ImportHook("PzreDe755HeadlessFrame", 0x7623a0, 0x17cfac));
+                    imports.Add(new ImportHook("PzreDe755SaveAndLeave", 0x38fe60, 0x4d9453, 0x17d034));
+                    imports.Add(new ImportHook("PzreDe755SaveAndReturnToMenu", 0x38fe60, 0x3bc7a0, 0x3bd5c4, 0x3cdb31));
+                    imports.Add(new ImportHook("PzreSetNewWorldSave", 0x388ac0, 0x383588, 0x390078, 0x39f417, 0x1f7d76));
+                    imports.Add(new ImportHook("PzreSetLoadedWorldSave", 0x388ac0, 0x395d8c));
+                    imports.Add(new ImportHook("PzreCaptureWorldSave", 0x389450, 0x38daef));
+                    imports.Add(new ImportHook("PzreCommitWorldSave", 0x82877c, 0x38bc34));
+                    imports.Add(new ImportHook("PzreFirearmTracer", 0x481180, 0x47a949));
+                    imports.Add(new ImportHook("PzreWorldMapDrawQuads", 0x756000, 0x755ac5, 0x755afa));
+                    imports.Add(new ImportHook("PzreCutBuildings", 0x4cd00, 0x4428b));
+                }
                 if (layout == "a56fb6516")
                 {
                     imports.Add(new ImportHook("PzreReadLoot", 0x4683e0, 0x34a013));
@@ -1111,7 +1148,7 @@ namespace PzreWorkshopBridge
                     imports.Add(new ImportHook("PzreNativeCraftAppend", 0x1497e0, 0x63be6));
                 }
                 byte[] eightEImage = PatchImage(original, imports);
-                PatchWorldMapGpuArena(eightEImage, layout == "1b6561cfb" ? 64 : 256);
+                PatchWorldMapGpuArena(eightEImage, (layout == "1b6561cfb" || layout == "c7d4c2dc2") ? 64 : 256);
                 if (layout == "1b6561cfb")
                     PatchMegaMapChunkStride(eightEImage);
                 return eightEImage;
@@ -1182,6 +1219,16 @@ namespace PzreWorkshopBridge
                 {
                     // Replace the 10 MiB immediate of mov edx with the new size.
                     Buffer.BlockCopy(BitConverter.GetBytes(megabytes << 20), 0, image, i + 8, 4);
+                }
+                else if (image[i] == 0xBA && image[i + 1] == 0x00 && image[i + 2] == 0x00 &&
+                    image[i + 3] == 0xA0 && image[i + 4] == 0x00 &&
+                    image[i + 5] == 0x41 && image[i + 6] == 0xB8 && image[i + 7] == 0x00 &&
+                    image[i + 8] == 0x00 && image[i + 9] == 0x00 && image[i + 10] == 0x08 &&
+                    image[i + 11] == 0x45 && image[i + 12] == 0x31 && image[i + 13] == 0xC9 &&
+                    image[i + 14] == 0xE8)
+                {
+                    // c7d4c2dc2 worldmap arena allocation (mov edx, 10 MiB; mov r8d, 0x8000000; xor r9d, r9d; call).
+                    Buffer.BlockCopy(BitConverter.GetBytes(megabytes << 20), 0, image, i + 1, 4);
                 }
             }
         }

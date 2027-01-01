@@ -17,8 +17,9 @@ constexpr SpeedLayout deb8Speed{0x685b70, 0xbdddec, 0xbddded, 0x89e778, 0x6865d0
 constexpr SpeedLayout fiveAcSpeed{0x933f0, 0xbddb2c, 0xbddb2d, 0x8b5618, 0x93e50};
 constexpr SpeedLayout f95Speed{0x2d6700, 0xba840c, 0xba840d, 0x86e7c8, 0x2d7160};
 constexpr uintptr_t b1SpeedSet = 0x7215d0;
-constexpr FamilyRva eightESpeedCurrent{0xbf27bc, 0xbf3e7c, 0xc0009c, 0xc0637c};
-constexpr FamilyRva eightESpeedFactors{0x998188, 0x8f3a48, 0x948ea8, 0x97ac08};
+constexpr uintptr_t c7SpeedSet = 0x266090;
+constexpr FamilyRva eightESpeedCurrent{0xbf27bc, 0xbf3e7c, 0xc0009c, 0xc0637c, 0xc708ac};
+constexpr FamilyRva eightESpeedFactors{0x998188, 0x8f3a48, 0x948ea8, 0x97ac08, 0x9bd578};
 constexpr uint8_t maxSpeed = 4;
 constexpr uint8_t resumeSpeed = 5;
 
@@ -115,7 +116,7 @@ void setNativeGameSpeed(void* context, uint8_t speed) noexcept
     constexpr char source[] = "Lua speed controls";
     const OdinString reason{source, sizeof source - 1};
     using SetSpeed = void (*)(uint8_t, const OdinString*, void*);
-    const uintptr_t setRva = b1Layout() ? b1SpeedSet : speedLayout().set;
+    const uintptr_t setRva = c7Layout() ? c7SpeedSet : b1Layout() ? b1SpeedSet : speedLayout().set;
     reinterpret_cast<SetSpeed>(image + setRva)(speed, &reason, context);
 }
 

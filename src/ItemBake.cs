@@ -108,7 +108,7 @@ namespace PzreWorkshopBridge
             string layout = Path.Combine(runtime, "layout.txt");
             string build = File.Exists(layout) ? File.ReadAllText(layout).Trim() : "";
             bool mergeDefinitions = build == "5ac21e1a8";
-            bool includeText = mergeDefinitions || build == "1b6561cfb" || build == "a56fb6516" || build == "d4f04ee7b" || build == "8e26fe268";
+            bool includeText = mergeDefinitions || build == "c7d4c2dc2" || build == "1b6561cfb" || build == "a56fb6516" || build == "d4f04ee7b" || build == "8e26fe268";
             string town = Path.Combine(fork, @"data\town\catalog.twnc.cbor");
             string stock = catalog.StockFolders().Select(folder => Path.Combine(folder, "media"))
                 .FirstOrDefault(folder => Directory.Exists(Path.Combine(folder, Generated)));

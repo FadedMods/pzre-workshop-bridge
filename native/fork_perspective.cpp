@@ -28,6 +28,7 @@ constexpr uintptr_t endRenderingRva = 0x55c910;
 constexpr uintptr_t townInitRva = 0x19bab0;
 constexpr uintptr_t a56TownInitRva = 0x638ea0;
 constexpr uintptr_t b1TownInitRva = 0x5ce7f0;
+constexpr uintptr_t c7TownInitRva = 0x2b46a0;
 constexpr uintptr_t instanceRva = 0x2d0ef70;
 constexpr uintptr_t physicalDeviceRva = 0x2d0ef78;
 constexpr uintptr_t deviceRva = 0x2d0f3c8;
@@ -37,6 +38,8 @@ constexpr uintptr_t a56TownSpriteRecordsRva = 0x1248828;
 constexpr uintptr_t a56TownPageRecordsRva = 0x1248838;
 constexpr uintptr_t b1TownSpriteRecordsRva = 0x2f28c88;
 constexpr uintptr_t b1TownPageRecordsRva = 0x2f28c98;
+constexpr uintptr_t c7TownSpriteRecordsRva = 0x2fb2218;
+constexpr uintptr_t c7TownPageRecordsRva = 0x2fb2228;
 constexpr uintptr_t commandPoolRva = 0x2f5b640;
 constexpr uintptr_t commandPoolCountRva = 0x2f8f640;
 constexpr uintptr_t beginRenderingProcRva = 0x2fa6f98;
@@ -179,6 +182,18 @@ const unsigned char* gameImage() noexcept
 
 bool hasTownAtlas() noexcept
 {
+    if (c7Layout()) {
+        static const bool matchesC7 = [] {
+            constexpr unsigned char code[] = {
+                0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53,
+                0x48, 0x81, 0xec, 0xd8, 0x05, 0x00, 0x00
+            };
+            const auto* image = gameImage();
+            return image && readable(image + c7TownInitRva, sizeof code) &&
+                std::memcmp(image + c7TownInitRva, code, sizeof code) == 0;
+        }();
+        return matchesC7;
+    }
     if (b1Layout()) {
         static const bool matchesB1 = [] {
             constexpr unsigned char code[] = {
@@ -219,12 +234,12 @@ bool hasTownAtlas() noexcept
 
 uintptr_t activeTownSpriteRecordsRva() noexcept
 {
-    return b1Layout() ? b1TownSpriteRecordsRva : a56Layout() ? a56TownSpriteRecordsRva : townSpriteRecordsRva;
+    return c7Layout() ? c7TownSpriteRecordsRva : b1Layout() ? b1TownSpriteRecordsRva : a56Layout() ? a56TownSpriteRecordsRva : townSpriteRecordsRva;
 }
 
 uintptr_t activeTownPageRecordsRva() noexcept
 {
-    return b1Layout() ? b1TownPageRecordsRva : a56Layout() ? a56TownPageRecordsRva : townPageRecordsRva;
+    return c7Layout() ? c7TownPageRecordsRva : b1Layout() ? b1TownPageRecordsRva : a56Layout() ? a56TownPageRecordsRva : townPageRecordsRva;
 }
 
 template<typename Record>
